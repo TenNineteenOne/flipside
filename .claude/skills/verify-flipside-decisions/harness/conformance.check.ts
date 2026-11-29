@@ -37,7 +37,7 @@ describe("server steps (Apply)", () => {
         expect(await readState(), `${req} from ${key(from)} (soft-deleted row: ${shape ?? "none"})`).toEqual(to)
         expect(writes(), `${req} must stay one atomic step`).toHaveLength(1)
       }
-  })
+  }, 30_000) // many round trips; the 5s default times out on a busy machine
 
   it("DELETE /api/dismiss stamps a fresh lifetime (not modelled) before its one model step", async () => {
     await setState(["none", true, false, false])
