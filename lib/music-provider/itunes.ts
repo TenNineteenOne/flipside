@@ -82,20 +82,36 @@ export async function itunesFetch<T>(
 
 /**
  * Search iTunes for top tracks by an artist name. Free, no auth, no key.
- * Filters results to tracks whose artistName matches case-insensitively and
+ * Filters results to tracks whose artistName matches case-insensitively (NFC-normalised) and
  * de-dupes by track name (iTunes often returns album + single versions).
  *
  * Returns `null` on network / parse failure or when the circuit breaker is
- * open so the caller can fall back.
+ * open so the caller can fall back. `null` always means a source failure.
  */
 export async function searchTracksByArtist(
   artistName: string,
   market = "US",
   limit = 5
 ): Promise<Track[] | null> {
-  const url =
+  const base =
     `${ITUNES_BASE}?term=${encodeURIComponent(artistName)}` +
-    `&entity=song&limit=25&country=${encodeURIComponent(market)}`
+    `&entity=song&country=${encodeURIComponent(market)}`
+  const first = await searchOnce(`${base}&limit=25`, artistName, limit)
+  if (!first || first.tracks.length > 0 || first.total === 0) return first && first.tracks
+  // Common-word names (Low, Air, Cake): the top 25 are songs titled that, so ask by artist.
+  // shortcut: single-word names only (a no-match is the normal answer for an artist iTunes lacks, and
+  // Apple rate-limits per IP), so multi-word common-phrase names are not retried; widen if those go missing.
+  if (/\s/.test(artistName.trim())) return first.tracks
+  const retry = await searchOnce(`${base}&limit=200&attribute=artistTerm`, artistName, limit)
+  return retry && retry.tracks
+}
+
+/** One search request: `total` raw results, `tracks` those by exactly this artist. Null on failure. */
+async function searchOnce(
+  url: string,
+  artistName: string,
+  limit: number
+): Promise<{ total: number; tracks: Track[] } | null> {
   const r = await itunesFetch<ITunesResponse>(url)
   if (!r.ok) {
     if (r.reason === "breaker") {
@@ -115,12 +131,14 @@ export async function searchTracksByArtist(
   }
   const items: ITunesResult[] = r.data.results ?? []
 
-  const target = artistName.toLowerCase().trim()
+  // NFC both sides: Last.fm can hand over a decomposed "Sigur Rós" that equals none of iTunes's composed ones.
+  const fold = (s: string) => s.normalize("NFC").toLowerCase().trim()
+  const target = fold(artistName)
   const seen = new Set<string>()
   const out: Track[] = []
   for (const it of items) {
     if (!it?.trackName || !it?.artistName) continue
-    if (it.artistName.toLowerCase().trim() !== target) continue
+    if (fold(it.artistName) !== target) continue
     const key = it.trackName.toLowerCase().trim()
     if (seen.has(key)) continue
     seen.add(key)
@@ -136,7 +154,7 @@ export async function searchTracksByArtist(
     })
     if (out.length >= limit) break
   }
-  return out
+  return { total: items.length, tracks: out }
 }
 
 /** iTunes artwork URLs are fixed-size; swap 100x100 → 600x600 for HiDPI. */

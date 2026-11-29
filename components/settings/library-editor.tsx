@@ -8,6 +8,7 @@ import { GenrePicker, ALL_GENRES } from "@/components/onboarding/genre-picker"
 import { ArtistSearch, type SpotifyArtist } from "@/components/onboarding/artist-search"
 import { normalizeGenre } from "@/lib/genre/normalize"
 import { MAX_SELECTED_GENRES, patchSettings } from "@/lib/settings/patch-settings"
+import { createKeyedSerializer } from "@/lib/keyed-serializer"
 
 const GENRE_CAP = MAX_SELECTED_GENRES
 const ARTIST_CAP = 200
@@ -27,13 +28,41 @@ export function buildTagLookup(nodes: GenreNode[], acc = new Map<string, GenreNo
   return acc
 }
 
+/**
+ * Writer for the genre selection (users.selected_genres). Each save carries the whole list, so a newer
+ * save aborts the one in flight. A failed save rolls the picker back to the last list the server
+ * confirmed, unless a newer change is waiting (`supersede()`) or in flight: that one re-sends the
+ * whole list, failed pick included, and its own outcome decides.
+ */
+export function createGenreWriter(
+  initial: GenreNode[],
+  rollback: (saved: GenreNode[]) => void,
+): ((next: GenreNode[]) => Promise<void>) & { supersede: () => void; abort: () => void } {
+  let saved = initial
+  let latest = 0
+  let aborter: AbortController | null = null
+  const write = async (next: GenreNode[]) => {
+    const id = ++latest
+    aborter?.abort()
+    const mine = (aborter = new AbortController())
+    try {
+      await patchSettings({ selectedGenres: next.map((g) => g.lastfmTag) }, { signal: mine.signal })
+      saved = next
+    } catch (err) {
+      if ((err as { name?: string } | null)?.name === "AbortError") return
+      if (id === latest) rollback(saved)
+      toast.error("Couldn't save genres")
+    }
+  }
+  return Object.assign(write, { supersede: () => { latest++ }, abort: () => aborter?.abort() })
+}
+
 export interface LibraryEditorProps {
   initialGenreTags: string[]
   initialSeedArtists: SpotifyArtist[]
-  flat?: boolean
 }
 
-export function LibraryEditor({ initialGenreTags, initialSeedArtists, flat = false }: LibraryEditorProps) {
+export function LibraryEditor({ initialGenreTags, initialSeedArtists }: LibraryEditorProps) {
   const tagLookup = useMemo(() => buildTagLookup(ALL_GENRES), [])
 
   const { initialGenreNodes, orphanCount } = useMemo(() => {
@@ -53,7 +82,8 @@ export function LibraryEditor({ initialGenreTags, initialSeedArtists, flat = fal
   const [artistsOpen, setArtistsOpen] = useState(false)
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const saveAborter = useRef<AbortController | null>(null)
+  const [writeGenres] = useState(() => createGenreWriter(initialGenreNodes, setGenres))
+  const [inTapOrder] = useState(createKeyedSerializer)
   const orphanNoticeShown = useRef(false)
 
   // When the genre taxonomy rebuild dropped some of the user's previously-
@@ -90,29 +120,22 @@ export function LibraryEditor({ initialGenreTags, initialSeedArtists, flat = fal
       const next = pendingGenres.current
       if (!next) return
       pendingGenres.current = null
-      saveAborter.current?.abort()
+      writeGenres.abort()
       void patchSettings(
         { selectedGenres: next.map((g) => g.lastfmTag) },
         { fetchImpl: (url, init) => fetch(url, { ...init, keepalive: true }) },
       ).catch(() => toast.error("Couldn't save genres"))
     }
-  }, [])
+  }, [writeGenres])
 
   function scheduleGenreSave(next: GenreNode[]) {
     if (saveTimer.current) clearTimeout(saveTimer.current)
     pendingGenres.current = next
-    saveTimer.current = setTimeout(async () => {
+    writeGenres.supersede()
+    saveTimer.current = setTimeout(() => {
       saveTimer.current = null
       pendingGenres.current = null
-      saveAborter.current?.abort()
-      const aborter = new AbortController()
-      saveAborter.current = aborter
-      try {
-        await patchSettings({ selectedGenres: next.map((g) => g.lastfmTag) }, { signal: aborter.signal })
-      } catch (err) {
-        if ((err as { name?: string } | null)?.name === "AbortError") return
-        toast.error("Couldn't save genres")
-      }
+      void writeGenres(next)
     }, GENRE_SAVE_DEBOUNCE_MS)
   }
 
@@ -126,16 +149,17 @@ export function LibraryEditor({ initialGenreTags, initialSeedArtists, flat = fal
 
   async function addArtist(artist: SpotifyArtist) {
     if (artists.some((a) => a.id === artist.id) || artists.length >= ARTIST_CAP) return
-    const next = [...artists, artist]
-    setArtists(next)
+    // Functional: `artists` here can be stale (a remove may have landed since this render).
+    setArtists((cur) => (cur.some((a) => a.id === artist.id) || cur.length >= ARTIST_CAP ? cur : [...cur, artist]))
     try {
-      const res = await fetch("/api/settings/seed-artists", {
+      // Per artist, in tap order: a quick add-then-remove must not let the DELETE reach the server first.
+      const res = await inTapOrder(artist.id, () => fetch("/api/settings/seed-artists", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           artists: [{ id: artist.id, name: artist.name, imageUrl: artist.imageUrl }],
         }),
-      })
+      }))
       if (!res.ok) throw new Error("add failed")
     } catch {
       setArtists((prev) => prev.filter((a) => a.id !== artist.id))
@@ -148,9 +172,9 @@ export function LibraryEditor({ initialGenreTags, initialSeedArtists, flat = fal
     if (!removed) return
     setArtists((cur) => cur.filter((a) => a.id !== id))
     try {
-      const res = await fetch(`/api/settings/seed-artists?id=${encodeURIComponent(id)}`, {
+      const res = await inTapOrder(id, () => fetch(`/api/settings/seed-artists?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
-      })
+      }))
       if (!res.ok) throw new Error("remove failed")
     } catch {
       // Put back only this artist: a snapshot of the whole list would drop adds made meanwhile.
@@ -159,14 +183,13 @@ export function LibraryEditor({ initialGenreTags, initialSeedArtists, flat = fal
     }
   }
 
-  const collapsibles = (
+  return (
     <>
       <Collapsible
         title="Artists"
         count={artists.length}
         open={artistsOpen}
         onToggle={() => setArtistsOpen((v) => !v)}
-        flat={flat}
       >
         <ArtistSearch
           selected={artists}
@@ -182,20 +205,10 @@ export function LibraryEditor({ initialGenreTags, initialSeedArtists, flat = fal
         count={genres.length}
         open={genresOpen}
         onToggle={() => setGenresOpen((v) => !v)}
-        flat={flat}
       >
         <GenrePicker selected={genres} onToggle={toggleGenre} cap={GENRE_CAP} />
       </Collapsible>
     </>
-  )
-
-  if (flat) return collapsibles
-
-  return (
-    <div>
-      <div className="eyebrow" style={{ marginBottom: 10 }}>Your library</div>
-      <div className="col gap-10">{collapsibles}</div>
-    </div>
   )
 }
 
@@ -205,36 +218,25 @@ function Collapsible({
   open,
   onToggle,
   children,
-  flat,
 }: {
   title: string
   count: number
   open: boolean
   onToggle: () => void
   children: React.ReactNode
-  flat?: boolean
 }) {
-  const cardStyle: React.CSSProperties = flat
-    ? { padding: 0, overflow: "hidden", background: "transparent", border: 0 }
-    : {
-        padding: 0,
-        overflow: "hidden",
-        borderColor: open ? "rgba(139,92,246,0.4)" : "var(--border)",
-        background: open ? "rgba(139,92,246,0.04)" : "var(--bg-card)",
-        transition: "border-color 0.15s, background 0.15s",
-      }
-
   return (
-    <div className={flat ? undefined : "fs-card"} style={cardStyle}>
+    <div style={{ padding: 0, overflow: "hidden", background: "transparent", border: 0 }}>
       <button
         type="button"
         onClick={onToggle}
+        aria-expanded={open}
         style={{
           display: "flex",
           alignItems: "center",
           gap: 12,
           width: "100%",
-          padding: flat ? "6px 0" : "14px 16px",
+          padding: "6px 0",
           background: "none",
           border: 0,
           cursor: "pointer",
@@ -266,17 +268,7 @@ function Collapsible({
         </div>
       </button>
 
-      {open && (
-        <div
-          style={
-            flat
-              ? { paddingTop: 10 }
-              : { padding: "0 16px 16px", borderTop: "1px solid var(--border)" }
-          }
-        >
-          <div style={{ paddingTop: flat ? 0 : 14 }}>{children}</div>
-        </div>
-      )}
+      {open && <div style={{ paddingTop: 10 }}>{children}</div>}
     </div>
   )
 }

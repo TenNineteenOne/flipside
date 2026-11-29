@@ -1,6 +1,6 @@
 ---
 title: Auth & Session
-updated: 2026-11-12
+updated: 2026-11-23
 related: [[data-model]], [[api-routes]], [[infra-and-ops]]
 ---
 
@@ -40,6 +40,12 @@ success uses `router.replace` so Back doesn't return to the form.
    - **new** → insert the `users` row if the hash is free; a taken name (including a
      concurrent insert hitting `users_username_hash_key`) fails with code `username_taken`.
      This reveals that a name exists; accepted trade-off.
+     A new account is also capped per network (#218): **5 per 24 hours** per IPv4 address
+     or IPv6 /64 (`isNewAccountLimited`, key `sha256("new:<network>")` in `login_attempts`,
+     same RPC with a 24h window). It is charged only when an account is about to be created
+     (name free, New mode), so signing in to an existing account never counts. Over the cap →
+     code `account_limit`, nothing inserted. Fails open on a DB error. Loopback and a missing
+     address are not capped (local dev and the verify harness).
    Codes reach the client as `signIn(...).code` (custom `CredentialsSignin` subclasses).
 5. **JWT callback** stores the UUID as `token.sub`; **session callback** copies it to
    `session.user.id`. Strategy is `"jwt"` (signed cookie, not DB sessions).
@@ -54,9 +60,8 @@ cookie instead of throwing).
 There is **no per-user Spotify token**. Login is Credentials-only, so nothing ever wrote an
 `accessToken` into the JWT. The dead reader (`lib/get-access-token.ts`) and the routes that
 depended on it (`/api/spotify/like`, `/api/spotify/resolve-track`, the save→playlist branch
-of `/api/saves`) were deleted in #175 (restore tag `archive/spotify-user-token`). All
-server-side Spotify calls use the shared client-credentials token
-(`lib/spotify-client-token.ts`), or `""` (Spotify-free) when it is unavailable. The
+of `/api/saves`) were deleted in #175 (restore tag `archive/spotify-user-token`). There are
+no server-side Spotify calls since 2026-11-23 (#217). The
 `users.flipside_playlist_id` / `spotify_id` columns remain but are unused. See
 [[external-apis]] and [[music-providers]].
 
@@ -82,7 +87,11 @@ Idempotent (already-encrypted passes through). One-time backfill:
 - **API wrappers** (`lib/api/with-authed-route.ts`): three factories —
   `withAuthedRoute` (session only), `withAuthedCsrfRoute` (+CSRF), `withAuthedJsonRoute`
   (+CSRF +JSON parse), each passing `{ userId, request, supabase }`; plus `withCronRoute` for
-  the `CRON_SECRET` gate on `/api/cron/*`. A few routes still inline the preamble. See [[api-routes]].
+  the `CRON_SECRET` gate on `/api/cron/*`. A few mutating routes keep their own body parse inside
+  `withAuthedCsrfRoute`. `proxy.ts` only checks for a session on `/api/*`, so the CSRF check lives
+  in the wrappers: `lib/api/routes-wrapped.test.ts` fails if a `POST`/`PATCH`/`PUT`/`DELETE`
+  handler is not built from `withAuthedCsrfRoute` / `withAuthedJsonRoute` (next-auth's own route
+  is the one exception). See [[api-routes]].
 - **CSRF** (`lib/csrf.ts`): `enforceSameOrigin` checks Origin → Referer →
   `Sec-Fetch-Site` against known origins (`AUTH_URL`, `NEXTAUTH_URL`,
   `NEXT_PUBLIC_APP_URL`, `VERCEL_URL`, `VERCEL_PROJECT_PRODUCTION_URL`). **Fails closed**
@@ -100,8 +109,13 @@ Idempotent (already-encrypted passes through). One-time backfill:
 ## Account deletion
 
 `DELETE /api/account` deletes the `users` row (cascades to all child tables) then signs
-out. Another device's JWT stays valid until it expires; `PATCH /api/settings` answers 401
-when its update touches no row, and pages redirect to `/sign-in?reauth=1`.
+out. Another device's JWT stays valid until it expires; pages redirect to
+`/sign-in?reauth=1`, and API calls answer 401 instead of 500 (#222): when a handler answers
+5xx or throws, the wrappers in `lib/api/with-authed-route.ts` look the `users` row up and
+return 401 if it is gone (the write failed on the `user_id` foreign key). The lookup runs
+only on that failure path. `PATCH /api/settings` (no row updated) and
+`POST /api/recommendations/generate` (no row read) answer 401 themselves;
+`POST /api/history/accumulate` still answers 404 "User not found".
 
 ## Sign-out
 

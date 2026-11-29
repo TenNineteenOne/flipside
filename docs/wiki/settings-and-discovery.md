@@ -1,6 +1,6 @@
 ---
 title: Settings & Discovery Tuning
-updated: 2026-11-10
+updated: 2026-11-22
 related: [[generation-engine]], [[data-model]], [[genre-system]], [[pages-and-components]]
 ---
 
@@ -24,8 +24,7 @@ nothing; the slider saves only when its value differs from the last saved one.
 Stops (labels exported as `FAME_LEVELS`): 0 Underground only · 1 Mostly niche · 2 Balanced ·
 3 Mostly popular · 4 Anything goes.
 
-**Wander farther retired**: no longer a setting. It is always on (the generate route passes
-`deepDiscovery: true, adventurous: true` and never reads `users.adventurous`; column kept for rollback, like
+**Wander farther retired**: no longer a setting. It is always on (the engine has no flag for it: `deepDiscovery` / `adventurous` are gone from its input, and the generate route never reads `users.adventurous`; column kept for rollback, like
 `play_threshold`). The Settings switch ("How close to your taste?"), `useAdventurousMode`, the
 shell's violet line and the rainbow Load more were removed; `PATCH /api/settings` rejects `adventurous`
 with a 400 (`"adventurous is no longer a setting"`). See [[generation-engine]].
@@ -45,7 +44,7 @@ underground → 0, else the nearest curve stop, 0.90/0.91 → 1), `deep_discover
 [[generation-engine]]. The feed read path (`getUnseenRecommendations`) re-applies the
 stop-0 cap from the *current* `fame_level`, so moving the slider is honored on first paint.
 
-Connected sources: blur saves a Last.fm / stats.fm username when it differs from the last
+Connected sources: blur (or Enter, which blurs the field) saves a Last.fm / stats.fm username when it differs from the last
 value the server **accepted**; the "connected · @name" status and Sync use that saved
 value, never an unsaved or rejected draft. Genre pickers (onboarding + Settings) cap at
 50 (`MAX_SELECTED_GENRES`), matching `PATCH /api/settings`, which rejects the whole patch

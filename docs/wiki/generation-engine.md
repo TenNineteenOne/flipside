@@ -1,6 +1,6 @@
 ---
 title: Generation Engine (Feed)
-updated: 2026-11-12
+updated: 2026-11-23
 related: [[music-providers]], [[external-apis]], [[genre-system]], [[data-model]]
 ---
 
@@ -14,9 +14,11 @@ far pool (step 10; always on).
 ## Pipeline (in order)
 
 1. **Gather seeds** (`gatherSeedContext`) — three parallel Supabase sources:
-   `seed_artists`, a stable weekly sample of thumbs-up artists (`sampleLikes`, via
-   `recommendation_cache`), and Last.fm `tag.gettopartists` (`lastfm.tagTopArtists`) for the
-   user's top ~5 `selected_genres`. Deduped → `seedNames[]` (capped 10–15): the user's own
+   `seed_artists`, a stable weekly sample of thumbs-up artists (`sampleLikes`; their names
+   are read from `artists` by id, not from `recommendation_cache`, whose old rows the nightly
+   cron deletes), and Last.fm `tag.gettopartists` (`lastfm.tagTopArtists`) for **5 of the
+   user's `selected_genres`, sampled at random per build** (#216; it was always the first
+   five, so a twelve-genre user was seeded from five; still 5 tag lookups). Deduped → `seedNames[]` (capped 10–15): the user's own
    `seed_artists` always come first (shuffled among themselves), then the likes + genre-tag
    fill (shuffled) — #175 F-A; before it, ~40 genre names in one shuffled pool dropped every
    picked seed from about half of first feeds. Picked seeds are also `knownNames` (never
@@ -25,7 +27,11 @@ far pool (step 10; always on).
 2. **Soften gate** (`runWithSoftening`) — if the run returns `count=0`, retry with
    `playThreshold+5`, then fall back to `sampleColdStartSeeds()` from
    `data/cold-start-seeds.json`. A tier-1 *write error* (`PipelineRun.writeError`) is not an
-   empty pool and never softens (#175 R7). A zero-top run aborts its own far and bleed
+   empty pool and never softens (#175 R7). Nor does a preview-source outage
+   (`PipelineRun.sourceDown`: tier 1 kept nothing and at least half of its iTunes lookups
+   failed, as opposed to answering "no tracks" (one stray error among real "no tracks"
+   answers still softens); logged as `[engine] preview_source_down`): softening
+   would rerun the whole pipeline into the same outage. A zero-top run aborts its own far and bleed
    resolves (an `AbortSignal` the resolver checks between names) so they stop competing
    with the next run for the Last.fm gate and the DB. Every run of one build shares one
    `ArtistIdentity`, so a discarded run's still-running secondary resolve can't race the next
@@ -33,9 +39,9 @@ far pool (step 10; always on).
 3. **First-hop similarity** (`runPipeline`) — each seed →
    `lastfm.similarArtists` → **Last.fm `artist.getSimilar`** (7-day cached; one batched
    `lastfm_cache` read for all seeds, and one for the 2nd-hop names, via `lastfm.prefetch`).
-   2nd hop (`runDeepHop`) always (Wander farther is always on): the
-   route passes `deepDiscovery: true, adventurous: true` for everyone and no longer reads
-   `users.adventurous` (`deep_discovery` is retired).
+   2nd hop (`runDeepHop`) always: Wander farther is always on, with no flag (the
+   `deepDiscovery` / `adventurous` inputs are gone from `RecommendationInput`; the route does
+   not read `users.adventurous`, and `deep_discovery` is retired).
    The **far-pool fetch** (`startFarFetch` → `far-picks.ts`) is started
    once per build right after seed gathering, so it overlaps the first hop; see step 10.
 4. **Round-robin ordering** (`buildRoundRobinNames`, `tailFirst=true`) — interleave
@@ -57,27 +63,31 @@ far pool (step 10; always on).
    resolve keeps the resolver defaults (4 workers, 200 ms). Before the workers start, one
    batched `lastfm_cache` read covers every miss's getInfo (`lastfm.prefetch`). The resolved artist carries
    its roster row's `spotify_id` and (when set) popularity — a name landing on a homonym's
-   Spotify row keeps the Spotify fallback and scores on the row's popularity (#175 F-F).
+   Spotify row keeps its `spotify_id` and scores on the row's popularity (#175 F-F).
 7. **Filter** (the `keep` gate, before rehydrate/confirm) — `Exclusions`
    (`exclusions.ts`: thumbs-down, listened over `FEED_PLAY_THRESHOLD` (fixed at **5** since
-   #205; `users.play_threshold` is retired) by id or name key, thumbs-up
+   #205; `users.play_threshold` is retired) by id or name key — `play_count` is the
+   source's real play count since #215 (Last.fm playcount / stats.fm streams; see
+   [[external-apis]]), so one sync is enough to hide a well-played artist — thumbs-up
    or saved — Feed only, they never come back (D1, #175 F-B) — and the 7-day seen /
-   dismissed cooldown), popularity>50 at fame level 0 ("Underground only"), optional genre filter.
+   dismissed cooldown), popularity>50 at fame level 0 ("Underground only").
+   A thumbs-down, like, save or dismiss also applies by name key, so it holds when the
+   roster has several rows for one artist (#168); the passive 7-day seen cooldown is by id only.
    Exclusions start loading before the seed gather: every exclusion read (listened,
    thumbs-down, cooldown seen/skipped, thumbs-up, saves) runs once per build
    (`preloadExclusionRows`) and is shared by every soften run; the gather reuses the same
    thumbs-up read.
    Then **rehydrate** from `artist_tracks_cache` via `PreviewStore`.
 8. **Score** (`scoreCandidate` / `tierMultiplier`) —
-   `k^popularity × 0.8 + seedRelevance × 0.2 − adventurousPenalty`, where `k` comes from
-   `users.fame_level` via `fameToEngine` (`lib/settings/fame.ts`). See [[settings-and-discovery]].
+   `k^popularity × 0.8 + seedRelevance × 0.2 − adventurousPenalty` (0.08 for every candidate
+   with popularity > 50), where `k` comes from
+   `users.fame_level` via `fameToEngine` (`lib/settings/fame.ts`). One scorer ranks the primary
+   pool, the backfill reserve and the secondary pass. See [[settings-and-discovery]].
 9. **Greedy diversity** (`greedyPickTop`) — top 40 → pick 20 with soft per-genre (10%) and
    per-seed (8%) penalties.
 10. **Exploration budget** (`augmentWithAdjacent`) — replace the lowest-scored picks past the
-    top few (skipped when a `genre` filter is active):
-    - Wander farther is always on (the route never passes `adventurous: false`; the
-      4-slot close-bleed-only branch below is only reachable by direct engine callers/tests).
-    - **Wander farther on (the route's mode):** 10 slots from position 3, filled from the **far pool** first,
+    top few:
+    - **Always on, one mode:** 10 slots from position 3, filled from the **far pool** first,
       adjacent bleed covering any shortfall. The far pool (`lib/recommendation/far-picks.ts`)
       is the retired Explore page's Uncharted Territory + Curveballs logic, ported into Feed: 4 anchors the
       user hasn't touched (selected genres / listened genres via `artists`) and 4 leaves
@@ -93,7 +103,8 @@ far pool (step 10; always on).
       usual: <genre>"); adjacent bleed never does. `why` is stored verbatim in
       `recommendation_cache.why` and lifted onto `CardArtist.why.outsideUsual` by
       `assembleFeedCards`. The far and adjacent fetches run concurrently.
-    The adjacent bleed's tag fetch + resolve (`fetchAdjacentPool`) starts alongside step 6
+    The adjacent bleed's tag fetch + resolve (`fetchAdjacentPool`: adjacent tags of **every**
+    selected genre (#216, was the first five), shuffled, 10 fetched) starts alongside step 6
     (skipping only the primary pool's names — not the secondary/round-robin tail, which may
     never reach the feed) and is handed in as
     `adjacentPool`. It is read only when the far pool leaves slots open, and the far and
@@ -110,11 +121,13 @@ far pool (step 10; always on).
     tag. See [[genre-system]].
 12. **Confirm previews — Tier 1** (`PlayableCandidates.confirm` → `confirmToTarget` /
     `confirm-previews.ts`) — first 8 artists, in waves: rehydrated cache → **iTunes**
-    `search?entity=song` → **Spotify `/artists/{id}/top-tracks`** fallback. Artists with no
+    `search?entity=song` (iTunes only; the Spotify fallback was removed 2026-11-23). Artists with no
     playable preview are **dropped**. Every live outcome is collected for persistence.
 13. **Write Tier 1** (`writeScored`) — write ≤8 rows to `recommendation_cache` (re-checks
     cooldown fresh from the DB as a safety net; a failed read writes nothing). New artists:
-    one upsert with no `seen_at`/`skip_at`/`created_at` (DB defaults). Existing rows: a
+    one upsert with no `seen_at`/`skip_at` (DB defaults) and `created_at` stamped from the
+    app clock, the same clock as the rewrites, because replace mode (below) deletes the rows
+    older than its build. Existing rows: a
     conditional UPDATE per row that lands only if the row still has the `seen_at` we read and
     no `skip_at` (#175 R4), so a dismiss / thumbs-down / save racing the write is never undone.
     Rewrites get `created_at: now` so the nightly 3-day unseen expiry doesn't drop them again
@@ -123,13 +136,20 @@ far pool (step 10; always on).
     query also skips any `skip_at` row (defense in depth). The returned count is rows **new
     to the feed** (inserts + resurfaced): an already-queued unseen row is still re-written
     (F-C) but not counted. A run that only re-queued rows (`PipelineRun.requeued > 0`) is
-    still **done**: it returns `count: 0` without softening, so a quick regenerate never
-    widens the filters (cold-start would drop the underground cap) on an established feed.
+    still **done**: it returns `count: 0` (and `requeued` on the `BuildResult`) without
+    softening, so a quick regenerate never widens the filters on an established feed. The
+    underground cap holds in every soften run, cold-start included (it no longer lifts it).
 14. **Return fast** — the result carries `count`, `pending`, one `finish()` continuation,
     and `metrics`.
 15. **Background** (`finish()` via `after()`) — confirm the rest of the primary pool
     (Tier 2, ≤12) then the secondary pool (≤20), writing each batch; then flush every soften
     run's confirm outcomes to `artist_tracks_cache` (even if the secondary pass threw).
+
+**Replace mode** (`POST /api/recommendations/generate?replace=true`, the Feed's Regenerate):
+the route deletes the old queue only after `buildRecommendations` returns, and only if the
+build wrote or re-queued something (`count > 0` or `requeued > 0`). It deletes the user's
+rows with no `seen_at`, no `skip_at` and a `created_at` before the build started; every row
+the build wrote carries a later `created_at`. A failed or empty build leaves the queue intact.
 
 ## Key modules (`lib/recommendation/`)
 
@@ -141,26 +161,29 @@ far pool (step 10; always on).
 | `preview-store.ts` | `PreviewStore`: the ONLY code touching `artist_tracks_cache` — confirm read (`rehydrate`), display read, outcome collector, tracks-route read/refresh/write; one 24h TTL; poisoning guard on tracks-route writes (collector writes satisfy it by construction, #175 E4a) |
 | `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157), 429 backoff |
 | `resolve-pools.ts` | blocking (36) / secondary (54) split; latency knobs |
-| `confirm-previews.ts` | iTunes-first / Spotify-fallback playability confirm |
+| `confirm-previews.ts` | iTunes playability confirm |
 | `cluster-cap.ts` | 25% per-genre diversity cap |
 | `scoring` (in engine) | `k^popularity` tier multiplier + relevance |
 | `window.ts` | weekly-stable seeds: `cacheWindowSeed`, `seededShuffle`, `sampleLikes` |
 | `far-picks.ts` | the always-on far pool: outside-anchor + leftfield tag pickers, `fetchFarNames` (≤8 tag lookups), `loadListenedGenres` |
-| `gen-timing.ts` (+ `lib/metrics/api-call-counter.ts`) | instrumentation (`[gen-timing]` logs; `far=` far fetch wall-clock (so far, on a timeout) and `farWait=` bleed-step start until the far pool was ready or the wait budget ran out (`farTimeout=1`), when Wander farther ran; `bleedTimeout=1` when the adjacent pool missed the same budget) |
+| `gen-timing.ts` (+ `lib/metrics/api-call-counter.ts`) | instrumentation (`[gen-timing]` logs; `far=` far fetch wall-clock (so far, on a timeout) and `farWait=` bleed-step start until the far pool was ready or the wait budget ran out (`farTimeout=1`); `bleedTimeout=1` when the adjacent pool missed the same budget) |
 
 Outside this folder: Last.fm calls go through `lib/lastfm` (one adapter), name → uuid
-through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`, `buildEnrichArtist`,
+through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
 `mergeEnrichment`), previews through `lib/music-provider/{itunes,spotify}.ts`. See
 [[music-providers]].
 
 ## Important truths
 
+- **The far pool ignores selected genres on purpose** (#216): `outsideTags` uses them only
+  to pick anchors the user has NOT chosen, and `leftfieldTags` samples the whole tree minus
+  the top-2 listened anchors. It is the "outside your usual" half of the batch.
 - **Last.fm is the graph engine.** Similarity, tags, getInfo and search all go through the
   one adapter `lib/lastfm` ([[music-providers]]).
 - **Genres + popularity come from Last.fm enrichment**, because Spotify's search response
   returns empty genres / zero popularity (and as of Feb 2026 Spotify *removed* popularity
-  and deprecated genres — [[spotify-dependency]]). getInfo enrichment
-  (`buildEnrichArtist`) is effectively required for scoring to work.
+  and deprecated genres — [[spotify-dependency]]). The getInfo lookup (`lastfmResolve`)
+  already carries both, so there is no separate enrichment call; scoring depends on it.
 - **iTunes is the primary preview source.** The Spotify top-tracks fallback may already be
   dead for client-credentials (Feb 2026 removal) — verify in logs.
 - **Preview cache tri-state** (`artist_tracks_cache`, owned by `PreviewStore`): no row =
@@ -186,6 +209,9 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`, `build
 - `chain-walker.ts` (speculative multi-hop BFS) was deleted 2026-07-11 — it had zero callers.
 - Wander farther is no longer toggleable. Neither `adventurous` nor `fameLevel` wipes the
   unseen queue (`lib/taste-change.ts`); only `selectedGenres` does.
-- Last.fm tags hyphenated in flipside's tree (e.g. `dutch-black-metal`) may return 0 from
-  Last.fm; `lastfm.tagTopArtists` retries with spaces (a second sequential call) — this was
+- Genre tags are slugs of the genre's name (`dutch-black-metal`, `r-b` for "r&b",
+  `lo-fi-indie`) and may return 0 from Last.fm; `lastfm.tagTopArtists` retries once under the
+  genre's real name (`lib/lastfm/tag-name.ts`: a leaf's picker label — "r&b", "lo-fi indie" —
+  else hyphens as spaces; #216, before it "r-b" was retried as "r b") — a second sequential
+  call; this was
   the old Explore leftfield-rail latency cause, and why the far pool caps tag lookups at 8.

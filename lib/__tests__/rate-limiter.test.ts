@@ -5,11 +5,11 @@ vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({ rpc }) }
 
 import {
   hashIp,
-  evaluateRateLimit,
   createWindowLimiter,
   networkOf,
   loginLimitBuckets,
   isRateLimited,
+  isNewAccountLimited,
 } from "../rate-limiter"
 
 describe("networkOf", () => {
@@ -86,6 +86,47 @@ describe("isRateLimited", () => {
   })
 })
 
+describe("isNewAccountLimited (#218)", () => {
+  afterEach(() => {
+    rpc.mockReset()
+  })
+
+  it("charges one 24h bucket of 5 keyed on the network, separate from the sign-in buckets", async () => {
+    rpc.mockResolvedValue({ data: false, error: null })
+    expect(await isNewAccountLimited("203.0.113.7")).toBe(false)
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("rpc_register_login_attempt", {
+      p_ip_hash: hashIp("new:203.0.113.7"),
+      p_window_ms: 86_400_000,
+      p_max_attempts: 5,
+    })
+    expect(loginLimitBuckets("203.0.113.7").map((b) => b.key)).not.toContain(hashIp("new:203.0.113.7"))
+  })
+
+  it("shares the bucket across one IPv6 /64", async () => {
+    rpc.mockResolvedValue({ data: false, error: null })
+    await isNewAccountLimited("2001:db8:0:1::a")
+    await isNewAccountLimited("2001:db8:0:1::b")
+    expect(rpc.mock.calls[0][1].p_ip_hash).toBe(hashIp("new:2001:db8:0:1::/64"))
+    expect(rpc.mock.calls[1][1].p_ip_hash).toBe(rpc.mock.calls[0][1].p_ip_hash)
+  })
+
+  it("is limited when the database says the bucket is over", async () => {
+    rpc.mockResolvedValue({ data: true, error: null })
+    expect(await isNewAccountLimited("203.0.113.7")).toBe(true)
+  })
+
+  it("fails open on a DB error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    rpc.mockResolvedValue({ data: null, error: { message: "down" } })
+    expect(await isNewAccountLimited("203.0.113.7")).toBe(false)
+  })
+
+  it.each(["unknown", "127.0.0.1", "::1", "::ffff:127.0.0.1"])("does not cap %s (local dev)", async (ip) => {
+    expect(await isNewAccountLimited(ip)).toBe(false)
+    expect(rpc).not.toHaveBeenCalled()
+  })
+})
+
 describe("hashIp", () => {
   it("returns a 64-char hex string (SHA-256)", () => {
     const result = hashIp("192.168.1.1")
@@ -98,63 +139,6 @@ describe("hashIp", () => {
 
   it("returns different hashes for different IPs", () => {
     expect(hashIp("10.0.0.1")).not.toBe(hashIp("10.0.0.2"))
-  })
-})
-
-describe("evaluateRateLimit", () => {
-  const now = new Date("2026-04-18T12:00:00Z")
-
-  it("allows the first attempt when no existing record", () => {
-    const result = evaluateRateLimit(null, now)
-    expect(result).toEqual({ limited: false, newCount: 1, resetWindow: true })
-  })
-
-  it("allows attempts within the window when under the limit", () => {
-    const existing = {
-      attempt_count: 5,
-      window_start: new Date("2026-04-18T11:59:30Z").toISOString(), // 30s ago
-    }
-    const result = evaluateRateLimit(existing, now)
-    expect(result.limited).toBe(false)
-    expect(result.newCount).toBe(6)
-    expect(result.resetWindow).toBe(false)
-  })
-
-  it("blocks when attempt count reaches the limit", () => {
-    const existing = {
-      attempt_count: 10,
-      window_start: new Date("2026-04-18T11:59:30Z").toISOString(), // 30s ago
-    }
-    const result = evaluateRateLimit(existing, now)
-    expect(result.limited).toBe(true)
-  })
-
-  it("resets the window when it has expired", () => {
-    const existing = {
-      attempt_count: 10,
-      window_start: new Date("2026-04-18T11:58:00Z").toISOString(), // 2 minutes ago
-    }
-    const result = evaluateRateLimit(existing, now)
-    expect(result).toEqual({ limited: false, newCount: 1, resetWindow: true })
-  })
-
-  it("blocks at exactly 11 attempts (> 10)", () => {
-    const existing = {
-      attempt_count: 10,
-      window_start: new Date("2026-04-18T11:59:50Z").toISOString(), // 10s ago
-    }
-    const result = evaluateRateLimit(existing, now)
-    expect(result.limited).toBe(true)
-  })
-
-  it("allows the 10th attempt (count goes from 9 to 10)", () => {
-    const existing = {
-      attempt_count: 9,
-      window_start: new Date("2026-04-18T11:59:50Z").toISOString(),
-    }
-    const result = evaluateRateLimit(existing, now)
-    expect(result.limited).toBe(false)
-    expect(result.newCount).toBe(10)
   })
 })
 

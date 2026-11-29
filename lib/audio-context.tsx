@@ -1,6 +1,7 @@
 "use client"
 
 import { createContext, useContext, useRef, useState, useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react"
+import { toast } from "sonner"
 import type { Track } from "@/lib/music-provider/types"
 
 interface AudioState {
@@ -121,13 +122,22 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     audio.onended = () => {
       if (audioRef.current !== audio) return
       throttle.cancel()
-      setProgress(1)
+      setProgress(0) // the button is Play again: a full bar beside it read as still at the end
       setState(prev => ({ ...prev, isPlaying: false }))
     }
     audio.onerror = () => {
       if (audioRef.current !== audio) return
       setState(prev => ({ ...prev, isPlaying: false }))
+      toast.error("Couldn't play this preview")
     }
+    // System pauses (phone call, headphones unplugged, lock-screen button) never go through pause().
+    // Same-value updates keep `prev` so useAudio() consumers don't re-render.
+    const setPlaying = (isPlaying: boolean) => {
+      if (audioRef.current !== audio) return
+      setState(prev => (prev.isPlaying === isPlaying ? prev : { ...prev, isPlaying }))
+    }
+    audio.onpause = () => setPlaying(false)
+    audio.onplaying = () => setPlaying(true)
 
     setProgress(0)
     setState({ currentTrack: track, artistName, artistImageUrl, artistColor: artistColor ?? null, isPlaying: true })
@@ -141,6 +151,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const resume = useCallback(() => {
     const audio = audioRef.current
     if (!audio) return
+    if (audio.error) audio.load() // a failed load never plays again without one (retry after going offline)
     audio.play().catch(() => {
       if (audioRef.current !== audio) return
       setState(prev => ({ ...prev, isPlaying: false }))

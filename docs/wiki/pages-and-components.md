@@ -1,6 +1,6 @@
 ---
 title: Pages, Components & Client Data Flow
-updated: 2026-11-12
+updated: 2026-11-23
 related: [[api-routes]], [[generation-engine]], [[settings-and-discovery]]
 ---
 
@@ -24,7 +24,10 @@ Mono for key hints, durations and counts. Only Familjen Grotesk's latin file is 
 and Martian Mono load by `unicode-range` when a page uses them (metric-adjusted fallbacks, `swap`). Each artist's colour is `--a` on its card or row, with
 `--a-dark` / `--a-light` derived in CSS. No glow, blur, grain or blend layers. A base
 `:focus-visible` rule draws a 2px `--violet-ink` ring on everything focusable; components may
-refine it. The old per-page radial "ambient" backgrounds (Saved, Settings) are gone; those
+refine it. A disabled primary button (`.btn-primary:disabled` in `globals.css`: sign-in's submit,
+onboarding's "Get started"; `.ev-btn-primary` in `feed.css` likewise) is grey (`--raise` fill,
+`--fg-3` text, about 6:1, `--line-strong` edge), never a dimmer violet. The app has one dark theme;
+the OS light setting changes nothing. The old per-page radial "ambient" backgrounds (Saved, Settings) are gone; those
 pages sit on the plain `--bg`.
 
 Browser floor: container query units need Safari 16.0 and `:has()` 15.4, so the effective minimum is
@@ -46,13 +49,13 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
 |---|---|---|
 | `/` (landing) | nothing: static, prerendered; never reads session, cookies or headers | `app/page.tsx` + `app/landing.css` (scoped under `.ev-landing`). Hero is `HeroStack` (`components/landing/hero-stack.tsx`) inside its own `AudioProvider`: six sample artists from `data/landing-sample.json` (the card throw and settle are CSS keyframes in `landing.css`, no framer-motion on this page; Less throws left, More right; a verdict given from the keyboard moves focus to the same button on the next card, a pointer verdict never moves focus) (regenerate with `npm run build:landing-sample`; `validateLandingSample` in `lib/landing/sample.ts` keeps every URL on the CSP's iTunes hosts). Signed-in visitors never see it: the proxy redirects `/` to `/feed` |
 | `/sign-in` | — | username-only `signIn("credentials")` (Existing / New mode, `?mode=new` from the landing CTA), then `router.replace("/feed")`, whose server render sends a not-yet-onboarded user to `/onboarding`; signed-in users are bounced to `/feed` by the proxy |
-| `/onboarding` | — | artist search + genre picker (`next/dynamic`, client-only: its chunk, which carries the genre tree, is fetched when the browser is idle after mount or when the Genres card first opens, with a two-row skeleton until then) + Last.fm/stats.fm usernames + platform; saves via `patchSettings` (`PATCH /api/settings`) + `POST /api/onboarding/seeds` (a different route from Settings' `/api/settings/seed-artists`); fire-and-forget first generate (`postGenerate`). Genres cap at 50; "Get started" is disabled while 1–2 artists are picked (the seeds route needs ≥3). `/feed` redirects here until onboarding is done |
-| `/feed` | `recommendation_cache` (unseen, scored, ≤20), tracks cache (recs start alongside the user lookup); empty → `RecommendationsLoader`; `loading.tsx` (re-exporting `FeedSkeleton`, `components/feed/feed-skeleton.tsx`) is a CSS-only skeleton per layout (desktop panes, tablet card + Up next, one Snap page, reserving the top bar's strip), so nothing shifts when the feed arrives | `FeedClient`: the desktop layout renders `FeedDesktop` (queue + focus pane), the tablet layout `FeedTablet`, otherwise `FeedSnap` (layout rule under Look; one tree, picked by a `matchMedia` `useSyncExternalStore`; each layout is a `next/dynamic` chunk with `FeedSkeleton` as its fallback, so a device downloads only its layout. The server and hydration render the layout guessed from the request (`guessFeedLayout`, `lib/feed/layout-guess.ts`: `Sec-CH-UA-Mobile`, else the user agent; Snap for phones, desktop otherwise) passed as `initialLayout` and returned as the server snapshot, so its chunk is preloaded; `feed.css` hides a server-rendered Snap or desktop tree wherever it is not the viewport's layout, and during the server render and hydration `FeedClient` renders `FeedSkeleton` beside it (`.ev-guess-skel`, `data-guess`) whose tree for the guessed layout never shows, so a wrong guess (every tablet in portrait, some Android tablets) shows the viewport's skeleton, never a blank area; after hydration the right layout's `loading` skeleton takes its place in the same frame. Each layout reports itself mounted (`onShown`) and `FeedShortcuts` ignores keys until the layout on screen is mounted. After the first layout has mounted, the load event and an idle callback, the three `dynamic()` loaders are run (kept by reference: a plain `import()` compiles to a separate copy of each chunk), so a later layout switch needs no network; a loader whose import fails (offline, or the chunk gone after a deploy) retries every 4s while the skeleton stays instead of reaching the error boundary. Art, `artistVar`, `EndState`, `LoadMore`, `CardActions` and `TrackList` live in `feed-parts.tsx`, shared by the three layouts); all read `useFeedTriage`, so resizing keeps selection, verdicts, saves and playback. Renders `CardArtist[]` from `loadFeedCards` (`lib/cards/feed-cards.ts`: tracks-cache fallback, read only for rows without baked previews so an all-baked page makes no tracks query, colour lift, drop no-preview cards, `interleave()`); `useFeedFill` poll-append (same assembler via `GET /api/recommendations`), low-queue auto-generate. The weekly challenge (`ensureCurrentChallenge`, `lib/challenges/engine.ts`) is loaded unawaited by the page (`loadChallenge`; any failure resolves `null`) and passed as `challengePromise`; `FeedClient` renders `ChallengeSlot` in `Suspense` (fallback `ChallengeSkeleton`) and hands it to the layout as `challenge` |
-| `/explore` | — | Removed 2026-11-10 (#205): `next.config.ts` `redirects()` sends `/explore` and `/explore/*` to `/feed` with a 308 |
-| `/history` | seen recs + feedback/saves, derived `signal` (`artist_data` trimmed to id/name/genres/imageUrl/popularity) | `HistoryClient`: filter tabs (counts cover loaded rows, with a `+` while older pages remain), time grouping (after mount only: the labels read the clock; the server render shows one unlabelled group), "Load more" shown whenever more pages remain, even under a filter with no loaded match; signal changes + undo/unblock via `useArtistFeedback` (`setSignal` / `removeSignal` / `dismiss`) |
-| `/saved` | `saves` enriched from `recommendation_cache` | `SavedClient`: grid, optimistic unsave, open-in-platform + share |
+| `/onboarding` | — | artist search + genre picker (`next/dynamic`, client-only: its chunk, which carries the genre tree, is fetched when the browser is idle after mount or when the Genres card first opens, with a two-row skeleton until then) + Last.fm/stats.fm usernames + platform; saves via `patchSettings` (`PATCH /api/settings`) + `POST /api/onboarding/seeds` (a different route from Settings' `/api/settings/seed-artists`); fire-and-forget first generate (`postGenerate`). Genres cap at 50; "Get started" is disabled (grey, with a one-line reason above it) while nothing is entered, while 1–2 artists are picked (the seeds route needs ≥3), or while a username is malformed. `/feed` redirects here until onboarding is done |
+| `/feed` | `recommendation_cache` (unseen, scored, ≤20), tracks cache (recs start alongside the user lookup); empty → `RecommendationsLoader`; `loading.tsx` (re-exporting `FeedSkeleton`, `components/feed/feed-skeleton.tsx`) is a CSS-only skeleton per layout (desktop panes, tablet card + Up next, one Snap page, reserving the top bar's strip), so nothing shifts when the feed arrives | `FeedClient`: the desktop layout renders `FeedDesktop` (queue + focus pane), the tablet layout `FeedTablet`, otherwise `FeedSnap` (layout rule under Look; one tree, picked by a `matchMedia` `useSyncExternalStore`; each layout is a `next/dynamic` chunk with `FeedSkeleton` as its fallback, so a device downloads only its layout. The server and hydration render the layout guessed from the request (`guessFeedLayout`, `lib/feed/layout-guess.ts`: `Sec-CH-UA-Mobile`, else the user agent; Snap for phones, desktop otherwise) passed as `initialLayout` and returned as the server snapshot, so its chunk is preloaded; `feed.css` hides a server-rendered Snap or desktop tree wherever it is not the viewport's layout, and during the server render and hydration `FeedClient` renders `FeedSkeleton` beside it (`.ev-guess-skel`, `data-guess`) whose tree for the guessed layout never shows, so a wrong guess (every tablet in portrait, some Android tablets) shows the viewport's skeleton, never a blank area; after hydration the right layout's `loading` skeleton takes its place in the same frame. Each layout reports itself mounted (`onShown`) and `FeedShortcuts` ignores keys until the layout on screen is mounted. After the first layout has mounted, the load event and an idle callback, the three `dynamic()` loaders are run (kept by reference: a plain `import()` compiles to a separate copy of each chunk), so a later layout switch needs no network; a loader whose import fails (offline, or the chunk gone after a deploy) retries every 4s while the skeleton stays instead of reaching the error boundary. Art, `artistVar`, `EndState`, `LoadMore`, `CardActions` and `TrackList` live in `feed-parts.tsx`, shared by the three layouts); all read `useFeedTriage`, so resizing keeps selection, verdicts, saves and playback. The page also reads which of the shown artists are already in `saves` (alongside `loadFeedCards`; a failed read starts every card unsaved) and passes them as `initialSavedIds` → `useFeedTriage` → `useArtistSaves`, so a saved artist that is back in the queue (History → "Return to feed") reads "Saved". Saving stamps `seen_at` (`POST /api/saves`), so a freshly saved card leaves the Feed on the next load and shows in History as Saved. Renders `CardArtist[]` from `loadFeedCards` (`lib/cards/feed-cards.ts`: tracks-cache fallback, read only for rows without baked previews so an all-baked page makes no tracks query, colour lift, drop no-preview cards, `interleave()`); `useFeedFill` poll-append (same assembler via `GET /api/recommendations`), low-queue auto-generate. The weekly challenge (`ensureCurrentChallenge`, `lib/challenges/engine.ts`) is loaded unawaited by the page (`loadChallenge`; any failure resolves `null`) and passed as `challengePromise`; `FeedClient` renders `ChallengeSlot` in `Suspense` (fallback `ChallengeSkeleton`) and hands it to the layout as `challenge` |
+| `/explore` | — | Removed 2026-11-10 (#205): `next.config.ts` `redirects()` sends `/explore` and `/explore/*` to `/feed` with a 307 (`permanent: false`) |
+| `/history` | seen recs + feedback/saves, derived `signal` (`artist_data` trimmed to id/name/genres/imageUrl/popularity) | `HistoryClient`: filter tabs (counts cover loaded rows, with a `+` while older pages remain), time grouping (after mount only: the labels read the clock; the server render shows one unlabelled group), "Load more" shown whenever more pages remain, even under a filter with no loaded match; signal changes + undo/unblock via `useArtistFeedback` (`setSignal` / `removeSignal` / `dismiss`). "Return to feed" ("Allow in feed again" on a dismissed row) puts the artist back in the feed for every row type: a Liked/Passed row first removes its feedback (`removeSignal`), then every row calls `dismiss` (`DELETE /api/dismiss`, which clears `skip_at` + `seen_at`); skipped/dismissed rows only need the second step. The row leaves the list and the pagination offset drops by one. A failed "Load more" shows a toast |
+| `/saved` | `saves` enriched from `artists` by id | `SavedClient`: grid, optimistic unsave, open-in-platform + share |
 | `/stats` | `loadStats` (`app/(app)/stats/stats-data.ts`): 3 parallel paged reads (seen cache rows, every feedback row with `signal`/`deleted_at` — likes, dislikes, liked ids and Discovered all derive from it — and saves), then the `artists` metadata read in ≤500-id chunks; taste profile; `loading.tsx` draws the same boxes | `StatsClient` (see Shared components): totals, top genres, taste-profile panel (popularity scatter + sortable artist table) |
-| `/settings` | decrypted usernames, source counts, seeds (three reads in one `Promise.all`) | `SettingsForm` → panels (Profile, Account, Platform, ConnectedSources, Seeds, Discovery); Seeds loads `LibraryEditor` (and the genre-picker tree) client-only via `next/dynamic` (genre changes save after 400ms; leaving inside that window sends the pending save at once with `keepalive`; a failed seed-artist removal puts back only that artist); Discovery's "How famous?" saves 400ms after the last change (any input method, incl. assistive tech; flushed on blur and unmount) through `createFameWriter`, which runs saves in order and rolls back only the newest failure; `loading.tsx` skeleton |
+| `/settings` | decrypted usernames, source counts, seeds (three reads in one `Promise.all`) | `SettingsForm` → panels (Profile, Account, Platform, ConnectedSources, Seeds, Discovery); Account's "Forget my account permanently" asks through a browser `window.confirm` dialog before `DELETE /api/account` (no second tap on the button; the route answers 200 and the panel then navigates to `/`); Platform saves run one at a time in tap order and only the newest failure rolls back, to the last saved value; Seeds loads `LibraryEditor` (and the genre-picker tree) client-only via `next/dynamic` (genre changes save after 400ms; leaving inside that window sends the pending save at once with `keepalive`; a failed genre save rolls the selection back to the last saved list unless a newer change is pending or in flight (`createGenreWriter`); one artist's adds and removes reach the server in tap order; a failed seed-artist removal puts back only that artist); Discovery's "How famous?" saves 400ms after the last change (any input method, incl. assistive tech; flushed on blur and unmount) through `createFameWriter`, which runs saves in order and rolls back only the newest failure; `loading.tsx` skeleton |
 
 ## Shared components
 
@@ -110,7 +113,7 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
 - **`ChallengeStrip`** (`components/feed/challenge-strip.tsx`, styles `.ev-chal*` in `feed.css`;
   moved from the removed Explore page, #205) — the weekly challenge as one line ("**Weekly
   challenge** · like 5 artists this week": a fixed lead, not the template title, which the payload
-  no longer carries; rotates over 11 templates, `thumbs_up_*` and `save_*`, see `lib/challenges/engine.ts`; a visually hidden ":" for screen readers), a mono `2/5`
+  no longer carries; rotates over 11 templates, `thumbs_up_*` and `save_*`, one per calendar week and the same for every user (`pickWeeklyTemplate` indexes `ROTATING_KEYS` by week; the per-user applicability predicates and the four Explore-rail templates are gone), see `lib/challenges/engine.ts`; a visually hidden ":" for screen readers), a mono `2/5`
   count (check mark once completed) and a thin `--wander-rainbow` bar (defined in `feed.css`; `wander.css` is gone); `aria-label="Weekly
   challenge"`. Desktop: a light line (text, count, 3px bar; no panel) in the queue header's Load more row
   (`.ev-wander-chal`, left of Load more); below a 560px queue container it takes its own line above the controls. Tablet: a
@@ -127,13 +130,20 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   action. The plan's undo records the verdict the artist had before (undecided, thumbs_up,
   thumbs_down or skip); `undoLast()` puts it back with `useArtistFeedback`'s `restore`
   (optimistic, queued behind any in-flight call, so a later decision still wins) and
-  reselects, only while that toast is up. The toast and pending undo are dropped when the feed
+  reselects, only while that toast is up. Undo of a Like or Pass on an undecided card removes
+  the feedback and then clears `seen_at` (`DELETE /api/feedback`, then `DELETE /api/dismiss`),
+  so the card is still in the feed after a reload; when the card was saved or un-liked in this
+  tab first (`seen_at` already stamped; `save` reports a successful save with `markSeen`), it
+  only removes the feedback, which leaves the rows as they were before the tap. The toast and pending undo are dropped when the feed
   unmounts; when a decision's request fails (verdict rolled back, error toast from
   `useArtistFeedback`) and its toast is still the current one, that toast and its undo go too. An
   advancing `judge` on a different artist within 350ms of the previous decision that moved the
   selection is ignored (`isDoubleActivation` / `activationStamp`, `lib/feed/double-activation.ts`:
   a double click must not decide an unseen artist; a second decision on the same artist, e.g.
   un-like, still applies, and an un-like, which leaves the selection in place, starts no window).
+  The same control on the same artist again within 350ms of its last tap (`judge` with the same
+  signal, `save`, History's change buttons) is ignored too (`isRepeatActivation`): where the
+  control stays under the finger, a double tap would undo itself.
   On viewports under 480px tall (phones in landscape) the toast is placed top-right under the top
   bar and strip (feed.css), elsewhere bottom-left.
   `nowPlayingArtist` is the artist the hook started the loaded track for (`nowPlayingArtistId`,
@@ -183,10 +193,10 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   `fetchPriority="high"`; the other thumbnails (landing queue, mini players, track strip,
   history, onboarding search) use the same helper.
 - **Regenerate** (`FeedClient.requestRegenerate`, `components/feed/regenerate-dialog.tsx`; spec
-  `docs/superpowers/specs/2026-11-12-regenerate-feed.md`): every former Load more button is a rainbow
+  `docs/archive/superpowers/specs/2026-11-12-regenerate-feed.md`): every former Load more button is a rainbow
   "Regenerate" (`.ev-regen`). With unrated cards left, a native modal asks "Regenerate your feed?" (Cancel /
   Yes, regenerate, "Don't ask again today" stores the local date in `localStorage` `flipside.regen-skip`);
-  with nothing unrated it runs at once. It posts generate with `?replace=true` (unseen queue wiped, no
+  with nothing unrated it runs at once. It posts generate with `?replace=true` (the old unseen queue is deleted once the new batch has landed, and kept if the build wrote nothing; no
   60-card cap), swaps the list for `GET /api/recommendations`, selects the first undecided card and
   remounts the layout (`key={batch}`) for a clean swap (the phone scroller starts at the top; focus returns to
   Regenerate). Cancel has initial focus, so a stray Enter never regenerates.
@@ -197,8 +207,9 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   feed order) plus a final end page (`EndState`, "Regenerate") that is always there, so Regenerate
   is reachable with artists still unrated (it then reads "N not rated yet." with "Rate the rest",
   which jumps to the first unrated; scrolling onto it holds via the hook's `END_PAGE` selection), a
-  small player bar (the docked `MiniPlayer`) only while the loaded track is not the artist on
-  screen. There is no separate triage bar: each card carries its own actions. On phones
+  small player bar (the docked `MiniPlayer`) while the loaded track is not the artist on
+  screen, or the viewport is under 400px tall (the cards' preview rows are hidden there, so the bar
+  is the only pause control). There is no separate triage bar: each card carries its own actions. On phones
   (`phone` prop) `TopBarProgress` puts the segment strip (`flex: 1`) and the regenerate icon button in `<ShellSlot name="top">`,
   between the wordmark and the avatar, and leaves `topSub` empty, so the top bar is one
   56px row (`--ev-snap-top` = top bar + safe area + 1px border). On tablets it fills `<ShellSlot name="top">` with a header Regenerate (a 40px rainbow icon button with the accessible name
@@ -209,7 +220,7 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   calls the hook's `becomeCurrent(id | null)` (null = end page), which also hands playback over
   (`shouldHandOver`, `lib/feed/hand-over.ts`: only while another artist's track is playing); any
   other selection change (decision advance, J/K, undo, an append after the end) scrolls that page
-  into view, ignoring observer callbacks for other pages until `scrollend` (timeout fallback).
+  into view, ignoring observer callbacks for other pages until `scrollend` (fallback: 150ms without a scroll event).
   When that scroll ends, and whenever the scroller changes size (`ResizeObserver`: the player bar
   showing or leaving during a hand-over), the selected page is put exactly in view instantly, as
   browsers do not re-snap after a size change.
@@ -221,8 +232,12 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   `feed-parts.tsx`: Less, Skip, More/Liked, Save/Saved, Open in {platform}, Share; up to three
   full-width track rows, each outlined in a colour from `chipColors` in `lib/color-utils.ts`, with
   the playing row's progress bar). On cards the buttons are 48px tall and track rows 44px with the
-  album line hidden. There is no play button on the artwork: the track rows, Space and the other
-  shortcuts play. "Loading tracks…" / "No preview available" take the rows' place; artists without
+  album line hidden. Where the track rows show there is no play button on the artwork: the rows,
+  Space and the other shortcuts play. Where a short page hides the rows (the container queries below,
+  e.g. a phone held sideways at 844x390; #214) the artwork is a button (`.ev-m-play`, a 44px play /
+  pause circle at its centre, named "Play {artist} preview" / "Pause {artist} preview") that calls
+  `triage.togglePlay(a)`: the artist's first preview, then pause / resume. It is rendered only for
+  artists with a preview, shown by CSS only, and ignores the click that ends a drag. "Loading tracks…" / "No preview available" take the rows' place; artists without
   tracks fetch them (`useArtistTracks`) only while selected. Measured at 375×690: art 329×267,
   card bottom 10px above the tab bar.
   Short pages (container queries on the page, `ev-page`): below 470px the artwork may shrink to
@@ -286,7 +301,7 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
 | `useFeedTriage` | selection, verdicts (from `useArtistFeedback`), saves, playback, undo toast | the feed's single triage object for desktop, tablet and Snap: `judge`, `undoLast`, `select`, `move`, `becomeCurrent`, `togglePlay`, `playTrack`, `save`, `share`, `artistLink`, `addTracks`; derived `selected`, `visible`, `remaining`, `total`, `counts`, `tuning`, `nowPlayingArtist` (details under Shared components) |
 | `useFeedFill` | seen ids, counts | polls `GET /api/recommendations` (2.5s, assembled `CardArtist[]`) → append playable; stops at target / 3 idle (a non-ok answer counts as idle) / 60s; a stopped or superseded run's in-flight poll never appends or counts (after one final poll, retried once after 1.5s if the fetch throws); a tick is skipped while a poll is in flight. The interval/ceiling/final-retry mechanics are `createPoller` (`lib/client/poll.ts`) |
 | `useArtistTracks` | tracks | `GET /api/artists/:id/tracks?name=` (only if no baked tracks); `isFetching` is derived (true from the first render until the request settles) |
-| `useArtistFeedback` | `Map<id,signal>` | POST/DELETE `/api/feedback`, DELETE `/api/dismiss`. Controller `lib/client/artist-signals.ts`: optimistic at tap time, per-artist serialized, falls back to last confirmed value when the last queued call fails. `restore(id, previous)` (feed Undo) is optimistic too and picks the request(s) from the visible → previous transition (see the comment in the controller; skip → thumbs is DELETE dismiss then a best-effort POST, done once the DELETE succeeds) |
+| `useArtistFeedback` | `Map<id,signal>` | POST/DELETE `/api/feedback`, DELETE `/api/dismiss`. Controller `lib/client/artist-signals.ts`: optimistic at tap time, per-artist serialized, falls back to last confirmed value when the last queued call fails. `restore(id, previous)` (feed Undo) is optimistic too and picks the request(s) from the visible → previous transition (see the comment in the controller; skip → thumbs is DELETE dismiss then a best-effort POST, done once the DELETE succeeds; thumbs → undecided is DELETE feedback then a best-effort DELETE dismiss that clears `seen_at`, skipped when `seen_at` was stamped before the thumbs: an un-like here, or a save reported through `markSeen`) |
 | `useArtistSaves` | `Set<id>` | POST/DELETE `/api/saves`; same artist-signal controller |
 | `useFeedGeneration` | generating | the only `POST /api/recommendations/generate` caller with a guard (`lib/client/feed-generation.ts`): `requestMore` (feed top-up appends; `{ replace: true }` regenerates via `?replace=true` and quietly retries a cooldown 429 every 3s for up to 35s). `release()` (unmount) reports generating=false and silences the abandoned run; the feed skips `router.refresh()` after unmount. Loader/onboarding use its `postGenerate` + `classifyGenerate` |
 
@@ -295,7 +310,7 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
 Single `HTMLAudioElement` in `AudioProvider`; only `previewUrl`-bearing tracks play. `useAudio()`
 (memoised) carries track, artist, `isPlaying` and the play/pause/resume/stop actions; playback
 progress is a separate store read with `useAudioProgress(active?)`, so the 250ms ticks re-render
-only the progress ring/bars (`PlayRing`, desktop `TrackBar`, mini-player; the floating pill subscribes only while open), not the feed tree. Ticks go through `createThrottle` (one report per 250ms plus a trailing one, so a pause's last position lands); every element handler ignores an element a newer `play()`/`stop()` superseded, and `stop()` clears the element's `src` and the throttle. The
+only the progress ring/bars (`PlayRing`, desktop `TrackBar`, mini-player; the floating pill subscribes only while open), not the feed tree. Ticks go through `createThrottle` (one report per 250ms plus a trailing one, so a pause's last position lands); every element handler ignores an element a newer `play()`/`stop()` superseded, and `stop()` clears the element's `src` and the throttle. The element's `pause` / `playing` events also set `isPlaying`, so a system pause or resume (phone call, headphones unplugged, lock-screen button) shows in the UI; a load error shows a "Couldn't play this preview" toast. The
 player is **source-agnostic** (`itunes`/`spotify`/`deezer`). "Open in {platform}" uses
 `lib/music-links.getArtistLink`:
 
@@ -311,5 +326,6 @@ survives without the API. Extending platforms touches `music-links.ts`,
 
 ## Surprises
 - Stats is the only screen with no open-in-platform link.
-- History's "dismissed" undo (`/api/dismiss`) clears `skip_at`+`seen_at` (re-eligible);
-  feedback undo leaves `seen_at` set.
+- `DELETE /api/feedback` only soft-deletes the feedback row and leaves `seen_at` set;
+  `DELETE /api/dismiss` is what clears `skip_at`+`seen_at`. History's "Return to feed" calls
+  both for a rated row, so it is re-eligible like a skipped or dismissed one.

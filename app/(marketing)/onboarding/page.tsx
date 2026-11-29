@@ -106,6 +106,17 @@ export default function OnboardingPage() {
   const lastfmInvalid = lastfmUsername.trim() !== "" && !LASTFM_USERNAME_RE.test(lastfmUsername.trim())
   const statsfmInvalid = statsfmUsername.trim() !== "" && !STATSFM_USERNAME_RE.test(statsfmUsername.trim())
 
+  // Why "Get started" is disabled, in the order the user can act on it; null when it is enabled.
+  const short = MIN_SEEDS - selectedArtists.length
+  const getStartedHint = !hasAnyInput
+    ? `Add ${MIN_SEEDS} artists, a genre, or a Last.fm or stats.fm username to get started. Or skip.`
+    : artistsShort
+      ? `Add ${short} more artist${short === 1 ? "" : "s"} to use that path, or remove ${selectedArtists.length === 1 ? "it" : "them"}`
+      : lastfmInvalid || statsfmInvalid
+        ? `Fix the ${lastfmInvalid ? "Last.fm" : "stats.fm"} username to get started`
+        : null
+  const getStartedOff = getStartedHint !== null || saving
+
   async function handleContinue(skip = false) {
     if (saving) return
     setSaving(true)
@@ -125,9 +136,10 @@ export default function OnboardingPage() {
       if (!skip && selectedGenres.length > 0) {
         settingsPayload.selectedGenres = selectedGenres.map((g) => g.lastfmTag)
       }
+      let settingsSaved: Promise<boolean> = Promise.resolve(true)
       if (Object.keys(settingsPayload).length > 0) {
         promises.push(
-          patchSettings(settingsPayload).then(
+          settingsSaved = patchSettings(settingsPayload).then(
             () => true,
             (err) => {
               if (err instanceof SettingsSaveError) return false
@@ -150,16 +162,23 @@ export default function OnboardingPage() {
       }
 
       const results = await Promise.all(promises)
+      if (!(await seedsSaved)) {
+        toast.error("Couldn't save your artists. Try again.")
+        setSaving(false)
+        return
+      }
       // Stamp completion (Skip too) only once the seeds are in: a stamped user without seeds
       // could never get back here (the onboarding layout sends stamped users to /feed), while
       // an unstamped one is sent back by /feed's resume check.
-      if (await seedsSaved) {
-        const stamped = await patchSettings({ onboardingCompleted: true }).then(() => true, (err) => {
-          if (err instanceof SettingsSaveError) return false
-          throw err
-        })
-        results.push(stamped)
-      }
+      const stamped = await patchSettings({ onboardingCompleted: true }).then(() => true, (err) => {
+        if (err instanceof SettingsSaveError) return false
+        throw err
+      })
+      results.push(stamped)
+      // Unstamped with no seeds and no Last.fm name, /feed's resume check sends them straight back here.
+      const seedsPosted = !skip && artistsToSave.length >= MIN_SEEDS
+      const lastfmSaved = settingsPayload.lastfmUsername !== undefined && (await settingsSaved)
+      if (!stamped && !seedsPosted && !lastfmSaved) throw new Error("onboarding not stamped")
       if (results.includes(false)) {
         toast.error("Some settings couldn't be saved. You can update them later.")
       }
@@ -319,15 +338,15 @@ export default function OnboardingPage() {
 
         {/* Actions */}
         <div className="col gap-10" style={{ marginTop: 28 }}>
-          {artistsShort && (
+          {getStartedHint && (
             <div className="muted" role="status" style={{ fontSize: 11, textAlign: "center" }}>
-              Add {MIN_SEEDS - selectedArtists.length} more artist{MIN_SEEDS - selectedArtists.length === 1 ? "" : "s"} to use that path, or remove {selectedArtists.length === 1 ? "it" : "them"}
+              {getStartedHint}
             </div>
           )}
           <button
             className="btn btn-primary btn-block"
             onClick={() => handleContinue(false)}
-            disabled={!hasAnyInput || artistsShort || lastfmInvalid || statsfmInvalid || saving}
+            disabled={getStartedOff}
             style={{ height: 48, fontSize: 15 }}
           >
             {saving ? "Saving…" : "Get started"}
@@ -379,6 +398,7 @@ function PathCard({
       <button
         type="button"
         onClick={onToggle}
+        aria-expanded={open}
         style={{
           display: "flex",
           alignItems: "center",
