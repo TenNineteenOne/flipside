@@ -1,12 +1,12 @@
 ---
 title: Data Model (Supabase)
-updated: 2026-11-23
+updated: 2026-12-03
 related: [[auth-and-session]], [[generation-engine]], [[api-routes]]
 ---
 
 # Data Model (Supabase)
 
-Postgres on Supabase, migrations in `supabase/migrations/` (`0001`–`0045`; `0043`, `0044` and `0045` are written and tested locally but **not yet applied to production** as of 2026-11-23). **All tables
+Postgres on Supabase, migrations in `supabase/migrations/` (`0001`–`0045`; `0043` and `0045` applied to production 2026-11-29, `0044` on 2026-12-03, by the owner in the Supabase SQL Editor). **All tables
 have RLS enabled.** The service-role key bypasses RLS; most privileged writes go through
 `createServiceClient()` (see [[auth-and-session]]).
 
@@ -66,12 +66,11 @@ index `WHERE seen_at IS NULL` on `(user_id, score DESC, expires_at DESC)`.
 RPCs: `rpc_record_feedback_v2`, `rpc_delete_feedback_v2`, `rpc_clear_dismiss_v2` (uuid-keyed, 0036).
 
 Most rows do not live forever. The daily cron (`app/api/cron/recommendations/route.ts`) calls
-`rpc_prune_recommendation_cache(p_cutoff)` (migration `0045`, **not yet applied to
-production**), which deletes every row whose `expires_at` is more than 30 days in the past
+`rpc_prune_recommendation_cache(p_cutoff)` (migration `0045`), which deletes every row whose `expires_at` is more than 30 days in the past
 except: rows with `skip_at` set, and **seen** rows whose artist has a live `feedback` row
 (`deleted_at` is null) or a `saves` row for that user (#219). Those stay for good, bounded by
-the user's likes + passes + saves. Until `0045` is applied the cron deletes nothing from this
-table (it logs `prune skipped`), so apply it soon after deploying. History
+the user's likes + passes + saves. On a database without `0045` the cron deletes nothing from this
+table (it logs `prune skipped`). History
 (`lib/history/query.ts`) reads its list from the seen rows of this table, so an artist that
 was only seen or skipped still drops out of History once its row is deleted; one with a
 verdict stays. Un-thumbing a like lets the row age out again. Stats
@@ -81,10 +80,10 @@ from `artists` by id, so the delete does not reach them.
 
 ### `explore_cache` — retired
 The removed Explore page's per-rail cache (`(user_id, rail_key)`, 24h TTL). No code reads or
-writes it since 2026-11-10 (#205). Migration `0044` drops it, together with
+writes it since 2026-11-10 (#205). Migration `0044` dropped it (production, 2026-12-03), together with
 `users.last_explore_generated_at` and the other retired `users` columns (`play_threshold`,
 `popularity_curve`, `underground_mode`, `deep_discovery`, `adventurous`,
-`flipside_playlist_id`, `spotify_authorized`). `0044` is destructive: dump first.
+`flipside_playlist_id`, `spotify_authorized`). A copy of the dropped data sits in the `backup` schema until the owner removes it.
 
 ### `feedback` — thumbs signals
 `(user_id, artist_id)` unique, `signal` (`thumbs_up`|`thumbs_down`), soft-delete
