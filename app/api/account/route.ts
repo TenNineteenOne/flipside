@@ -1,10 +1,14 @@
 import { signOut } from "@/lib/auth"
 import { createServiceClient } from "@/lib/supabase/server"
 import { apiError } from "@/lib/errors"
+import { clearPlaylist } from "@/lib/playlist/assemble"
+import { isPlaylistConfigured } from "@/lib/spotify/owner"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 
 export const DELETE = withAuthedCsrfRoute(async ({ userId }): Promise<Response> => {
   const supabase = createServiceClient()
+
+  if (isPlaylistConfigured()) await clearPlaylist(supabase, userId) // needs the row we are about to delete
 
   // All child tables that reference users(id) have ON DELETE CASCADE, so deleting
   // the user row cascades to all data. (The only historical non-cascade FKs were

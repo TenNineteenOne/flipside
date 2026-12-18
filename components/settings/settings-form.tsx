@@ -6,6 +6,8 @@ import { PlatformPanel } from "@/components/settings/panels/platform-panel"
 import { ConnectedSourcesPanel } from "@/components/settings/panels/connected-sources-panel"
 import { SeedsPanel } from "@/components/settings/panels/seeds-panel"
 import { DiscoveryPanel } from "@/components/settings/panels/discovery-panel"
+import { PlaylistPanel } from "@/components/settings/panels/playlist-panel"
+import type { PlaylistState } from "@/lib/playlist/state"
 import type { SpotifyArtist } from "@/components/onboarding/artist-search"
 import type { MusicPlatform } from "@/lib/music-links"
 
@@ -18,6 +20,8 @@ interface SettingsFormProps {
   initialSelectedGenres: string[]
   initialSeedArtists: SpotifyArtist[]
   initialMusicPlatform: MusicPlatform
+  /** null hides the panel (playlists not set up). */
+  playlist: PlaylistState | null
 }
 
 export function SettingsForm({
@@ -29,6 +33,7 @@ export function SettingsForm({
   initialSelectedGenres,
   initialSeedArtists,
   initialMusicPlatform,
+  playlist,
 }: SettingsFormProps) {
   return (
     <>
@@ -87,6 +92,8 @@ export function SettingsForm({
           />
 
           <PlatformPanel initialMusicPlatform={initialMusicPlatform} />
+
+          {playlist && <PlaylistPanel {...playlist} />}
 
           <AccountPanel />
         </div>

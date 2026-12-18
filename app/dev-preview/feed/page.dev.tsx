@@ -9,9 +9,10 @@ import { previewArtists, previewChallenge, realisticArtists } from "@/lib/dev-pr
  * `?real=1` swaps in rows shaped like real data (popularity 0, long hyphenated genres);
  * `?n=N` repeats the fixtures up to N artists (e.g. 40 or 80) to stress the header strip.
  * The weekly challenge strip shows "like 5 artists this week" at 2/5; `?challenge=done` shows it completed, `?challenge=none` hides it.
+ * The playlist strip shows before a first send; `?playlist=sent` shows it with a link, `?playlist=none` hides it.
  */
-export default async function FeedPreview({ searchParams }: { searchParams: Promise<{ start?: string; real?: string; n?: string; challenge?: string }> }) {
-  const { start, real, n: count, challenge } = await searchParams
+export default async function FeedPreview({ searchParams }: { searchParams: Promise<{ start?: string; real?: string; n?: string; challenge?: string; playlist?: string }> }) {
+  const { start, real, n: count, challenge, playlist } = await searchParams
   const base = realisticArtists(real === "1", Number(count) || 0)
   const n = start === undefined ? base.length : Math.max(1, Number(start) || 1)
   return (
@@ -19,6 +20,7 @@ export default async function FeedPreview({ searchParams }: { searchParams: Prom
       recommendations={start === undefined ? base : previewArtists.slice(0, n)}
       musicPlatform="spotify"
       initialLayout={guessFeedLayout(await headers())}
+      playlist={playlist === "none" ? null : { url: playlist === "sent" ? "https://open.spotify.com/playlist/preview" : null }}
       challengePromise={Promise.resolve(
         challenge === "none" ? null : { ...previewChallenge, ...(challenge === "done" && { progress: 5, completed: true }) },
       )}

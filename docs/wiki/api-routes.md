@@ -1,6 +1,6 @@
 ---
 title: API Routes
-updated: 2026-11-23
+updated: 2026-12-18
 related: [[generation-engine]], [[music-providers]], [[auth-and-session]], [[data-model]]
 ---
 
@@ -73,6 +73,7 @@ The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205
 | `/api/settings` | PATCH | validate + encrypt usernames + update `users` (401 if no row was updated: deleted account); a changed Last.fm / stats.fm username clears that source's sync cooldown; `selectedGenres` is stored without empty strings or duplicates (a NUL character → 400) and a change → unseen-feed wipe; `fameLevel` → nothing (next batch only); `adventurous` → 400 (`"adventurous is no longer a setting"`, retired) |
 | `/api/settings/seed-artists` | GET/POST/DELETE | manage seeds |
 | `/api/account` | DELETE | delete user (cascade) + sign out; answers 200 `{ success: true }` with the cleared session cookie, no redirect (the client navigates) |
+| `/api/playlist/send` | POST | put the current Feed's songs in the user's Spotify playlist; `{ playlistUrl, trackCount, skipped }`; 10-min cooldown (429) ([[spotify-playlist]]) |
 
 ## Misc
 
@@ -81,6 +82,7 @@ The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205
 | `/api/open/[platform]/[artistId]` | GET | **only `apple_music`** — `linkFor` (`lib/external-links.ts`): cached iTunes result (30d) → live iTunes by the `artists` row name (never client `?name`; `itunesFetch` gate-only: no preview breaker, no counter) → search URL; 302 redirect; 404 unknown artist id. `artists.apple_id` is NOT trusted (MB name search, homonym risk) |
 | `/api/auth/[...nextauth]` | GET/POST | NextAuth handlers (Credentials only) |
 | `/api/cron/recommendations` | GET | **no session** — `CRON_SECRET` Bearer (timing-safe); expire >3d unseen not-yet-expired rows, hard-delete >30d expired through `rpc_prune_recommendation_cache` (0045; keeps `skip_at` rows and seen rows the user liked, passed or saved; if the RPC errors or is not applied, nothing is deleted that run), delete `login_attempts` rows older than 24 hours (a failure there is logged, the job still succeeds) |
+| `/api/cron/weekly-playlist` | GET | **no session** — `CRON_SECRET` Bearer; refresh opted-in users' playlists ([[spotify-playlist]]) |
 
 ## The "Open in Spotify" path
 Spotify links are **client-side, zero-API**: `lib/music-links.getArtistLink('spotify', …)`

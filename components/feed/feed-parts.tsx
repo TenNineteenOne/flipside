@@ -13,7 +13,7 @@ import { formatDuration } from "@/lib/feed/card-copy"
 import { PLATFORM_META } from "@/lib/music-links"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
 import { firstUndecided } from "@/lib/feed/triage-queue"
-import type { CardArtist } from "@/lib/cards/card-artist"
+import { shownTracks, type CardArtist } from "@/lib/cards/card-artist"
 
 // Pieces shared by the desktop, tablet and phone feeds, kept out of feed-desktop.tsx so the
 // tablet and phone layout chunks don't carry the desktop layout.
@@ -139,7 +139,7 @@ export function TrackList({ a, triage, tracks }: { a: CardArtist; triage: FeedTr
   return (
     <section className="ev-tracks" aria-label="Previews">
       <ol>
-        {tracks.filter((t) => t.previewUrl).slice(0, 3).map((t, i) => {
+        {shownTracks(tracks).map((t, i) => {
           const current = triage.isCurrentTrack(a, t)
           const on = current && playing
           const dur = formatDuration(t.durationMs)

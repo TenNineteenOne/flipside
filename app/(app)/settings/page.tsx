@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { safeAuth } from "@/lib/auth"
 import { createServiceClient } from "@/lib/supabase/server"
 import { getCachedUser } from "@/lib/user-cache"
+import { getPlaylistState } from "@/lib/playlist/state"
 import { SettingsForm } from "@/components/settings/settings-form"
 import { DEFAULT_MUSIC_PLATFORM, isMusicPlatform } from "@/lib/music-links"
 import { decryptUsername } from "@/lib/crypto/username"
@@ -17,7 +18,7 @@ export default async function SettingsPage() {
   const supabase = createServiceClient()
   // Everything below keys off the session id, so all three reads run at once.
   // The Last.fm count is only used when the user row has a username.
-  const [user, { count: lastfmCount }, { data: seedArtistsData }] = await Promise.all([
+  const [user, { count: lastfmCount }, { data: seedArtistsData }, playlist] = await Promise.all([
     getCachedUser(userId),
     supabase
       .from("listened_artists")
@@ -29,6 +30,7 @@ export default async function SettingsPage() {
       .select("artist_id, name, image_url")
       .eq("user_id", userId)
       .order("added_at", { ascending: true }),
+    getPlaylistState(supabase, userId),
   ])
 
   let lastfmUsername: string | null = null
@@ -57,6 +59,7 @@ export default async function SettingsPage() {
   return (
     <SettingsForm
       userSeed={userId}
+      playlist={playlist}
       initialFameLevel={isFameLevel(user?.fame_level) ? user.fame_level : DEFAULT_FAME_LEVEL}
       initialLastfmUsername={lastfmUsername}
       initialStatsfmUsername={statsfmUsername}

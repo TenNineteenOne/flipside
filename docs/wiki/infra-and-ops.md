@@ -1,6 +1,6 @@
 ---
 title: Infra & Ops
-updated: 2026-12-03
+updated: 2026-12-18
 related: [[auth-and-session]], [[api-routes]], [[data-model]]
 ---
 
@@ -25,7 +25,7 @@ protected pages → `/sign-in?from=<path>` (401 for APIs). `/api/cron/*` and `/a
 [[auth-and-session]].
 
 ## Cron — `vercel.json`
-Two jobs, both daily and both gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
+Three jobs, all daily and all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
 `lib/api/with-authed-route.ts`):
 - `GET /api/cron/mb-backfill` at `0 4 * * *` (04:00 UTC): fills missing external ids on
   `artists` (`spotify_id`, `mbid`, `apple_id`, `deezer_id`) from MusicBrainz, up to 120 artists a run.
@@ -35,6 +35,8 @@ Two jobs, both daily and both gated by `Authorization: Bearer <CRON_SECRET>` (`w
   saved (#219, so History keeps them). On a database without 0045 the RPC call fails and the job
   logs `prune skipped` and deletes no Feed rows. It also deletes `login_attempts` rows older
   than 24 hours (which is also when a new-account bucket's 24h window ends, #218).
+- `GET /api/cron/weekly-playlist` at `0 10 * * *` (10:00 UTC): refreshes opted-in users' Spotify
+  playlists once per week, from Friday on ([[spotify-playlist]]).
 
 See [[api-routes]].
 

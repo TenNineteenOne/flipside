@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { FeedShortcuts } from "@/components/feed/feed-shortcuts"
 import { FeedSkeleton } from "@/components/feed/feed-skeleton"
 import { ChallengeSkeleton, ChallengeSlot, type ChallengePayload } from "@/components/feed/challenge-strip"
+import { PlaylistStrip, usePlaylistSend } from "@/components/feed/playlist-strip"
 import { useShellBadge } from "@/components/shell/shell-context"
 import type { MusicPlatform } from "@/lib/music-links"
 import { firstUndecided } from "@/lib/feed/triage-queue"
@@ -48,6 +49,8 @@ interface FeedClientProps {
   initialLayout?: FeedLayout
   /** The weekly challenge, unawaited (the feed paints first; the strip streams in). Resolves null for none or a failed load. */
   challengePromise?: Promise<ChallengePayload | null>
+  /** The user's Spotify playlist; null when playlists are not set up (no strip). */
+  playlist?: { url: string | null } | null
 }
 
 // Below this many unseen recs on load, quietly top up in the background so the
@@ -81,7 +84,7 @@ const useHydrating = () => useSyncExternalStore(noSubscribe, () => false, () => 
 // Main component
 // ---------------------------------------------------------------------------
 
-export function FeedClient({ recommendations, initialSavedIds, musicPlatform, initialLayout = "phone", challengePromise }: FeedClientProps) {
+export function FeedClient({ recommendations, initialSavedIds, musicPlatform, initialLayout = "phone", challengePromise, playlist }: FeedClientProps) {
   // Generate requests (mount top-up + Load more) share one re-entry guard, so
   // a user's own "Load more" can't collide with the background top-up.
   const generation = useFeedGeneration()
@@ -240,10 +243,17 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
     else void regenerate()
   }
 
-  const challenge = challengePromise && (
-    <Suspense fallback={<ChallengeSkeleton />}>
-      <ChallengeSlot challengePromise={challengePromise} />
-    </Suspense>
+  // Held here, not in the strip: a regenerate remounts the layout (and the strip) mid-send.
+  const playlistSend = usePlaylistSend(playlist?.url ?? null)
+  const challenge = (challengePromise || playlist) && (
+    <>
+      {playlist && <PlaylistStrip {...playlistSend} />}
+      {challengePromise && (
+        <Suspense fallback={<ChallengeSkeleton />}>
+          <ChallengeSlot challengePromise={challengePromise} />
+        </Suspense>
+      )}
+    </>
   )
   const View = layout === "desktop" ? FeedDesktop : layout === "tablet" ? FeedTablet : FeedSnap
   return (

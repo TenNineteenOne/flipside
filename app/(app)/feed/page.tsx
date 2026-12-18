@@ -10,6 +10,7 @@ import { getUnseenRecommendations, type UnseenRecommendation } from "@/lib/recom
 import { isRenderableRow, loadFeedCards } from "@/lib/cards/feed-cards"
 import { guessFeedLayout } from "@/lib/feed/layout-guess"
 import { ensureCurrentChallenge } from "@/lib/challenges/engine"
+import { getPlaylistState } from "@/lib/playlist/state"
 import type { ChallengePayload } from "@/components/feed/challenge-strip"
 
 export default async function FeedPage() {
@@ -78,9 +79,10 @@ export default async function FeedPage() {
   // interleave — see lib/cards/feed-cards).
   // Saves for the shown artists, so one saved without a rating still reads "Saved" after a reload.
   // Best-effort: a failed read just starts every card unsaved, as before.
-  const [cards, { data: saves }] = await Promise.all([
+  const [cards, { data: saves }, playlist] = await Promise.all([
     loadFeedCards(supabase, validRecs),
     supabase.from("saves").select("artist_id").eq("user_id", user.id).in("artist_id", validRecs.map((r) => r.artist_id)),
+    getPlaylistState(supabase, user.id),
   ])
 
   return (
@@ -90,6 +92,7 @@ export default async function FeedPage() {
       musicPlatform={musicPlatform}
       initialLayout={guessFeedLayout(await headers())}
       challengePromise={challengePromise}
+      playlist={playlist}
     />
   )
 }

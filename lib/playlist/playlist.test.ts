@@ -1,0 +1,239 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
+import { encryptUsername, decryptUsername, resetKeyCacheForTests } from "@/lib/crypto/username"
+import type { Track } from "@/lib/music-provider/types"
+
+let db: ReturnType<typeof createRouteFakeDb>
+vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => db.client }))
+vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })) }))
+const build = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/recommendation/engine", () => ({ buildRecommendations: build }))
+
+import { POST } from "@/app/api/playlist/send/route"
+import { GET } from "@/app/api/cron/weekly-playlist/route"
+import { normalizeName, pickMatch } from "./match"
+import { getPlaylistState, latestFriday } from "./state"
+
+const track = (id: string, name = `Song ${id}`, previewUrl: string | null = "https://p/x"): Track => ({
+  id, name, previewUrl, spotifyTrackId: null, durationMs: 1, albumName: "", albumImageUrl: null, source: "itunes",
+})
+const card = (n: number, tracks: Track[], user = "u1") => ({
+  user_id: user, artist_id: `a${n}`, score: 100 - n, seen_at: null, skip_at: null, why: {},
+  expires_at: "2999-01-01T00:00:00.000Z",
+  artist_data: { id: `a${n}`, name: `Artist ${n}`, popularity: 1, topTracks: tracks },
+})
+
+/** Spotify stand-in: search finds "Song X" as id "sp-Song X" unless it contains "missing". */
+let calls: { method: string; path: string; body: string }[]
+let override: (method: string, path: string, body: string) => Response | undefined
+const json = (b: unknown, status = 200, headers = {}) => new Response(JSON.stringify(b), { status, headers })
+const puts = () => calls.filter((c) => c.method === "PUT")
+const uris = (i: number) => JSON.parse(puts()[i].body).uris as string[]
+
+beforeEach(() => {
+  vi.stubEnv("USERNAME_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"))
+  vi.stubEnv("SPOTIFY_CLIENT_ID", "client")
+  vi.stubEnv("FLIPSIDE_SPOTIFY_ACCOUNT_ID", "owner")
+  vi.stubEnv("CRON_SECRET", "s")
+  resetKeyCacheForTests()
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  vi.spyOn(console, "log").mockImplementation(() => {})
+  build.mockReset().mockResolvedValue({ finish: async () => {} })
+  calls = []
+  override = () => undefined
+  let made = 0
+  vi.stubGlobal("fetch", async (input: string, init: RequestInit = {}) => {
+    const url = new URL(input)
+    const c = { method: init.method ?? "GET", path: url.pathname, body: String(init.body ?? "") }
+    calls.push(c)
+    const o = override(c.method, c.path, c.body)
+    if (o) return o
+    if (c.path === "/api/token") return json({ access_token: "new-access", expires_in: 3600, refresh_token: "rotated" })
+    if (c.path === "/v1/search") {
+      const [, title, artist] = /track:"(.*)" artist:"(.*)"/.exec(url.searchParams.get("q")!)!
+      const hits = [{ id: "wrong", name: `${title} (Live)`, artists: [{ name: artist }] }]
+      if (!title.includes("missing")) hits.push({ id: `sp-${title}`, name: title, artists: [{ name: artist }] })
+      return json({ tracks: { items: hits } })
+    }
+    if (c.path === "/v1/me/playlists") return json({ id: `pl${++made}` }, 201)
+    return json({ snapshot_id: "x" })
+  })
+  db = createRouteFakeDb({
+    users: [{ id: "u1", fame_level: 2, flipside_playlist_id: null, weekly_playlist_opt_in: false, weekly_playlist_updated_at: null, playlist_requested_at: null }],
+    recommendation_cache: [card(1, [track("1"), track("2"), track("3"), track("4")]), card(2, [track("5"), track("6", "missing"), track("7", "no preview", null)])],
+    spotify_owner_grant: [{
+      client_id: "client", account_id: "owner", refresh_token: encryptUsername("r0"),
+      access_token: encryptUsername("live"), access_expires_at: "2999-01-01T00:00:00.000Z",
+    }],
+  })
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const send = () => POST(new Request("https://f.test/api/playlist/send", { method: "POST", headers: { origin: "https://f.test", host: "f.test" } }))
+const cron = () => GET(new Request("https://f.test/api/cron/weekly-playlist", { headers: { authorization: "Bearer s" } }))
+const user = () => db.tables.users[0]
+
+describe("matching", () => {
+  it("folds case, accents, punctuation and feat. credits, but keeps versions apart", () => {
+    expect(normalizeName("Señorita (feat. X)")).toBe(normalizeName("SENORITA"))
+    expect(normalizeName("Song feat. Y")).toBe("song")
+    expect(normalizeName("A & B")).toBe("a and b")
+    expect(normalizeName("Song (Live)")).not.toBe(normalizeName("Song"))
+    expect(normalizeName("!!!")).toBe("!!!")
+    expect(normalizeName("Dancing With Myself")).toBe("dancing with myself")
+  })
+  it("rejects the right title by another artist", () => {
+    const c = { artistName: "Low", track: track("1", "Lies") }
+    expect(pickMatch(c, [{ id: "x", name: "Lies", artists: [{ name: "Low Roar" }] }])).toBeNull()
+  })
+})
+
+describe("POST /api/playlist/send", () => {
+  it("sends up to 3 previews per card, skips what has no exact match, and returns the link", async () => {
+    const res = await send()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ playlistUrl: "https://open.spotify.com/playlist/pl1", trackCount: 4, skipped: 1 })
+    expect(uris(0)).toEqual(["1", "2", "3", "5"].map((n) => `spotify:track:sp-Song ${n}`))
+    expect(JSON.parse(calls.find((c) => c.path === "/v1/me/playlists")!.body).public).toBe(true)
+  })
+
+  it("second send: same playlist, songs replaced, no repeat searches", async () => {
+    await send()
+    user().playlist_requested_at = null
+    db.tables.recommendation_cache = [card(2, [track("5"), track("6", "missing")])]
+    calls = []
+    expect((await (await send()).json()).playlistUrl).toBe("https://open.spotify.com/playlist/pl1")
+    expect(uris(0)).toEqual(["spotify:track:sp-Song 5"])
+    expect(calls.map((c) => c.path)).toEqual(["/v1/playlists/pl1/items"])
+  })
+
+  it("the same song on two cards goes in once", async () => {
+    db.tables.recommendation_cache = [card(1, [track("1", "Duo"), track("2", "Duo")])]
+    expect((await (await send()).json()).trackCount).toBe(1)
+  })
+
+  it("saves the playlist id before the songs, and reuses it after a failed write", async () => {
+    override = (m) => (m === "PUT" ? json({}, 500) : undefined)
+    expect((await send()).status).toBe(502)
+    expect(user().flipside_playlist_id).toBe("pl1")
+    expect((await getPlaylistState(db.client, "u1"))?.url).toBeNull() // still empty: no link yet
+    override = () => undefined
+    expect((await (await send()).json()).playlistUrl).toMatch(/pl1$/) // and the failure released the cooldown
+  })
+
+  it("replaces a playlist that no longer exists", async () => {
+    user().flipside_playlist_id = "gone"
+    override = (_m, p) => (p.includes("/gone/") ? json({}, 404) : undefined)
+    expect((await (await send()).json()).playlistUrl).toMatch(/pl1$/)
+  })
+
+  it("a failed timestamp still returns the link", async () => {
+    const from = db.client.from
+    db.client.from = (t: string) => {
+      const q = from(t)
+      const update = q.update
+      q.update = (p: object) => ("weekly_playlist_updated_at" in p ? { eq: async () => ({ error: { message: "down" } }) } : update(p))
+      return q
+    }
+    expect((await (await send()).json()).playlistUrl).toMatch(/pl1$/)
+  })
+
+  it("nothing matched: leaves the old playlist alone", async () => {
+    user().flipside_playlist_id = "pl0"
+    db.tables.recommendation_cache = [card(1, [track("1", "missing")])]
+    expect((await send()).status).toBe(422)
+    expect(puts()).toHaveLength(0)
+  })
+
+  it("a spent quota is not retried, writes nothing, and keeps the cooldown", async () => {
+    user().flipside_playlist_id = "pl0"
+    override = (_m, p) => (p === "/v1/search" ? json({ error: { reason: "QUOTA_EXCEEDED" } }, 429, { "retry-after": "1" }) : undefined)
+    expect((await send()).status).toBe(503)
+    expect(calls.length).toBeLessThanOrEqual(4) // one per worker
+    expect(puts()).toHaveLength(0)
+    expect((await send()).status).toBe(429)
+  })
+
+  it("waits out a short rate limit", async () => {
+    let n = 0
+    override = (m) => (m === "PUT" && n++ === 0 ? json({}, 429, { "retry-after": "0" }) : undefined)
+    expect((await send()).status).toBe(200)
+  })
+
+  it("a second click while cooling is refused", async () => {
+    await send()
+    expect((await send()).status).toBe(429)
+    expect(calls.filter((c) => c.path === "/v1/me/playlists")).toHaveLength(1)
+  })
+})
+
+describe("owner token", () => {
+  const grant = () => db.tables.spotify_owner_grant[0]
+  it("refreshes an expired access token and stores the rotated refresh token, encrypted", async () => {
+    grant().access_expires_at = "2000-01-01T00:00:00.000Z"
+    expect((await send()).status).toBe(200)
+    expect(grant().refresh_token).toMatch(/^enc:v1:/)
+    expect(decryptUsername(grant().refresh_token)).toBe("rotated")
+  })
+  it("uses the other request's token when it lost the refresh race", async () => {
+    grant().access_expires_at = "2000-01-01T00:00:00.000Z"
+    override = (_m, p) => {
+      if (p !== "/api/token") return
+      Object.assign(grant(), { refresh_token: encryptUsername("r1"), access_token: encryptUsername("theirs"), access_expires_at: "2999-01-01T00:00:00.000Z" })
+      return json({ error: "invalid_grant" }, 400)
+    }
+    expect((await send()).status).toBe(200)
+  })
+  it("refuses a grant for another account, and an expired one", async () => {
+    grant().account_id = "someone-else"
+    expect((await send()).status).toBe(503)
+    Object.assign(grant(), { account_id: "owner", access_token: null })
+    override = (_m, p) => (p === "/api/token" ? json({ error: "invalid_grant" }, 400) : undefined)
+    expect((await send()).status).toBe(503)
+    expect(puts()).toHaveLength(0)
+  })
+})
+
+describe("weekly job", () => {
+  it.each([
+    ["2026-12-18T10:00:00Z", "2026-12-18"], // a Friday
+    ["2026-12-19T00:00:00Z", "2026-12-18"],
+    ["2026-12-24T23:59:00Z", "2026-12-18"],
+    ["2027-01-01T05:00:00Z", "2027-01-01"],
+  ])("latestFriday(%s) is %s", (now, want) => {
+    expect(latestFriday(new Date(now)).toISOString()).toBe(`${want}T00:00:00.000Z`)
+  })
+
+  it("updates only opted-in users not yet done this week, with fresh cards first", async () => {
+    const base = { fame_level: 2, flipside_playlist_id: null, playlist_requested_at: null }
+    db.tables.users = [
+      { ...base, id: "out", weekly_playlist_opt_in: false, weekly_playlist_updated_at: null },
+      { ...base, id: "done", weekly_playlist_opt_in: true, weekly_playlist_updated_at: new Date().toISOString() },
+      { ...base, id: "due", weekly_playlist_opt_in: true, weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z" },
+    ]
+    db.tables.recommendation_cache = []
+    build.mockImplementation(async ({ userId }) => ({
+      finish: async () => { db.tables.recommendation_cache.push(card(1, [track("1")], userId)) },
+    }))
+    expect(await (await cron()).json()).toEqual({ success: true, due: 1, updated: 1, failed: {} })
+    expect(build).toHaveBeenCalledTimes(1)
+    expect(db.tables.users.map((u) => u.flipside_playlist_id)).toEqual([null, null, "pl1"])
+  })
+
+  it("answers 500 when the grant is dead, so the cron log shows it", async () => {
+    user().weekly_playlist_opt_in = true
+    db.tables.spotify_owner_grant = []
+    expect((await cron()).status).toBe(500)
+  })
+})
+
+it("no strip or panel when not configured, or without migration 0046", async () => {
+  expect(await getPlaylistState(db.client, "u1")).toEqual({ url: null, weekly: false, updatedAt: null })
+  expect(await getPlaylistState(createRouteFakeDb({}, { users: "select" }).client, "u1")).toBeNull()
+  vi.stubEnv("FLIPSIDE_SPOTIFY_ACCOUNT_ID", "")
+  expect(await getPlaylistState(db.client, "u1")).toBeNull()
+})

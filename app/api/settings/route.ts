@@ -64,6 +64,11 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
     update.preferred_music_platform = body.preferredMusicPlatform
   }
 
+  if (body.weeklyPlaylist !== undefined) {
+    if (typeof body.weeklyPlaylist !== "boolean") return apiError("weeklyPlaylist must be a boolean", 400)
+    update.weekly_playlist_opt_in = body.weeklyPlaylist
+  }
+
   if (body.onboardingCompleted === true) {
     update.onboarding_completed_at = new Date().toISOString()
   }

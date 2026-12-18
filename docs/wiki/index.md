@@ -1,6 +1,6 @@
 ---
 title: flipside — Codebase Wiki
-updated: 2026-11-23
+updated: 2026-12-18
 kind: hub
 ---
 
@@ -110,6 +110,7 @@ graph TD
 | [[genre-system]] | The 4-level genre tree, normalization, adjacency scoring, build scripts |
 | [[settings-and-discovery]] | Discovery settings model (How famous? slider; Wander farther is always on) |
 | [[infra-and-ops]] | next.config/CSP, middleware, cron, color extraction, scripts |
+| [[spotify-playlist]] | The rolling Spotify playlist: flow, triggers, owner account |
 | [[spotify-dependency]] | **The analysis**: exactly what Spotify is used for and how replaceable it is |
 
 ## Module map (`lib/`)

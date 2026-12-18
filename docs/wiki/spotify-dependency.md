@@ -1,11 +1,15 @@
 ---
 title: Spotify Dependency — Analysis
-updated: 2026-11-23
+updated: 2026-12-18
 related: [[music-providers]], [[external-apis]], [[generation-engine]], [[data-model]]
 sources: docs/_sweeps/research-A-deezer-apple.md, research-B-musicbrainz-lastfm.md, research-C-spotify-state.md
 ---
 
 # Spotify Dependency — Analysis
+
+> **Status 2026-12-18:** the app calls Spotify again, for one thing only: the rolling playlist
+> ([[spotify-playlist]]). It uses one Flipside-owned account, never a user's. Sign-in, generation and
+> previews still make no Spotify calls, and `SPOTIFY_CLIENT_ID` is in use again (the secret is not).
 
 > **Status 2026-11-23 (#217): the app no longer calls the Spotify API at all.** The preview
 > fallback (`lib/music-provider/spotify.ts`), the client token (`lib/spotify-client-token.ts`)
