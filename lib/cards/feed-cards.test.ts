@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { assembleFeedCards, loadFeedCards } from "./feed-cards"
+import { assembleFeedCards, interleave, loadFeedCards } from "./feed-cards"
 import { liftArtistColor } from "./card-artist"
 import { resolveArtistColor, stringToVibrantHex } from "@/lib/color-utils"
 import type { Track } from "@/lib/music-provider/types"
@@ -51,10 +51,10 @@ describe("assembleFeedCards", () => {
 
   it("interleaves by primary source artist", () => {
     const why = (s: string) => ({ sourceArtists: [s], genres: [] })
-    const cards = assembleFeedCards(
+    const cards = interleave(assembleFeedCards(
       [row("a1", {}, why("A")), row("a2", {}, why("A")), row("b1", {}, why("B")), row("c1", {}, null)],
       new Map(),
-    )
+    ))
     expect(cards.map((c) => c.id)).toEqual(["a1", "b1", "c1", "a2"])
     expect(cards[2].why).toEqual({ sourceArtists: [], genres: [] })
   })

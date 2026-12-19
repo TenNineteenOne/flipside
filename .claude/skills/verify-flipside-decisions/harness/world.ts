@@ -56,7 +56,7 @@ export async function readState(): Promise<Row> {
 /** What the pages would show after a reload, through the functions the pages use. */
 export async function pages() {
   const supabase = createServiceClient() as never
-  const queue = await getUnseenRecommendations(supabase, USER, { limit: 20, undergroundMode: false })
+  const queue = await getUnseenRecommendations(supabase, USER, 20)
   const { history } = await getHistoryPage(supabase, USER, { offset: 0, limit: 50 })
   const entry = history.find((h) => h.artist_id === ARTIST)
   const exclusions = await loadExclusions(supabase, USER, { playThreshold: FEED_PLAY_THRESHOLD, nameFallback: false, liked: true })

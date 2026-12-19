@@ -1,13 +1,34 @@
 import { describe, expect, it } from "vitest"
 import { renderToString } from "react-dom/server"
-import { localDay, RegenerateDialog, shouldConfirm } from "./regenerate-dialog"
+import { localDay, RegenerateDialog, regenPlan } from "./regenerate-dialog"
 
 describe("regenerate confirm", () => {
   it("asks only when unrated cards would be lost and today isn't opted out", () => {
-    expect(shouldConfirm(5, null, "2026-11-12")).toBe(true)
-    expect(shouldConfirm(5, "2026-11-11", "2026-11-12")).toBe(true) // yesterday's opt-out expired
-    expect(shouldConfirm(5, "2026-11-12", "2026-11-12")).toBe(false)
-    expect(shouldConfirm(0, null, "2026-11-12")).toBe(false)
+    const plan = (n: number, stored: string | null) => regenPlan(n, stored, "2026-11-12", "none")
+    expect(plan(5, null)).toBe("ask")
+    expect(plan(5, "2026-11-11")).toBe("ask") // yesterday's opt-out expired
+    expect(plan(5, "2026-11-12")).toBe("only")
+    expect(plan(5, "2026-11-12:both")).toBe("only") // remembered from before the playlist was gone
+    expect(plan(0, null)).toBe("only")
+  })
+
+  it("with a playlist, always asks unless today's choice is remembered", () => {
+    const plan = (stored: string | null, playlist: "ready" | "limit" = "ready") => regenPlan(0, stored, "2026-11-12", playlist)
+    expect(plan(null)).toBe("ask")
+    expect(plan("2026-11-12")).toBe("ask") // ticked before there was a playlist
+    expect(plan("2026-11-11:both")).toBe("ask")
+    expect(plan("2026-11-12:both")).toBe("both")
+    expect(plan("2026-11-12:only")).toBe("only")
+    expect(plan("2026-11-12:both", "limit")).toBe("ask")
+    expect(plan("2026-11-12:only", "limit")).toBe("only")
+  })
+
+  it("offers the playlist update, and at the limit says why it can't", () => {
+    const html = (playlist: "ready" | "limit") => renderToString(<RegenerateDialog open={false} remaining={12} playlist={playlist} onCancel={() => {}} onConfirm={() => {}} />).replaceAll("<!-- -->", "")
+    expect(html("ready")).toMatch(/Regenerate and update playlist.*Regenerate only.*Cancel/)
+    expect(html("ready")).toContain("Remember my choice for today")
+    expect(html("limit")).not.toContain("Regenerate and update playlist")
+    expect(html("limit")).toContain("had its 5 updates for today")
   })
 
   it("localDay is the viewer's local date, zero-padded", () => {

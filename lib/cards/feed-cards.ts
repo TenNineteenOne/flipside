@@ -48,13 +48,10 @@ export function interleave(cards: CardArtist[]): CardArtist[] {
  *   2. prefer previews baked into artist_data (#134), fall back to the tracks
  *      cache for legacy rows written before the bake,
  *   3. lift `artist_data.artist_color` to `artistColor`,
- *   4. drop cards with no playable preview (never render a dead card),
- *   5. interleave by primary source artist.
+ *   4. drop cards with no playable preview (never render a dead card).
  *
- * Interleave is per call (one page of ≤20 rows). The feed's append-poller
- * dedupes each page against what's already shown, so appended cards keep the
- * page's interleaved relative order; interleaving across the append boundary
- * would mean reordering cards already on screen, which the feed never does.
+ * Cards keep the order of `rows`; the Feed's order is set once, when artists join its
+ * list (lib/recommendation/feed-list.ts).
  */
 export function assembleFeedCards(
   rows: UnseenRecommendation[],
@@ -84,13 +81,11 @@ export function assembleFeedCards(
       },
     })
   }
-  return interleave(cards)
+  return cards
 }
 
 /**
- * Load the tracks-cache fallback for `rows` and assemble feed cards. Shared by
- * the feed page (first paint) and GET /api/recommendations (append poll) so
- * both paint identical cards.
+ * Load the tracks-cache fallback for `rows` and assemble feed cards.
  */
 export async function loadFeedCards(
   supabase: ReturnType<typeof createServiceClient>,

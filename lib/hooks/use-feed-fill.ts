@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react"
 import { createPoller } from "@/lib/client/poll"
+import { FEED_SIZE } from "@/lib/feed/list"
 
 // Minimal shape needed from the GET /api/recommendations response (a
 // CardArtist[] — lib/cards/card-artist.ts) without coupling to it.
@@ -36,7 +37,6 @@ const MAX_IDLE_POLLS = 8
 /** A failed answer (expired session) counts for this many, so three of them stop the poller. */
 const FAILED_POLL_COST = 3
 const HARD_CEILING_MS = 60_000
-const RESTART_TARGET_BUMP = 20
 
 export interface FeedFillController {
   /**
@@ -46,17 +46,13 @@ export interface FeedFillController {
    * if the poller never auto-started (e.g. initial count was already ≥
    * targetCount).
    *
-   * Design decision: a restart sets a new target of
-   * `shownCount + RESTART_TARGET_BUMP`, extending past the original
-   * targetCount. restart() is meant to be called right after the caller
-   * explicitly asked for more (e.g. POST /api/recommendations/generate) —
-   * the original target no longer reflects intent once the user has asked
-   * for another batch.
+   * `target`: stop at this many shown. A whole Feed unless the caller keeps other cards on screen. Not higher:
+   * a poll after the Feed is full could start the next list while this one is still being rated.
    *
    * `shownIds`: the list was replaced, and only these are on screen now. Without it a card from the
    * old list that the new batch brings back would be skipped as already shown.
    */
-  restart: (shownIds?: string[]) => void
+  restart: (shownIds?: string[], target?: number) => void
   /** Stop polling and clear any live interval. */
   stop: () => void
 }
@@ -133,13 +129,13 @@ export function createFeedFillController<R extends FeedRec>({
     poller.start(Date.now() + HARD_CEILING_MS)
   }
 
-  function restart(shownIds?: string[]) {
+  function restart(shownIds?: string[], newTarget = FEED_SIZE) {
     if (shownIds) {
       seenIds.clear()
       for (const id of shownIds) seenIds.add(id)
       shownCount = shownIds.length
     }
-    target = shownCount + RESTART_TARGET_BUMP
+    target = newTarget
     start()
   }
 
@@ -161,7 +157,7 @@ export interface UseFeedFillOpts<R extends FeedRec> {
 
 export interface UseFeedFillResult {
   /** See FeedFillController.restart. */
-  restart: (shownIds?: string[]) => void
+  restart: (shownIds?: string[], target?: number) => void
 }
 
 /**
@@ -197,8 +193,8 @@ export function useFeedFill<R extends FeedRec>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const restart = useCallback((shownIds?: string[]) => {
-    controllerRef.current?.restart(shownIds)
+  const restart = useCallback((shownIds?: string[], target?: number) => {
+    controllerRef.current?.restart(shownIds, target)
   }, [])
 
   return { restart }

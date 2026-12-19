@@ -33,10 +33,11 @@ describe("onTasteChanged", () => {
     expect(tables.recommendation_cache.map((r) => r.artist_id)).toEqual(["b", "c"])
   })
 
-  it("never touches the users row (#175 S1)", async () => {
-    const { client, queries } = createFakeSupabase({ ...rows(), users: [{ id: "u1" }] })
+  it("clears the saved Feed list and nothing else on the users row: no cooldown (#175 S1)", async () => {
+    const stamps = { last_generated_at: "2026-10-01T00:00:00Z", playlist_requested_at: "2026-10-01T00:00:00Z" }
+    const { client, tables } = createFakeSupabase({ ...rows(), users: [{ id: "u1", feed_artist_ids: ["a"], ...stamps }] })
     await onTasteChanged(client, "u1", { kind: "settings", fields: ["selectedGenres"] })
-    expect(queries.filter((q) => q.table === "users")).toHaveLength(0)
+    expect(tables.users).toEqual([{ id: "u1", feed_artist_ids: null, ...stamps }])
   })
 
   it("fame and non-settings changes leave the Feed queue alone (#205)", async () => {

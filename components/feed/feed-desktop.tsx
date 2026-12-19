@@ -31,11 +31,13 @@ interface FeedDesktopProps {
   challenge?: React.ReactNode
   /** The Spotify playlist strip, above the challenge. */
   playlist?: React.ReactNode
+  /** The playlist's link, for the last page. */
+  playlistUrl?: string | null
   /** Called once this layout is mounted (FeedClient enables the keyboard shortcuts then). */
   onShown?: (layout: "phone" | "tablet" | "desktop") => void
 }
 
-export function FeedDesktop({ triage, onLoadMore, generating, playlist, challenge, onShown }: FeedDesktopProps) {
+export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlistUrl, challenge, onShown }: FeedDesktopProps) {
   useEffect(() => onShown?.("desktop"), [onShown])
   const { visible, selected, selectedId, signals, remaining, total, tuning } = triage
   // Passed/dismissed rows fade and slide out (feed.css, .ev-row[data-leaving]); the list then closes up.
@@ -158,7 +160,7 @@ export function FeedDesktop({ triage, onLoadMore, generating, playlist, challeng
           {selected ? (
             <FocusCard key={selected.id} a={selected} triage={triage} />
           ) : (
-            <EndState triage={triage} onLoadMore={onLoadMore} generating={generating} />
+            <EndState triage={triage} onLoadMore={onLoadMore} generating={generating} playlistUrl={playlistUrl} />
           )}
         </div>
         <MiniPlayer docked />

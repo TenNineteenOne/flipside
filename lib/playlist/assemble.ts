@@ -1,16 +1,12 @@
 import type { ServiceClient } from "@/lib/api/with-authed-route"
 import { shownTracks, type CardArtist } from "@/lib/cards/card-artist"
-import { loadFeedCards } from "@/lib/cards/feed-cards"
 import { resolveTrackIds, type Candidate } from "@/lib/playlist/match"
 import { playlistUrl } from "@/lib/playlist/state"
-import { getUnseenRecommendations } from "@/lib/recommendation/feed-query"
+import { loadFeed, type Feed } from "@/lib/recommendation/feed-list"
 import { getOwnerToken, spotifyApi, SpotifyError } from "@/lib/spotify/owner"
 
-/** One Feed page. At 3 songs each this is at most 60, under Spotify's 100 per replace call, so a replace is one request. */
-export const PLAYLIST_CARDS = 20
-
 export type AssembleResult =
-  | { ok: true; playlistUrl: string; trackCount: number; skipped: number }
+  | { ok: true; playlistUrl: string; trackCount: number; missingArtists: number; artistIds: string[] }
   | { ok: false; reason: "empty_feed" | "no_matches" | "grant" | "busy" | "failed" }
 
 export function playlistCandidates(cards: CardArtist[]): Candidate[] {
@@ -21,22 +17,24 @@ const putTracks = (token: string, playlistId: string, ids: string[]) =>
   spotifyApi(token, "PUT", `/playlists/${playlistId}/items`, { uris: ids.map((id) => `spotify:track:${id}`) })
 
 /**
- * Make the user's playlist hold exactly the songs on their current Feed cards.
+ * Make the user's playlist hold exactly the songs of their current Feed, rated artists included.
  * Callers claim `playlist_requested_at` first, so one user never has two of these
  * running (which could create two playlists). Never throws.
  */
-export async function assemblePlaylist(supabase: ServiceClient, userId: string): Promise<AssembleResult> {
+export async function assemblePlaylist(supabase: ServiceClient, userId: string, feed?: Feed): Promise<AssembleResult> {
+  const started = Date.now()
   try {
-    const [{ data: user, error: userErr }, rows] = await Promise.all([
-      supabase.from("users").select("flipside_playlist_id").eq("id", userId).maybeSingle(),
-      getUnseenRecommendations(supabase, userId, { limit: PLAYLIST_CARDS }),
-    ])
+    feed ??= await loadFeed(supabase, userId)
+    const { data: user, error: userErr } = await supabase.from("users").select("flipside_playlist_id").eq("id", userId).maybeSingle()
     if (userErr || !user) throw new Error(`user read failed: ${userErr?.message ?? "no row"}`)
-    const candidates = playlistCandidates(await loadFeedCards(supabase, rows))
+    const candidates = playlistCandidates(feed.cards)
     if (candidates.length === 0) return { ok: false, reason: "empty_feed" }
 
     const token = await getOwnerToken(supabase)
-    const ids = await resolveTrackIds(supabase, token, candidates)
+    const { ids: matches, searches } = await resolveTrackIds(supabase, token, candidates)
+    const ids = [...new Set(matches.filter((id) => id !== null))]
+    const matched = new Set(candidates.filter((_, i) => matches[i]).map((c) => c.artistName))
+    const missingArtists = feed.cards.filter((c) => !matched.has(c.name)).length
     if (ids.length === 0) return { ok: false, reason: "no_matches" }
 
     const create = async () => {
@@ -63,10 +61,11 @@ export async function assemblePlaylist(supabase: ServiceClient, userId: string):
     // The songs are in. A failed stamp must not hide the link.
     const { error: stampErr } = await supabase
       .from("users")
-      .update({ weekly_playlist_updated_at: new Date().toISOString() })
+      .update({ weekly_playlist_updated_at: new Date().toISOString(), playlist_artist_ids: feed.ids })
       .eq("id", userId)
     if (stampErr) console.error(`[playlist] stamp failed err="${stampErr.message}"`)
-    return { ok: true, playlistUrl: playlistUrl(playlistId), trackCount: ids.length, skipped: candidates.length - ids.length }
+    console.log(`[playlist] updated artists=${feed.cards.length} songs=${ids.length}/${candidates.length} missingArtists=${missingArtists} searches=${searches} ms=${Date.now() - started}`)
+    return { ok: true, playlistUrl: playlistUrl(playlistId), trackCount: ids.length, missingArtists, artistIds: feed.ids }
   } catch (err) {
     console.error(`[playlist] failed err="${err instanceof Error ? err.message : err}"`)
     return { ok: false, reason: err instanceof SpotifyError && err.kind !== "api" ? err.kind : "failed" }

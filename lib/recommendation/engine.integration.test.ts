@@ -621,7 +621,7 @@ describe("buildRecommendations — resurfacing (#175 F26 / D1)", () => {
     const dismissed = cacheRows().find((r) => r.artist_id === skipId)!
     expect(dismissed.skip_at).toBe(longAgo) // untouched
 
-    const unseen = await getUnseenRecommendations(h.fake.client, "u1", { limit: 20, undergroundMode: false })
+    const unseen = await getUnseenRecommendations(h.fake.client, "u1", 20)
     const ids = unseen.map((r) => r.artist_id)
     expect(ids).toContain(oldId)
     expect(ids).not.toContain(skipId)
@@ -894,7 +894,7 @@ describe("buildRecommendations — resurface lost update (#175 R4)", () => {
         { user_id: "u1", artist_id: "a-skip", seen_at: null, skip_at: future, expires_at: future, score: 2, artist_data: {} },
       ],
     })
-    const unseen = await getUnseenRecommendations(h.fake.client, "u1", { limit: 20, undergroundMode: false })
+    const unseen = await getUnseenRecommendations(h.fake.client, "u1", 20)
     expect(unseen.map((r) => r.artist_id)).toEqual(["a-ok"])
   })
 })
