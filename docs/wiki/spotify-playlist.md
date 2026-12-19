@@ -32,11 +32,11 @@ Deleting an account empties its playlist first, best effort.
 
 ## The owner account
 `npx tsx scripts/connect-spotify-owner.ts` (PKCE on `http://127.0.0.1:8888/callback`) stores the
-encrypted grant in `spotify_owner_grant`. **Spotify ends a grant 180 days after approval**; run the
+grant in `spotify_owner_grant`, encrypted with its own key, `SPOTIFY_GRANT_KEY` (not the username key). **Spotify ends a grant 180 days after approval**; run the
 script again before then. `lib/spotify/owner.ts` refreshes access tokens and saves rotated ones.
 
-The feature is off (no strip, no panel, no job) unless `SPOTIFY_CLIENT_ID` and
-`FLIPSIDE_SPOTIFY_ACCOUNT_ID` are set and migration 0046 is applied.
+The feature is off (no strip, no panel, no job) unless `SPOTIFY_CLIENT_ID`,
+`FLIPSIDE_SPOTIFY_ACCOUNT_ID` and `SPOTIFY_GRANT_KEY` are set and migration 0046 is applied.
 
 ## Limits
 Spotify does not publish its quota, and all apps on one developer account share it. A 429 with

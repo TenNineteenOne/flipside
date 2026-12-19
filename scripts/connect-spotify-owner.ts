@@ -7,7 +7,7 @@
  *
  * First add http://127.0.0.1:8888/callback as a redirect URI on the Spotify app.
  * Env (.env.local): SPOTIFY_CLIENT_ID, FLIPSIDE_SPOTIFY_ACCOUNT_ID, and production's
- * USERNAME_ENCRYPTION_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
+ * SPOTIFY_GRANT_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
  * Leave FLIPSIDE_SPOTIFY_ACCOUNT_ID out to print the account's id; nothing is stored then.
  */
 import { createHash, randomBytes } from "node:crypto"
@@ -15,7 +15,7 @@ import { createServer } from "node:http"
 import { config as loadEnv } from "dotenv"
 import { createClient } from "@supabase/supabase-js"
 import { encryptUsername } from "../lib/crypto/username"
-import { spotifyApi, SPOTIFY_TOKEN_URL } from "../lib/spotify/owner"
+import { GRANT_KEY, spotifyApi, SPOTIFY_TOKEN_URL } from "../lib/spotify/owner"
 
 loadEnv({ path: ".env.local" })
 
@@ -51,7 +51,7 @@ function waitForCode(state: string): Promise<string> {
 async function main() {
   const clientId = need("SPOTIFY_CLIENT_ID")
   const expected = process.env.FLIPSIDE_SPOTIFY_ACCOUNT_ID
-  if (expected) ["USERNAME_ENCRYPTION_KEY", "NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].forEach(need)
+  if (expected) [GRANT_KEY, "NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].forEach(need)
 
   const verifier = randomBytes(48).toString("base64url")
   const state = randomBytes(16).toString("base64url")
@@ -93,8 +93,8 @@ async function main() {
   const { error } = await supabase.from("spotify_owner_grant").upsert({
     client_id: clientId,
     account_id: me.id,
-    refresh_token: encryptUsername(t.refresh_token),
-    access_token: encryptUsername(t.access_token),
+    refresh_token: encryptUsername(t.refresh_token, GRANT_KEY),
+    access_token: encryptUsername(t.access_token, GRANT_KEY),
     access_expires_at: new Date(now + t.expires_in * 1000).toISOString(),
     authorized_at: new Date(now).toISOString(),
   })

@@ -31,7 +31,8 @@ const puts = () => calls.filter((c) => c.method === "PUT")
 const uris = (i: number) => JSON.parse(puts()[i].body).uris as string[]
 
 beforeEach(() => {
-  vi.stubEnv("USERNAME_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"))
+  vi.stubEnv("USERNAME_ENCRYPTION_KEY", "") // the playlist must not depend on it
+  vi.stubEnv("SPOTIFY_GRANT_KEY", Buffer.alloc(32, 7).toString("base64"))
   vi.stubEnv("SPOTIFY_CLIENT_ID", "client")
   vi.stubEnv("FLIPSIDE_SPOTIFY_ACCOUNT_ID", "owner")
   vi.stubEnv("CRON_SECRET", "s")
@@ -62,8 +63,8 @@ beforeEach(() => {
     users: [{ id: "u1", fame_level: 2, flipside_playlist_id: null, weekly_playlist_opt_in: false, weekly_playlist_updated_at: null, playlist_requested_at: null }],
     recommendation_cache: [card(1, [track("1"), track("2"), track("3"), track("4")]), card(2, [track("5"), track("6", "missing"), track("7", "no preview", null)])],
     spotify_owner_grant: [{
-      client_id: "client", account_id: "owner", refresh_token: encryptUsername("r0"),
-      access_token: encryptUsername("live"), access_expires_at: "2999-01-01T00:00:00.000Z",
+      client_id: "client", account_id: "owner", refresh_token: encryptUsername("r0", "SPOTIFY_GRANT_KEY"),
+      access_token: encryptUsername("live", "SPOTIFY_GRANT_KEY"), access_expires_at: "2999-01-01T00:00:00.000Z",
     }],
   })
 })
@@ -177,13 +178,13 @@ describe("owner token", () => {
     grant().access_expires_at = "2000-01-01T00:00:00.000Z"
     expect((await send()).status).toBe(200)
     expect(grant().refresh_token).toMatch(/^enc:v1:/)
-    expect(decryptUsername(grant().refresh_token)).toBe("rotated")
+    expect(decryptUsername(grant().refresh_token, "SPOTIFY_GRANT_KEY")).toBe("rotated")
   })
   it("uses the other request's token when it lost the refresh race", async () => {
     grant().access_expires_at = "2000-01-01T00:00:00.000Z"
     override = (_m, p) => {
       if (p !== "/api/token") return
-      Object.assign(grant(), { refresh_token: encryptUsername("r1"), access_token: encryptUsername("theirs"), access_expires_at: "2999-01-01T00:00:00.000Z" })
+      Object.assign(grant(), { refresh_token: encryptUsername("r1", "SPOTIFY_GRANT_KEY"), access_token: encryptUsername("theirs", "SPOTIFY_GRANT_KEY"), access_expires_at: "2999-01-01T00:00:00.000Z" })
       return json({ error: "invalid_grant" }, 400)
     }
     expect((await send()).status).toBe(200)

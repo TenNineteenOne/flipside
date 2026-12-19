@@ -56,7 +56,7 @@ falls back to `#8b5cf6`). Runs in `after()` during generation; writes
   saves, open, artist-tracks and seed-artist routes.
 
 ## Environment variables (observed)
-`USERNAME_HMAC_SECRET`, `USERNAME_ENCRYPTION_KEY`, `AUTH_SECRET`/`NEXTAUTH_SECRET`,
+`USERNAME_HMAC_SECRET`, `USERNAME_ENCRYPTION_KEY`, `SPOTIFY_GRANT_KEY`, `AUTH_SECRET`/`NEXTAUTH_SECRET`,
 `LASTFM_API_KEY`, `CRON_SECRET`, `SUPABASE_*` (URL, anon, service-role), and the
 origin/URL vars used by CSRF ([[auth-and-session]]). The iTunes/Apple keys are a
 **single shared set** across local/preview/prod — throttling one throttles all; measure perf

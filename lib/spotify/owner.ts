@@ -7,6 +7,8 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { decryptUsername, encryptUsername } from "@/lib/crypto/username"
 
 export const SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
+/** The grant has its own key, so losing or changing the username key cannot break it. */
+export const GRANT_KEY = "SPOTIFY_GRANT_KEY"
 const API = "https://api.spotify.com/v1"
 const TIMEOUT_MS = 10_000
 const MAX_TRIES = 4
@@ -23,7 +25,7 @@ export class SpotifyError extends Error {
 
 /** FLIPSIDE_SPOTIFY_ACCOUNT_ID is new with this feature, so a leftover SPOTIFY_CLIENT_ID alone does not switch it on. */
 export function isPlaylistConfigured(): boolean {
-  return !!(process.env.SPOTIFY_CLIENT_ID && process.env.FLIPSIDE_SPOTIFY_ACCOUNT_ID)
+  return !!(process.env.SPOTIFY_CLIENT_ID && process.env.FLIPSIDE_SPOTIFY_ACCOUNT_ID && process.env[GRANT_KEY])
 }
 
 interface GrantRow {
@@ -49,7 +51,7 @@ async function readGrant(supabase: SupabaseClient, clientId: string): Promise<Gr
 
 function liveAccessToken(g: GrantRow): string | null {
   if (!g.access_token || !g.access_expires_at || Date.parse(g.access_expires_at) < Date.now() + 60_000) return null
-  return decryptUsername(g.access_token)
+  return decryptUsername(g.access_token, GRANT_KEY)
 }
 
 export async function getOwnerToken(supabase: SupabaseClient): Promise<string> {
@@ -65,7 +67,7 @@ export async function getOwnerToken(supabase: SupabaseClient): Promise<string> {
       method: "POST",
       body: new URLSearchParams({
         grant_type: "refresh_token",
-        refresh_token: decryptUsername(grant.refresh_token)!,
+        refresh_token: decryptUsername(grant.refresh_token, GRANT_KEY)!,
         client_id: clientId,
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -84,9 +86,9 @@ export async function getOwnerToken(supabase: SupabaseClient): Promise<string> {
   const { error } = await supabase
     .from("spotify_owner_grant")
     .update({
-      access_token: encryptUsername(t.access_token),
+      access_token: encryptUsername(t.access_token, GRANT_KEY),
       access_expires_at: new Date(Date.now() + t.expires_in * 1000).toISOString(),
-      ...(t.refresh_token ? { refresh_token: encryptUsername(t.refresh_token) } : {}),
+      ...(t.refresh_token ? { refresh_token: encryptUsername(t.refresh_token, GRANT_KEY) } : {}),
     })
     .eq("client_id", clientId)
     .eq("refresh_token", grant.refresh_token)
