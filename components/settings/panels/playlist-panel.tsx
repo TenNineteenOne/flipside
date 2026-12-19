@@ -5,6 +5,7 @@ import { ExternalLink } from "lucide-react"
 import { PlatformIcon } from "@/components/platform-icon"
 import { ToggleSwitch } from "@/components/ui/toggle-switch"
 import { usePlaylist } from "@/lib/hooks/use-playlist"
+import { markOpened } from "@/lib/playlist/opened"
 import type { PlaylistState } from "@/lib/playlist/state"
 
 const row: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }
@@ -24,7 +25,7 @@ export function PlaylistPanel(initial: PlaylistState) {
     if (justUpdated && document.activeElement === document.body) link.current?.focus({ preventScroll: true })
   }, [justUpdated])
   const open = url && (
-    <a ref={link} className="btn" style={wide} href={url} target="_blank" rel="noopener noreferrer">
+    <a ref={link} className="btn" style={wide} href={url} target="_blank" rel="noopener noreferrer" onClick={() => markOpened(url, updatedAt)}>
       {current && <PlatformIcon platform="spotify" size={18} color="#1db954" />}
       {current ? "Open playlist" : "Open current playlist"} <ExternalLink size={14} aria-hidden />
     </a>

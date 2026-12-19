@@ -1,6 +1,5 @@
 "use client"
 
-import { OpenPlaylist } from "@/components/feed/playlist-strip"
 import "./feed.css"
 import type { CSSProperties } from "react"
 import Link from "next/link"
@@ -52,7 +51,7 @@ export function Art({ a, src, size, className, alt = "", eager = false, priority
 }
 
 /** Focus pane when nothing is left to decide (PRD "End of queue"). */
-export function EndState({ triage, onLoadMore, generating, playlistUrl }: { triage: FeedTriage; onLoadMore: () => void; generating: boolean; playlistUrl?: string | null }) {
+export function EndState({ triage, onLoadMore, generating, playlistLink }: { triage: FeedTriage; onLoadMore: () => void; generating: boolean; playlistLink?: React.ReactNode }) {
   const { counts, total, visible, signals, remaining, ids, select } = triage
   const liked = visible.filter((a) => signals.get(a.id) === "thumbs_up").slice(0, 4)
   return (
@@ -71,7 +70,7 @@ export function EndState({ triage, onLoadMore, generating, playlistUrl }: { tria
         {remaining > 0
           ? <button type="button" className="ev-btn ev-btn-ghost" onClick={() => select(firstUndecided(ids, signals))}>Rate the rest</button>
           : <Link className="ev-btn ev-btn-ghost" href="/saved">Review saved</Link>}
-        {playlistUrl && <OpenPlaylist url={playlistUrl} />}
+        {playlistLink}
       </div>
     </div>
   )

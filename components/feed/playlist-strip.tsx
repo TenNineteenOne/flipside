@@ -2,11 +2,12 @@ import { useEffect, useRef } from "react"
 import { ExternalLink } from "lucide-react"
 import { PlatformIcon } from "@/components/platform-icon"
 import type { PlaylistControls } from "@/lib/hooks/use-playlist"
+import { markOpened, useUnopened } from "@/lib/playlist/opened"
 
-/** The link to the playlist: in the strip just after an update, and on the Feed's last page. */
-export function OpenPlaylist({ url, ref }: { url: string; ref?: React.Ref<HTMLAnchorElement> }) {
+/** The link to the playlist: in the strip until it has been opened, and on the Feed's last page. */
+export function OpenPlaylist({ url, updatedAt, ref }: { url: string; updatedAt: string | null; ref?: React.Ref<HTMLAnchorElement> }) {
   return (
-    <a ref={ref} className="ev-btn ev-btn-ghost" href={url} target="_blank" rel="noopener noreferrer">
+    <a ref={ref} className="ev-btn ev-btn-ghost" href={url} target="_blank" rel="noopener noreferrer" onClick={() => markOpened(url, updatedAt)}>
       <PlatformIcon platform="spotify" size={18} color="#1db954" /> Open playlist <ExternalLink size={14} aria-hidden />
     </a>
   )
@@ -14,10 +15,11 @@ export function OpenPlaylist({ url, ref }: { url: string; ref?: React.Ref<HTMLAn
 
 /**
  * Top of the Feed, only while there is something to do: make the playlist, update it when the Feed
- * has new artists, or open it right after that. Making it the first time also turns the Thursday
+ * has new artists, or open it. Open stays, across visits, until it has been pressed once after each
+ * update. Making it the first time also turns the Thursday
  * update on, so the link keeps up (Settings turns it off).
  */
-export function PlaylistStrip({ url, weekly, setWeekly, sending, changed, justUpdated, onSend, waiting }: Omit<PlaylistControls, "send"> & {
+export function PlaylistStrip({ url, updatedAt, weekly, setWeekly, sending, changed, justUpdated, onSend, waiting }: Omit<PlaylistControls, "send"> & {
   onSend: () => void
   /** A new batch is on its way: an update now would miss it. */
   waiting: boolean
@@ -28,7 +30,8 @@ export function PlaylistStrip({ url, weekly, setWeekly, sending, changed, justUp
   useEffect(() => {
     if (justUpdated && clicked.current && document.activeElement === document.body) link.current?.focus()
   }, [justUpdated, changed, sending])
-  if (url && !sending && !changed && !justUpdated) return null
+  const unopened = useUnopened(url, updatedAt)
+  if (url && !sending && !changed && !unopened) return null
   function run() {
     if (sending || waiting) return
     clicked.current = true
@@ -37,14 +40,13 @@ export function PlaylistStrip({ url, weekly, setWeekly, sending, changed, justUp
   }
   return (
     <div className="ev-plist">
-      {url && !sending && !changed ? (
-        <OpenPlaylist url={url} ref={link} />
-      ) : (
+      {(!url || sending || changed) && (
         <button type="button" className="ev-btn ev-btn-primary" aria-disabled={sending || waiting || undefined} onClick={run}>
           <PlatformIcon platform="spotify" size={18} />
           {sending ? (url ? "Updating your playlist…" : "Making your playlist…") : url ? "Update playlist" : "Make my Spotify playlist"}
         </button>
       )}
+      {url && !sending && unopened && <OpenPlaylist url={url} updatedAt={updatedAt} ref={link} />}
     </div>
   )
 }
