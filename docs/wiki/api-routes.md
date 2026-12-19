@@ -1,6 +1,6 @@
 ---
 title: API Routes
-updated: 2026-12-18
+updated: 2026-12-19
 related: [[generation-engine]], [[music-providers]], [[auth-and-session]], [[data-model]]
 ---
 
@@ -42,7 +42,7 @@ All three authed wrappers turn a handler's 5xx (or throw) into 401 when the sign
 
 | Route | Method | Does | Calls |
 |---|---|---|---|
-| `/api/recommendations` | GET | read ≤40 unseen/unexpired `recommendation_cache`, underground re-filter, return 20 | cache only |
+| `/api/recommendations` | GET | the unrated artists on the user's saved Feed list (`loadFeed`, [[spotify-playlist]]) | cache only |
 | `/api/recommendations/generate` | POST | `buildRecommendations`; refuses (429) if unexpired unseen ≥60 unless `?replace=true` (checked before the cooldown claim); 401 if the `users` row is gone; 30s per-user cooldown (the only generation-volume limit; accounts per network are capped at sign-in, #218); with `?replace=true` the old unseen, non-dismissed rows are deleted after the build returns, and only if it wrote or re-queued something (see [[generation-engine]]); no `?genre` filter any more; schedules `finish()` (secondary + preview flush) + color via `after()` | [[generation-engine]], Spotify, iTunes |
 | `/api/artists/[id]/tracks` | GET | lazy tracks for a card; cache→iTunes; name/ID cross-check guards cache poisoning | **iTunes only** |
 
@@ -73,7 +73,7 @@ The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205
 | `/api/settings` | PATCH | validate + encrypt usernames + update `users` (401 if no row was updated: deleted account); a changed Last.fm / stats.fm username clears that source's sync cooldown; `selectedGenres` is stored without empty strings or duplicates (a NUL character → 400) and a change → unseen-feed wipe; `fameLevel` → nothing (next batch only); `adventurous` → 400 (`"adventurous is no longer a setting"`, retired) |
 | `/api/settings/seed-artists` | GET/POST/DELETE | manage seeds |
 | `/api/account` | DELETE | delete user (cascade) + sign out; answers 200 `{ success: true }` with the cleared session cookie, no redirect (the client navigates) |
-| `/api/playlist/send` | POST | put the current Feed's songs in the user's Spotify playlist; `{ playlistUrl, trackCount, skipped }`; 10-min cooldown (429) ([[spotify-playlist]]) |
+| `/api/playlist/send` | POST | put the current Feed's songs in the user's Spotify playlist; `{ playlistUrl, trackCount, missingArtists, artistIds, updatesLeft }`; one run at a time and 5 a day (429) ([[spotify-playlist]]) |
 
 ## Misc
 

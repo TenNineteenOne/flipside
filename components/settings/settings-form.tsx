@@ -93,7 +93,7 @@ export function SettingsForm({
 
           <PlatformPanel initialMusicPlatform={initialMusicPlatform} />
 
-          {playlist && <PlaylistPanel {...playlist} />}
+          {playlist && <PlaylistPanel key={playlist.updatedAt ?? ""} {...playlist} />}
 
           <AccountPanel />
         </div>

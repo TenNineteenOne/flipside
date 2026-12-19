@@ -1,17 +1,12 @@
 import { dbError } from "@/lib/errors"
 import { withAuthedRoute } from "@/lib/api/with-authed-route"
-import { getUnseenRecommendations } from "@/lib/recommendation/feed-query"
-import { loadFeedCards } from "@/lib/cards/feed-cards"
+import { loadFeed } from "@/lib/recommendation/feed-list"
 
 export const GET = withAuthedRoute(async ({ userId, supabase }): Promise<Response> => {
-  // fame_level (underground cap) lookup happens inside getUnseenRecommendations, in
-  // parallel with the cache fetch.
   let recommendations
   try {
-    const rows = await getUnseenRecommendations(supabase, userId, { limit: 20 })
-    // Same assembler as the feed page's first paint, so appended cards carry
-    // their extracted colour, tracks-cache fallback and interleave order.
-    recommendations = await loadFeedCards(supabase, rows)
+    // The same list, in the same order, as the feed page's first paint.
+    recommendations = (await loadFeed(supabase, userId)).unrated
   } catch (err) {
     return dbError(err as { message: string }, "recommendations/fetch")
   }

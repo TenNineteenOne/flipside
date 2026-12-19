@@ -1,6 +1,6 @@
 ---
 title: Spotify Playlist
-updated: 2026-12-18
+updated: 2026-12-19
 related: [[spotify-dependency]], [[data-model]], [[api-routes]], [[infra-and-ops]]
 ---
 
@@ -10,27 +10,49 @@ Each user can have one public Spotify playlist at a fixed link. Every update **r
 songs with the user's current Feed. Users never connect Spotify: one Flipside account owns
 every playlist.
 
+## The Feed's list (`loadFeed`, `lib/recommendation/feed-list.ts`)
+The Feed is one saved, ordered list of 20 artists, `users.feed_artist_ids`. The page, the append poll and
+the playlist all read it through `loadFeed`, so they can't disagree. The rules are in `nextFeedList`
+(`lib/feed/list.ts`):
+- A list that is still filling takes new artists at its end. A full list ignores them: they wait in reserve.
+- Rating or skipping takes an artist off the screen at the next load, never off the list or the playlist.
+- With fewer than 8 (`FEED_LOW`) unrated, the unrated ones lead a new list, filled from the reserve. If that
+  is not enough, the client asks for another build. The playlist button never triggers this (`keep`): the old
+  list is still on screen.
+- Regenerate and the Wednesday job (`dropOldQueue`) and a genre change (`onTasteChanged`) clear the list, so the next read starts a new one.
+- A list is saved only if nobody else changed it meanwhile; otherwise it is worked out again from theirs.
+
 ## Flow (`assemblePlaylist`, `lib/playlist/assemble.ts`)
-1. The top 20 unseen Feed cards, up to 3 previews each (`shownTracks`, the rule the card uses).
+1. Every artist on the list, rated or not, up to 3 previews each (`shownTracks`, the rule the card uses).
    At most 60 songs, so a replace is one `PUT /playlists/{id}/items` (limit 100).
-2. Match each preview to a Spotify track (`lib/playlist/match.ts`): search, then accept only the
-   same title **and** artist after folding case, accents, punctuation and "feat." credits. Never the
-   top hit. Answers are cached for all users in `spotify_track_matches`; a miss is retried after 30 days.
+2. Match each preview to a Spotify track (`lib/playlist/match.ts`): one search per artist, then one per
+   song it missed, one at a time with a short gap. Only the same title **and** artist counts, after folding
+   case, accents, punctuation and "feat." credits. Never the top hit. Answers are cached for all users in
+   `spotify_track_matches`; a miss is retried after 30 days.
+   Searching gives up after 45 seconds; the next press carries on from what was found.
 3. Create the playlist if there is none (or the stored one is a 404) and save its id **before**
    writing songs. If Spotify fails during matching, nothing is written and the old songs stay.
-4. Stamp `weekly_playlist_updated_at`. A failed stamp is logged and still counts as success.
+4. Save the list it was made from (`playlist_artist_ids`) and stamp `weekly_playlist_updated_at`.
+   A failed write is logged and still counts as success.
+5. Log `[playlist] updated artists= songs= missingArtists= searches= ms=`.
 
 ## Triggers
-- **The Feed button** (`PlaylistStrip`, top of every layout): opens the playlist. Before there is one it reads
-  **Make my Spotify playlist**: it sends, and turns the Thursday update on.
-- **Send playlist now** (Settings): updates it at once and leaves the Thursday switch alone.
-- Both call `POST /api/playlist/send`. `playlist_requested_at` is a 10-minute cooldown and also the per-user
-  lock. A failure releases it, except when Spotify asked us to back off. If the Feed was generated in the
-  last 20 seconds the route waits for it to fill, so an early click does not send three artists.
+- **The button** (`PlaylistStrip` on the Feed, `PlaylistPanel` in Settings): **Make my Spotify playlist**, then
+  **Update playlist** whenever the Feed has an artist the playlist was not made from (`feedHasNew`), then **Open
+  playlist**. On the Feed it shows **Open** only right after an update and is otherwise hidden; the link is also
+  on the Feed's last page. Making it from the Feed turns the Thursday update on.
+- **Regenerate** asks first when there is a playlist: **Regenerate and update playlist** or **Regenerate only**.
+  Nothing updates a playlist without one of these presses or the Thursday switch.
+- All call `POST /api/playlist/send`. `playlist_requested_at` is the per-user lock, released when the run ends
+  (kept 10 minutes if Spotify asked us to back off). If the Feed was generated in the last 40 seconds and is not
+  full, the route waits for it. With nothing new it answers without calling Spotify.
+- **Daily limit**: `DAILY_UPDATES` in `lib/playlist/limit.ts` (5 a person, by Eastern date; the Thursday job does
+  not count). `null` turns it off everywhere, including the Regenerate box.
 - **Thursday update** (switch in Settings and onboarding, off until a playlist is made from the Feed):
   `/api/cron/weekly-playlist` takes opted-in users with no update since the latest Thursday, midnight Eastern,
-  and shares them out over that night's hourly runs (`shareOf`). One run on every other night picks up
-  leftovers. It generates cards first when fewer than 20 are waiting, skips a user whose Feed has under
+  whose Feed has changed. Someone already up to date gets `weekly_playlist_checked_at` and is left alone until
+  next Thursday, so a later **Regenerate only** stays theirs. It shares the rest out over that night's hourly runs (`shareOf`). One run on every other
+  night picks up leftovers. It generates artists first when the list is short, skips a user whose Feed has under
   `MIN_FRESH_CARDS` (5) and already has a playlist, and answers 500 when the grant is dead.
 
 The day before, `/api/cron/weekly-feed` regenerates everyone's Feed ([[infra-and-ops]]).
@@ -43,7 +65,7 @@ grant in `spotify_owner_grant`, encrypted with its own key, `SPOTIFY_GRANT_KEY` 
 script again before then. `lib/spotify/owner.ts` refreshes access tokens and saves rotated ones.
 
 The feature is off (no strip, no panel, no job) unless `SPOTIFY_CLIENT_ID`,
-`FLIPSIDE_SPOTIFY_ACCOUNT_ID` and `SPOTIFY_GRANT_KEY` are set and migration 0046 is applied.
+`FLIPSIDE_SPOTIFY_ACCOUNT_ID` and `SPOTIFY_GRANT_KEY` are set and migrations 0046 and 0047 are applied.
 
 ## Limits
 Spotify does not publish its quota, and all apps on one developer account share it. A 429 with

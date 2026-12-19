@@ -2,6 +2,7 @@ import type { ServiceClient } from "@/lib/api/with-authed-route"
 import { extractArtistColor } from "@/lib/colour-extraction"
 import type { Artist } from "@/lib/music-provider/types"
 import { buildRecommendations } from "@/lib/recommendation/engine"
+import { resetFeedList } from "@/lib/recommendation/feed-list"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 
@@ -125,6 +126,7 @@ export async function runColorPass(supabase: ServiceClient, userId: string): Pro
 /**
  * Take the unseen rows written before `genStart` off the Feed. They are expired, not deleted: a card may be open
  * on a screen, and rating or dismissing it must still find its row (the nightly prune deletes it after 30 days).
+ * The next read starts a new Feed list; if `restoreOldQueue` follows, that list fills up from the old queue.
  * Returns the stamp `restoreOldQueue` needs.
  */
 export async function dropOldQueue(supabase: ServiceClient, userId: string, genStart: number): Promise<string> {
@@ -138,6 +140,7 @@ export async function dropOldQueue(supabase: ServiceClient, userId: string, genS
     .gt("expires_at", now)
     .lt("created_at", new Date(genStart).toISOString())
   if (error) console.error("[generate] replace wipe failed", error.message)
+  await resetFeedList(supabase, userId)
   return now
 }
 

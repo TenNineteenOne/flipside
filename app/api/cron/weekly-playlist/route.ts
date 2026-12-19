@@ -1,10 +1,10 @@
 import { withCronRoute, type ServiceClient } from "@/lib/api/with-authed-route"
 import { claimCooldown } from "@/lib/cooldown"
 import { apiError } from "@/lib/errors"
-import { assemblePlaylist, PLAYLIST_CARDS } from "@/lib/playlist/assemble"
-import { latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
+import { assemblePlaylist } from "@/lib/playlist/assemble"
+import { feedHasNew, latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
 import { buildRecommendations } from "@/lib/recommendation/engine"
-import { getUnseenRecommendations } from "@/lib/recommendation/feed-query"
+import { loadFeed } from "@/lib/recommendation/feed-list"
 import { MIN_FRESH_CARDS } from "@/lib/recommendation/refresh-feed"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
@@ -18,42 +18,49 @@ const CLAIM_MS = 10 * 60_000
 /** The last of Thursday's hourly runs in vercel.json: 2 am Eastern in winter, 3 am in summer. */
 const LAST_HOUR = 7
 
-const cardCount = async (supabase: ServiceClient, userId: string) =>
-  (await getUnseenRecommendations(supabase, userId, { limit: PLAYLIST_CARDS })).length
-
-/** Unseen cards expire after 3 days, so someone who hasn't visited needs a fresh batch first. */
+/** Someone whose Feed is short (a failed or cut-short build) gets a fresh batch first. */
 async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: number): Promise<void> {
-  if ((await cardCount(supabase, userId)) >= PLAYLIST_CARDS) return
+  if (!(await loadFeed(supabase, userId)).filling) return
   const { popularityCurve, undergroundMode } = fameToEngine(fameLevel)
   const { finish } = await buildRecommendations({ userId, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode })
   await finish()
 }
 
 /**
- * Refresh the playlist of everyone who opted in and has had no update since the
- * latest Thursday. Thursday's runs (vercel.json) share the users out between midnight
- * and 4 am Eastern; one run on every other night picks up leftovers and new opt-ins.
+ * Refresh the playlist of everyone who opted in, has had no update since the latest
+ * Thursday, and whose Feed has changed since their last one. Someone already up to date is done
+ * for the week: what they do with their Feed after that is theirs to send. Thursday's runs
+ * (vercel.json) share the users out between midnight and 4 am Eastern; one run on every other night picks up leftovers and new opt-ins.
  * Least recently tried first: a user who keeps failing can't block the rest.
  */
 export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
   if (!isPlaylistConfigured()) return Response.json({ success: true, skipped: "not configured" })
   const started = Date.now()
-  const { data: due, error } = await supabase
+  const thursday = latestWeekday(new Date(started), THURSDAY).toISOString()
+  const { data, error } = await supabase
     .from("users")
-    .select("id, fame_level, flipside_playlist_id")
+    .select("id, fame_level, flipside_playlist_id, feed_artist_ids, playlist_artist_ids")
     .eq("weekly_playlist_opt_in", true)
-    .or(`weekly_playlist_updated_at.is.null,weekly_playlist_updated_at.lt."${latestWeekday(new Date(started), THURSDAY).toISOString()}"`)
+    .or(`weekly_playlist_updated_at.is.null,weekly_playlist_updated_at.lt."${thursday}"`)
+    .or(`weekly_playlist_checked_at.is.null,weekly_playlist_checked_at.lt."${thursday}"`)
     .order("playlist_requested_at", { ascending: true, nullsFirst: true })
-    .limit(100)
+    .limit(500)
   if (error) {
     console.error(`[weekly-playlist] queue read failed err="${error.message}"`)
     return apiError("An unexpected error occurred", 500)
   }
+  const isDue = (u: NonNullable<typeof data>[number]) => !u.flipside_playlist_id || feedHasNew(u)
+  const due = (data ?? []).filter(isDue)
+  const current = (data ?? []).filter((u) => !isDue(u)).map((u) => u.id)
+  for (let i = 0; i < current.length; i += 100) { // the ids go in the URL
+    const { error: checkErr } = await supabase.from("users").update({ weekly_playlist_checked_at: new Date(started).toISOString() }).in("id", current.slice(i, i + 100))
+    if (checkErr) console.error(`[weekly-playlist] check write failed err="${checkErr.message}"`)
+  }
 
   let updated = 0
   const failed: Record<string, number> = {}
-  const share = shareOf(due?.length ?? 0, new Date(started), THURSDAY, LAST_HOUR)
-  for (const user of (due ?? []).slice(0, share)) {
+  const share = shareOf(due.length, new Date(started), THURSDAY, LAST_HOUR)
+  for (const user of due.slice(0, share)) {
     if (Date.now() - started > START_BUDGET_MS) break
     if ((await claimCooldown(supabase, user.id, "playlist_requested_at", CLAIM_MS)) === "cooling") continue
     try {
@@ -62,19 +69,23 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
       console.error(`[weekly-playlist] top-up failed err="${err instanceof Error ? err.message : err}"`) // use the cards there are
     }
     // A nearly empty Feed (an outage) must not gut a good playlist: leave it, tomorrow's run tries again.
-    if (user.flipside_playlist_id && (await cardCount(supabase, user.id)) < MIN_FRESH_CARDS) {
+    const feed = await loadFeed(supabase, user.id).catch(() => null)
+    if (!feed || (user.flipside_playlist_id && feed.cards.length < MIN_FRESH_CARDS)) {
       failed.thin_feed = (failed.thin_feed ?? 0) + 1
       continue
     }
-    const result = await assemblePlaylist(supabase, user.id)
-    if (result.ok) updated++
-    else {
+    const result = await assemblePlaylist(supabase, user.id, feed)
+    if (result.ok) {
+      updated++
+      // Only after success: the stamp is what puts a failing user last in the queue.
+      await supabase.from("users").update({ playlist_requested_at: null }).eq("id", user.id)
+    } else {
       failed[result.reason] = (failed[result.reason] ?? 0) + 1
       if (result.reason === "grant" || result.reason === "busy") break // the same for everyone
     }
   }
-  console.log(`[weekly-playlist] due=${due?.length ?? 0} updated=${updated} failed=${JSON.stringify(failed)}`)
+  console.log(`[weekly-playlist] due=${due.length} updated=${updated} failed=${JSON.stringify(failed)}`)
   return failed.grant
     ? apiError("Spotify grant expired or missing: run scripts/connect-spotify-owner.ts", 500)
-    : Response.json({ success: true, due: due?.length ?? 0, updated, failed })
+    : Response.json({ success: true, due: due.length, updated, failed })
 })

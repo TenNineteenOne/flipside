@@ -14,6 +14,8 @@ import { GET } from "@/app/api/cron/weekly-playlist/route"
 import { normalizeName, pickMatch } from "./match"
 import { GET as FEED_GET } from "@/app/api/cron/weekly-feed/route"
 import { getPlaylistState, latestWeekday, shareOf } from "./state"
+import { easternDay } from "./limit"
+import { loadFeed } from "@/lib/recommendation/feed-list"
 
 const track = (id: string, name = `Song ${id}`, previewUrl: string | null = "https://p/x"): Track => ({
   id, name, previewUrl, spotifyTrackId: null, durationMs: 1, albumName: "", albumImageUrl: null, source: "itunes",
@@ -26,6 +28,7 @@ const card = (n: number, tracks: Track[], user = "u1") => ({
 
 /** Spotify stand-in: search finds "Song X" as id "sp-Song X" unless it contains "missing". */
 let calls: { method: string; path: string; body: string }[]
+let onArtist: string[]
 let override: (method: string, path: string, body: string) => Response | undefined
 const json = (b: unknown, status = 200, headers = {}) => new Response(JSON.stringify(b), { status, headers })
 const puts = () => calls.filter((c) => c.method === "PUT")
@@ -42,8 +45,10 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {})
   build.mockReset().mockResolvedValue({ finish: async () => {} })
   calls = []
+  onArtist = []
   override = () => undefined
   let made = 0
+  vi.stubGlobal("setTimeout", (f: () => void) => void queueMicrotask(f)) // no real waiting between searches
   vi.stubGlobal("fetch", async (input: string, init: RequestInit = {}) => {
     const url = new URL(input)
     const c = { method: init.method ?? "GET", path: url.pathname, body: String(init.body ?? "") }
@@ -52,7 +57,9 @@ beforeEach(() => {
     if (o) return o
     if (c.path === "/api/token") return json({ access_token: "new-access", expires_in: 3600, refresh_token: "rotated" })
     if (c.path === "/v1/search") {
-      const [, title, artist] = /track:"(.*)" artist:"(.*)"/.exec(url.searchParams.get("q")!)!
+      const [, , title, artist] = /(track:"(.*)" )?artist:"(.*)"/.exec(url.searchParams.get("q")!)!
+      // By artist: their songs, except the ones only a title search finds.
+      if (!title) return json({ tracks: { items: onArtist.map((t) => ({ id: `sp-${t}`, name: t, artists: [{ name: artist }] })) } })
       const hits = [{ id: "wrong", name: `${title} (Live)`, artists: [{ name: artist }] }]
       if (!title.includes("missing")) hits.push({ id: `sp-${title}`, name: title, artists: [{ name: artist }] })
       return json({ tracks: { items: hits } })
@@ -61,7 +68,7 @@ beforeEach(() => {
     return json({ snapshot_id: "x" })
   })
   db = createRouteFakeDb({
-    users: [{ id: "u1", fame_level: 2, flipside_playlist_id: null, weekly_playlist_opt_in: false, weekly_playlist_updated_at: null, playlist_requested_at: null }],
+    users: [{ id: "u1", fame_level: 2, flipside_playlist_id: null, weekly_playlist_opt_in: false, weekly_playlist_updated_at: null, playlist_requested_at: null, feed_artist_ids: null, playlist_artist_ids: null, playlist_day: null, playlist_day_count: 0 }],
     recommendation_cache: [card(1, [track("1"), track("2"), track("3"), track("4")]), card(2, [track("5"), track("6", "missing"), track("7", "no preview", null)])],
     spotify_owner_grant: [{
       client_id: "client", account_id: "owner", refresh_token: encryptUsername("r0", "SPOTIFY_GRANT_KEY"),
@@ -98,15 +105,15 @@ describe("POST /api/playlist/send", () => {
   it("sends up to 3 previews per card, skips what has no exact match, and returns the link", async () => {
     const res = await send()
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ playlistUrl: "https://open.spotify.com/playlist/pl1", trackCount: 4, skipped: 1 })
+    expect(await res.json()).toMatchObject({ playlistUrl: "https://open.spotify.com/playlist/pl1", trackCount: 4, missingArtists: 0, artistIds: ["a1", "a2"], updatesLeft: 4 })
     expect(uris(0)).toEqual(["1", "2", "3", "5"].map((n) => `spotify:track:sp-Song ${n}`))
     expect(JSON.parse(calls.find((c) => c.path === "/v1/me/playlists")!.body).public).toBe(true)
   })
 
   it("second send: same playlist, songs replaced, no repeat searches", async () => {
     await send()
-    user().playlist_requested_at = null
-    db.tables.recommendation_cache = [card(2, [track("5"), track("6", "missing")])]
+    user().feed_artist_ids = null // a new Feed
+    db.tables.recommendation_cache = [card(3, [track("5"), track("6", "missing")])]
     calls = []
     expect((await (await send()).json()).playlistUrl).toBe("https://open.spotify.com/playlist/pl1")
     expect(uris(0)).toEqual(["spotify:track:sp-Song 5"])
@@ -155,7 +162,7 @@ describe("POST /api/playlist/send", () => {
     user().flipside_playlist_id = "pl0"
     override = (_m, p) => (p === "/v1/search" ? json({ error: { reason: "QUOTA_EXCEEDED" } }, 429, { "retry-after": "1" }) : undefined)
     expect((await send()).status).toBe(503)
-    expect(calls.length).toBeLessThanOrEqual(4) // one per worker
+    expect(calls).toHaveLength(1)
     expect(puts()).toHaveLength(0)
     expect((await send()).status).toBe(429)
   })
@@ -166,10 +173,95 @@ describe("POST /api/playlist/send", () => {
     expect((await send()).status).toBe(200)
   })
 
-  it("a second click while cooling is refused", async () => {
-    await send()
-    expect((await send()).status).toBe(429)
+  it("a second click while one is running is refused; afterwards, with the same Feed, it costs nothing", async () => {
+    const [a, b] = await Promise.all([send(), send()])
+    expect([a.status, b.status].sort()).toEqual([200, 429])
     expect(calls.filter((c) => c.path === "/v1/me/playlists")).toHaveLength(1)
+    calls = []
+    expect(await (await send()).json()).toMatchObject({ playlistUrl: expect.stringMatching(/pl1$/), updatesLeft: 4 })
+    expect(calls).toHaveLength(0)
+  })
+
+  it("rating artists changes nothing: same songs, no update offered", async () => {
+    await send()
+    for (const r of db.tables.recommendation_cache) r.seen_at = new Date().toISOString()
+    expect((await getPlaylistState(db.client, "u1"))?.changed).toBe(false)
+    user().playlist_artist_ids = [] // force a rebuild of the same Feed
+    await send()
+    expect(uris(1)).toEqual(uris(0))
+  })
+
+  it("holds the Feed's artists in the Feed's order", async () => {
+    db.tables.recommendation_cache = Array.from({ length: 39 }, (_, i) => card(i + 1, [track(`${i + 1}`)]))
+    const shown = (await loadFeed(db.client, "u1")).unrated.map((c) => c.id)
+    await send()
+    expect(uris(0)).toEqual(shown.map((id) => `spotify:track:sp-Song ${id.slice(1)}`))
+    expect(shown).toHaveLength(20)
+  })
+
+  it("after rating most of the Feed, still sends the Feed on screen, not the reserve", async () => {
+    db.tables.recommendation_cache = Array.from({ length: 39 }, (_, i) => card(i + 1, [track(`${i + 1}`)]))
+    const shown = (await loadFeed(db.client, "u1")).ids
+    for (const r of db.tables.recommendation_cache.slice(0, 15)) r.seen_at = new Date().toISOString()
+    expect((await (await send()).json()).artistIds).toEqual(shown)
+    expect(uris(0)).toHaveLength(20)
+  })
+
+  it("one search covers an artist's songs; only the missed ones are searched alone", async () => {
+    onArtist = ["Song 1", "Song 2", "Song 3"]
+    await send()
+    // artist 1: one search. artist 2: one for both, then one for each it missed.
+    expect(calls.filter((c) => c.path === "/v1/search")).toHaveLength(4)
+    expect(uris(0)).toHaveLength(4)
+  })
+
+  it("counts artists with no song on Spotify", async () => {
+    db.tables.recommendation_cache = [card(1, [track("1")]), card(2, [track("2", "missing")])]
+    expect(await (await send()).json()).toMatchObject({ trackCount: 1, missingArtists: 1 })
+  })
+
+  it("stops at 5 updates a day and starts again the next", async () => {
+    Object.assign(user(), { playlist_day: easternDay(), playlist_day_count: 4 })
+    expect(await (await send()).json()).toMatchObject({ updatesLeft: 0 })
+    user().playlist_artist_ids = []
+    const res = await send()
+    expect([res.status, (await res.json()).error]).toEqual([429, "Your playlist has had its 5 updates for today. Try again tomorrow."])
+    expect((await getPlaylistState(db.client, "u1"))?.updatesLeft).toBe(0)
+    user().playlist_day = "2020-01-01"
+    expect(await (await send()).json()).toMatchObject({ updatesLeft: 4 })
+  })
+})
+
+describe("POST /api/playlist/send, time", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("waits for a Feed that is still filling", async () => {
+    user().last_generated_at = new Date().toISOString()
+    let waits = 0
+    vi.stubGlobal("setTimeout", (f: () => void) => {
+      if (++waits === 1) for (let n = 3; n <= 20; n++) db.tables.recommendation_cache.push(card(n, [track(`${n}0`)]))
+      queueMicrotask(f)
+    })
+    expect((await (await send()).json()).artistIds).toHaveLength(20)
+  })
+
+  it("an update that ends after midnight counts for the day it was pressed", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-19T03:59:50Z"), toFake: ["Date"] })
+    Object.assign(user(), { playlist_day: "2026-12-18", playlist_day_count: 3 })
+    override = () => void vi.setSystemTime(new Date("2026-12-19T04:00:10Z"))
+    expect((await send()).status).toBe(200)
+    expect(user()).toMatchObject({ playlist_day: "2026-12-18", playlist_day_count: 4 })
+  })
+
+  it("slow searches give up in time: nothing written, what was found is kept, the next press works", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-19T12:00:00Z"), toFake: ["Date"] })
+    override = (_m, path) => void (path === "/v1/search" && vi.setSystemTime(Date.now() + 30_000))
+    expect((await send()).status).toBe(502)
+    expect(puts()).toHaveLength(0)
+    expect(db.tables.spotify_track_matches.length).toBeGreaterThan(0)
+    expect(user().playlist_requested_at).toBeNull()
+    override = () => undefined
+    expect((await send()).status).toBe(200)
   })
 })
 
@@ -220,6 +312,7 @@ describe("weekly job", () => {
     db.tables.users = [
       { ...base, id: "out", weekly_playlist_opt_in: false, weekly_playlist_updated_at: null },
       { ...base, id: "done", weekly_playlist_opt_in: true, weekly_playlist_updated_at: new Date().toISOString() },
+      { ...base, id: "pressed", weekly_playlist_opt_in: true, weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z", flipside_playlist_id: "plP", feed_artist_ids: ["a1"], playlist_artist_ids: ["a1", "a2"] },
       { ...base, id: "due", weekly_playlist_opt_in: true, weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z" },
     ]
     db.tables.recommendation_cache = []
@@ -229,7 +322,16 @@ describe("weekly job", () => {
     }))
     expect(await (await cron()).json()).toEqual({ success: true, due: 1, updated: 1, failed: {} })
     expect(build).toHaveBeenCalledTimes(1)
-    expect(db.tables.users.map((u) => u.flipside_playlist_id)).toEqual([null, null, "pl1"])
+    expect(db.tables.users.map((u) => u.flipside_playlist_id)).toEqual([null, null, "plP", "pl1"])
+    expect(db.tables.users[3].playlist_requested_at).toBeNull() // they can press the button at once
+  })
+
+  it("someone up to date on Thursday is left alone for the week, whatever their Feed does next", async () => {
+    Object.assign(user(), { weekly_playlist_opt_in: true, flipside_playlist_id: "plX", weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z", feed_artist_ids: ["a1"], playlist_artist_ids: ["a1"] })
+    expect(await (await cron()).json()).toMatchObject({ due: 0, updated: 0 })
+    user().feed_artist_ids = null // Regenerate only
+    expect(await (await cron()).json()).toMatchObject({ due: 0, updated: 0 })
+    expect(puts()).toHaveLength(0)
   })
 
   it("leaves an existing playlist alone when almost nothing is left on the Feed", async () => {
@@ -250,7 +352,7 @@ describe("Wednesday feed job", () => {
   it("replaces the feed of everyone onboarded who has not generated that day", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-23T23:10:00Z"), toFake: ["Date"] }) // the last run: takes all
     const old = "2026-12-20T00:00:00.000Z"
-    const base = { fame_level: 2, onboarding_completed_at: old, lastfm_username: null, last_generated_at: old }
+    const base = { feed_artist_ids: ["a1"], fame_level: 2, onboarding_completed_at: old, lastfm_username: null, last_generated_at: old }
     db.tables.users = [
       { ...base, id: "due" }, { ...base, id: "never", last_generated_at: null }, { ...base, id: "broken" }, { ...base, id: "cutshort" },
       { ...base, id: "active", last_generated_at: "2026-12-23T12:00:00.000Z" },
@@ -267,6 +369,8 @@ describe("Wednesday feed job", () => {
     })
     const run = async () => (await FEED_GET(new Request("https://x/api/cron/weekly-feed", { headers: { authorization: "Bearer s" } }) as never)).json()
     expect(await run()).toEqual({ success: true, due: 4, refreshed: 2, failed: 2 })
+    expect(db.tables.users.filter((u) => u.feed_artist_ids === null).map((u) => u.id)).toEqual(expect.arrayContaining(["due", "never"]))
+    expect(db.tables.users.find((u) => u.id === "broken")!.feed_artist_ids).toEqual(["a1"])
     expect(db.tables.recommendation_cache.filter((r) => String(r.expires_at) > new Date().toISOString()).map((r) => `${r.user_id}:${r.artist_id}`).sort()).toEqual(
       // Seen and dismissed rows stay; a failed or cut-short build keeps the old feed.
       ["active:a5", "broken:a4", "cutshort:a11", "cutshort:a6", "due:a2", "due:a3", ...[11, 12, 13, 14, 15].flatMap((n) => [`due:a${n}`, `never:a${n}`])].sort(),
@@ -277,7 +381,7 @@ describe("Wednesday feed job", () => {
 })
 
 it("no strip or panel when not configured, or without migration 0046", async () => {
-  expect(await getPlaylistState(db.client, "u1")).toEqual({ url: null, weekly: false, updatedAt: null })
+  expect(await getPlaylistState(db.client, "u1")).toEqual({ url: null, weekly: false, updatedAt: null, changed: true, artistIds: [], updatesLeft: 5 })
   expect(await getPlaylistState(createRouteFakeDb({}, { users: "select" }).client, "u1")).toBeNull()
   vi.stubEnv("FLIPSIDE_SPOTIFY_ACCOUNT_ID", "")
   expect(await getPlaylistState(db.client, "u1")).toBeNull()

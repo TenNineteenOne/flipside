@@ -13,12 +13,13 @@ import { useShellBadge } from "@/components/shell/shell-context"
 import type { MusicPlatform } from "@/lib/music-links"
 import { firstUndecided } from "@/lib/feed/triage-queue"
 import { isPlayable, useFeedFill } from "@/lib/hooks/use-feed-fill"
-import { localDay, readRegenSkip, RegenerateDialog, shouldConfirm, writeRegenSkip } from "@/components/feed/regenerate-dialog"
+import { localDay, readRegenSkip, RegenerateDialog, regenPlan, writeRegenSkip, type PlaylistChoice, type RegenChoice } from "@/components/feed/regenerate-dialog"
 import { useFeedGeneration } from "@/lib/hooks/use-feed-generation"
 import { useFeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import type { GenerateResult } from "@/lib/client/feed-generation"
 import type { FeedLayout } from "@/lib/feed/layout-guess"
+import { FEED_LOW, FEED_SIZE } from "@/lib/feed/list"
 
 // Each layout is its own chunk, so a device downloads only the one it shows (the Snap
 // layout also brings the swipe code). The layout the server rendered has its chunk
@@ -44,6 +45,8 @@ const preloadLayouts = () => loaders.forEach((load) => void load())
 
 interface FeedClientProps {
   recommendations: CardArtist[]
+  /** The Feed's list is not full yet, so a build may still be adding artists to it. */
+  filling?: boolean
   /** Which of `recommendations` are already saved (read once at mount). */
   initialSavedIds?: string[]
   musicPlatform: MusicPlatform
@@ -54,11 +57,6 @@ interface FeedClientProps {
   /** The user's Spotify playlist; null when playlists are not set up (no strip). */
   playlist?: PlaylistState | null
 }
-
-// Below this many unseen recs on load, quietly top up in the background so the
-// next visit opens on a full queue. The visible feed is unchanged this load;
-// new recs land server-side for next time.
-const TOPUP_THRESHOLD = 8
 
 // One layout at a time (PRD "Breakpoints"): desktop at 900px and wider when at least
 // 540px tall; tablet at 640–899px when at least 680px tall; otherwise the Snap feed,
@@ -86,7 +84,7 @@ const useHydrating = () => useSyncExternalStore(noSubscribe, () => false, () => 
 // Main component
 // ---------------------------------------------------------------------------
 
-export function FeedClient({ recommendations, initialSavedIds, musicPlatform, initialLayout = "phone", challengePromise, playlist }: FeedClientProps) {
+export function FeedClient({ recommendations, filling = true, initialSavedIds, musicPlatform, initialLayout = "phone", challengePromise, playlist }: FeedClientProps) {
   // Generate requests (mount top-up + Load more) share one re-entry guard, so
   // a user's own "Load more" can't collide with the background top-up.
   const generation = useFeedGeneration()
@@ -104,7 +102,8 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
   // the end of the list without disturbing the current/earlier cards.
   const { restart: restartFeedFill } = useFeedFill<CardArtist>({
     initialIds: recommendations.map((r) => r.id),
-    targetCount: 20,
+    // A full list with enough left to rate does not grow, so there is nothing to poll for.
+    targetCount: filling || recommendations.length < FEED_LOW ? FEED_SIZE : 0,
     onAppend: (newRecs) => {
       setRecs((prev) => {
         const seenIds = new Set(prev.map((r) => r.id))
@@ -115,7 +114,7 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
     },
   })
 
-  // Background top-up: when the unseen queue is low, generate more on mount and
+  // Background top-up: when few unrated artists are left (the server has already used its reserve), generate more on mount and
   // surface the results via router.refresh() once done. The in-flight run is
   // reflected on the button (shared generation guard). Silent: a 429 / failure
   // just no-ops, then refresh shows whatever's available. router.refresh() is a
@@ -126,7 +125,7 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
   // skip restartFeedFill). Production runs it once, so the ref starts empty.
   const topUpRef = useRef<Promise<GenerateResult | null> | null>(null)
   useEffect(() => {
-    if (recommendations.length >= TOPUP_THRESHOLD) return
+    if (recommendations.length >= FEED_LOW) return
     let cancelled = false
     topUpRef.current ??= generation.requestMore({ silent: true })
     void topUpRef.current.then((r) => {
@@ -205,9 +204,12 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
    * Regenerate: the server swaps the unrated queue for a fresh batch (replace mode, no queue cap;
    * a cooldown is retried quietly). The list then becomes the server's fresh one; rated artists
    * stay in History / Saved. If the batch isn't written yet, the rated cards stay and the poller fills in.
+   * "both" then updates the playlist; the server waits until the new Feed is complete.
    */
-  async function regenerate() {
+  async function regenerate(choice: RegenChoice) {
     const r = await generation.requestMore({ replace: true })
+    // Left the Feed meanwhile: the playlist part of the choice still holds.
+    if (choice === "both" && r?.ok && !aliveRef.current) void playlistControls.send()
     if (r === null || !aliveRef.current) return
     if (r.kind === "unauthorized") {
       window.location.href = "/sign-in" // eslint-disable-line react-hooks/immutability -- full reload to sign-in
@@ -228,8 +230,10 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
       refocusRegen.current = document.activeElement instanceof HTMLElement && document.activeElement.matches(".ev-regen")
       setBatch((b) => b + 1)
     }
-    restartFeedFill(fresh.length > 0 ? fresh.map((a) => a.id) : [...signals.keys()])
+    if (fresh.length > 0) restartFeedFill(fresh.map((a) => a.id))
+    else restartFeedFill([...signals.keys()], signals.size + FEED_SIZE) // the rated cards stay on screen
     router.refresh()
+    if (choice === "both") void playlistControls.send([...fresh.map((a) => a.id), ...signals.keys()])
   }
 
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -241,13 +245,23 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
     document.querySelector<HTMLElement>(".ev-wander-ctl .ev-regen, .ev-m-topbar .ev-regen")?.focus()
   }, [batch])
   function requestRegenerate() {
-    if (shouldConfirm(triage.remaining, readRegenSkip(), localDay())) setConfirmOpen(true)
-    else void regenerate()
+    const plan = regenPlan(triage.remaining, readRegenSkip(), localDay(), playlistChoice)
+    if (plan === "ask") setConfirmOpen(true)
+    else void regenerate(plan)
   }
 
   // Held here, not in the strip: a regenerate remounts the layout (and the strip) mid-send.
   const playlistControls = usePlaylist(playlist ?? null)
-  const strip = playlist && <PlaylistStrip {...playlistControls} />
+  const playlistChoice: PlaylistChoice = !playlistControls.url ? "none" : playlistControls.updatesLeft === 0 ? "limit" : "ready"
+  const inPlaylist = new Set(playlistControls.artistIds)
+  const strip = playlist && (
+    <PlaylistStrip
+      {...playlistControls}
+      changed={playlistControls.changed || recs.some((r) => !inPlaylist.has(r.id))}
+      waiting={isGenerating}
+      onSend={() => void playlistControls.send(recs.map((r) => r.id))}
+    />
+  )
   const challenge = challengePromise && (
     <Suspense fallback={<ChallengeSkeleton />}>
       <ChallengeSlot challengePromise={challengePromise} />
@@ -260,11 +274,12 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
       <RegenerateDialog
         open={confirmOpen}
         remaining={triage.remaining}
+        playlist={playlistChoice}
         onCancel={() => setConfirmOpen(false)}
-        onConfirm={(skipToday) => {
-          if (skipToday) writeRegenSkip(localDay())
+        onConfirm={(choice, skipToday) => {
+          if (skipToday) writeRegenSkip(playlistChoice === "none" ? localDay() : `${localDay()}:${choice}`)
           setConfirmOpen(false)
-          void regenerate()
+          void regenerate(choice)
         }}
       />
       {/* Server render and hydration: where CSS hides the guessed tree (the guess doesn't match the
@@ -276,7 +291,7 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
           <FeedSkeleton />
         </div>
       )}
-      <View key={batch} triage={triage} onLoadMore={requestRegenerate} generating={isGenerating} playlist={strip} challenge={challenge} onShown={setShown} />
+      <View key={batch} triage={triage} onLoadMore={requestRegenerate} generating={isGenerating} playlist={strip} playlistUrl={playlistControls.url} challenge={challenge} onShown={setShown} />
     </>
   )
 }

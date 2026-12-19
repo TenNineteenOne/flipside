@@ -1,6 +1,6 @@
 ---
 title: Settings & Discovery Tuning
-updated: 2026-11-22
+updated: 2026-12-19
 related: [[generation-engine]], [[data-model]], [[genre-system]], [[pages-and-components]]
 ---
 
@@ -41,7 +41,7 @@ underground → 0, else the nearest curve stop, 0.90/0.91 → 1), `deep_discover
 `tierMultiplier(popularity, k) = k^popularity`. Lower `k` punishes popular artists harder
 (niche); `k→1.0` flattens toward mainstream. Combined with seed relevance:
 `score = k^popularity × 0.8 + seedRelevance × 0.2 − adventurousPenalty`. See
-[[generation-engine]]. The feed read path (`getUnseenRecommendations`) re-applies the
+[[generation-engine]]. The feed read path (`loadFeed`) re-applies the
 stop-0 cap from the *current* `fame_level`, so moving the slider is honored on first paint.
 
 Connected sources: blur (or Enter, which blurs the field) saves a Last.fm / stats.fm username when it differs from the last

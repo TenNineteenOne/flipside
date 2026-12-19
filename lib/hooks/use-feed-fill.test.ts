@@ -234,7 +234,7 @@ describe("createFeedFillController", () => {
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2)
     expect(fetchImpl).toHaveBeenCalledTimes(2) // confirms it stayed stopped at the old target
 
-    // Restart sets target = shownCount(2) + 20 = 22, so polling past the
+    // Restart sets the target to a whole Feed (20), so polling past the
     // original targetCount=2 must continue appending instead of stopping.
     fetchImpl.mockImplementationOnce(async () => ({
       ok: true,
@@ -246,6 +246,17 @@ describe("createFeedFillController", () => {
 
     expect(onAppend).toHaveBeenCalledTimes(3)
     expect(onAppend.mock.calls[2][0].map((r: FeedRec) => r.id)).toEqual(["c"])
+  })
+
+  it("a restart stops once the Feed is full: another poll could start the next list", async () => {
+    const batch = (from: number, n: number) => Array.from({ length: n }, (_, i) => playableRec(`r${from + i}`))
+    const fetchImpl = makeQueuedFetch([batch(4, 17)])
+    const onAppend = vi.fn()
+    const controller = createFeedFillController<FeedRec>({ initialIds: [], targetCount: 0, onAppend, fetchImpl })
+    controller.restart(["r1", "r2", "r3"])
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 6)
+    expect(onAppend).toHaveBeenCalledTimes(1)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
   it("#175: resuming past the 60s ceiling polls once more, then stops", async () => {

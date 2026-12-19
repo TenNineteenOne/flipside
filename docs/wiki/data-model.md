@@ -1,12 +1,12 @@
 ---
 title: Data Model (Supabase)
-updated: 2026-12-18
+updated: 2026-12-19
 related: [[auth-and-session]], [[generation-engine]], [[api-routes]]
 ---
 
 # Data Model (Supabase)
 
-Postgres on Supabase, migrations in `supabase/migrations/` (`0001`–`0046`; `0046` not yet applied to production; `0043` and `0045` applied to production 2026-11-29, `0044` on 2026-12-03, by the owner in the Supabase SQL Editor). **All tables
+Postgres on Supabase, migrations in `supabase/migrations/` (`0001`–`0047`; `0047` not yet applied to production; `0043` and `0045` applied to production 2026-11-29, `0044` on 2026-12-03, by the owner in the Supabase SQL Editor). **All tables
 have RLS enabled.** The service-role key bypasses RLS; most privileged writes go through
 `createServiceClient()` (see [[auth-and-session]]).
 
@@ -106,7 +106,10 @@ seeds. Last.fm-only picks get their uuid via `/api/onboarding/resolve` (the door
 | `lastfm_cache` | `(kind, key)` | `tag_top` + `similar` Last.fm responses | 7-day positive, 12h negative |
 | `artist_external_links` | `artist_id` (PK, 0037) | resolved `apple_music_url` | 30-day |
 
-## Spotify playlist (0046)
+## Feed list and Spotify playlist (0046, 0047)
+`users.feed_artist_ids` is the current Feed, in order; `playlist_artist_ids` the list the playlist was made from;
+`playlist_day` / `playlist_day_count` today's updates; `weekly_playlist_checked_at` when the Thursday job last found
+the playlist up to date (0047).
 `users` gains `flipside_playlist_id`, `weekly_playlist_opt_in`, `weekly_playlist_updated_at`,
 `playlist_requested_at`. `spotify_owner_grant` (PK `client_id`) holds the Flipside account's encrypted
 tokens; `spotify_track_matches` (PK `source_key`, e.g. `itunes:123`) is the shared match cache. Both are

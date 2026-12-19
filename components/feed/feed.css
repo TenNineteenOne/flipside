@@ -695,6 +695,10 @@ body:has(.ev-snap) [data-sonner-toaster][data-y-position="top"] {
 .ev-feed .ev-regen-skip { display: flex; align-items: center; gap: 8px; margin-top: 14px; min-height: 32px; font-size: 14px; color: var(--fg-2); cursor: pointer; }
 .ev-feed .ev-regen-skip input { width: 16px; height: 16px; accent-color: var(--violet); }
 .ev-feed .ev-regen-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+/* With a playlist: three choices, full width, one above the other. */
+.ev-feed .ev-regen-actions[data-stack] { flex-direction: column; margin-top: 12px; }
+.ev-feed .ev-btn.ev-regen-cancel { color: var(--fg-2); }
+.ev-feed .ev-btn.ev-regen-cancel:hover { background: var(--raise); color: var(--fg); }
 /* Header Load more: a 40px icon button on phones, icon + "Load more" from 600px wide. */
 .ev-feed .ev-btn.ev-m-more { flex: none; min-height: 40px; min-width: 40px; padding: 0; gap: 6px; font-size: 14px; }
 .ev-feed .ev-m-more-text { display: none; }

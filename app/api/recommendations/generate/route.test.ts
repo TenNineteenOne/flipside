@@ -107,12 +107,14 @@ describe("POST /api/recommendations/generate?replace=true", () => {
 
   it("drops only the old unseen rows: never a seen or dismissed row, nor one the build just wrote", async () => {
     seedDb()
+    db.tables.users[0].feed_artist_ids = ["unseen"]
     buildRecommendations.mockImplementation(async () => {
       db.tables.recommendation_cache.push(row("fresh", { created_at: iso(Date.now()) }))
       return { count: 1, pending: false, finish: async () => {}, metrics: { firstBatchMs: 0, primaryMs: 0, previewMs: 0, misses: 0, retries: 0, rateLimited: false } }
     })
     expect((await call("?replace=true")).status).toBe(200)
     expect(ids()).toEqual(["dismissed", "fresh", "seen"])
+    expect(db.tables.users[0].feed_artist_ids).toBeNull() // the next read starts a new list
     expect(db.tables.recommendation_cache).toHaveLength(4) // a card still open elsewhere can be rated
     await afterFns.at(-1)!() // the build ended with one card: an outage, so the old queue comes back
     expect(ids()).toEqual(["dismissed", "fresh", "seen", "unseen"])

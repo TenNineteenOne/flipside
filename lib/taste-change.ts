@@ -1,4 +1,5 @@
 import type { createServiceClient } from "@/lib/supabase/server"
+import { resetFeedList } from "@/lib/recommendation/feed-list"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
 
@@ -55,4 +56,5 @@ export async function onTasteChanged(
     .eq("user_id", userId)
     .is("seen_at", null)
   if (error) console.error(`[taste-change] feed-cache-wipe failed kind=${change.kind}`, error.message)
+  else await resetFeedList(supabase, userId)
 }

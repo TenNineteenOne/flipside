@@ -31,7 +31,7 @@ export function createRouteFakeDb(initial: Record<string, Row[]> = {}, fail: Rec
     let orderBy: { col: string; asc: boolean } | null = null
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cmp = (c: string, a: any, b: any) =>
-      c === "eq" ? String(a) === String(b) : a == null ? false : c === "lt" ? a < b : c === "lte" ? a <= b : c === "gt" ? a > b : c === "gte" ? a >= b : false
+      c === "eq" ? (Array.isArray(a) ? `{${a.join(",")}}` : String(a)) === String(b) : a == null ? false : c === "lt" ? a < b : c === "lte" ? a <= b : c === "gt" ? a > b : c === "gte" ? a >= b : false
 
     function run() {
       log.push({ table, op, payload })

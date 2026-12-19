@@ -42,11 +42,13 @@ interface FeedSnapProps {
   challenge?: React.ReactNode
   /** The Spotify playlist strip, above the challenge. */
   playlist?: React.ReactNode
+  /** The playlist's link, for the last page. */
+  playlistUrl?: string | null
   /** Called once this layout is mounted (FeedClient enables the keyboard shortcuts then). */
   onShown?: (layout: "phone" | "tablet" | "desktop") => void
 }
 
-export function FeedSnap({ triage, onLoadMore, generating, playlist, challenge, onShown }: FeedSnapProps) {
+export function FeedSnap({ triage, onLoadMore, generating, playlist, playlistUrl, challenge, onShown }: FeedSnapProps) {
   useEffect(() => onShown?.("phone"), [onShown])
   const { ids, selectedId } = triage
   /** The page that should be in view: the selected artist, else the end page (always last, so Load more is always reachable). */
@@ -166,7 +168,7 @@ export function FeedSnap({ triage, onLoadMore, generating, playlist, challenge, 
           )
         })}
         <section className="ev-m-page" data-id={END} aria-label="End of today's artists">
-          <EndState triage={triage} onLoadMore={onLoadMore} generating={generating} />
+          <EndState triage={triage} onLoadMore={onLoadMore} generating={generating} playlistUrl={playlistUrl} />
         </section>
       </section>
 

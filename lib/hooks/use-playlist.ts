@@ -1,18 +1,25 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
 import { toast } from "sonner"
+import { easternDay } from "@/lib/playlist/limit"
 import type { PlaylistState } from "@/lib/playlist/state"
 import { patchSettings } from "@/lib/settings/patch-settings"
 
 export interface PlaylistControls extends PlaylistState {
   setWeekly: (next: boolean) => void
   sending: boolean
-  send: () => Promise<void>
+  /** An update succeeded since this page opened. */
+  justUpdated: boolean
+  /** Make or update the playlist. `shown`: the artists on screen, so they don't read as new afterwards. */
+  send: (shown?: string[]) => Promise<void>
 }
 
+const NONE: PlaylistState = { url: null, weekly: false, updatedAt: null, changed: false, artistIds: [], updatesLeft: null }
+
 /**
- * The Thursday switch and Send playlist now, shared by the Feed strip and the Settings panel.
+ * The Thursday switch and the playlist button, shared by the Feed strip and the Settings panel.
  * The two are independent: neither one's request ever blocks the other.
  */
 export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
@@ -36,30 +43,66 @@ export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
     )
   }
 
-  const [made, setMade] = useState({ url: initial?.url ?? null, updatedAt: initial?.updatedAt ?? null })
+  const [made, setMade] = useState(initial ?? NONE)
+  const [justUpdated, setJustUpdated] = useState(false)
   const [sending, setSending] = useState(false)
-  const busy = useRef(false)
-  async function send() {
-    if (busy.current) return
-    busy.current = true
+  /** The day `made.updatesLeft` is about: a tab left open overnight has its updates back. */
+  const [leftDay, setLeftDay] = useState(() => easternDay())
+
+  // Back restores a page from the router cache as it first loaded, with the old button. Drop that cache
+  // when leaving after an update, or when one finishes after leaving.
+  const router = useRouter()
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  useEffect(() => () => { if (justUpdated) router.refresh() }, [justUpdated, router])
+
+  // A second send (Regenerate and update, pressed during an update) waits its turn: its Feed is newer.
+  const queue = useRef({ last: Promise.resolve(), waiting: 0 })
+  function send(shown: string[] = []): Promise<void> {
+    const q = queue.current
+    q.waiting++
     setSending(true)
+    q.last = q.last.then(() => run(shown)).finally(() => {
+      if (--q.waiting === 0) setSending(false)
+    })
+    return q.last
+  }
+  async function run(shown: string[]) {
     try {
-      // Up to 60 Spotify searches the first time; the route itself stops at 120s.
+      // The route waits for a Feed that is still filling, then searches Spotify; it stops at 120s.
       const res = await fetch("/api/playlist/send", { method: "POST", signal: AbortSignal.timeout(125_000) })
-      const data = (await res.json().catch(() => ({}))) as { playlistUrl?: string; trackCount?: number; error?: string }
+      const data = (await res.json().catch(() => ({}))) as {
+        playlistUrl?: string; updatedAt?: string; trackCount?: number; missingArtists?: number; artistIds?: string[]; updatesLeft?: number | null; error?: string
+      }
       if (res.ok && data.playlistUrl) {
-        setMade({ url: data.playlistUrl, updatedAt: new Date().toISOString() })
-        toast.success(`Playlist updated with ${data.trackCount} ${data.trackCount === 1 ? "song" : "songs"}`)
+        const { playlistUrl: url, trackCount, missingArtists } = data
+        setMade((m) => ({
+          ...m, url, updatedAt: data.updatedAt ?? null, changed: false,
+          artistIds: [...(data.artistIds ?? []), ...shown], updatesLeft: data.updatesLeft ?? null,
+        }))
+        setLeftDay(easternDay())
+        setJustUpdated(true)
+        if (!mounted.current) router.refresh()
+        toast.success(
+          trackCount === undefined ? "Your playlist already matches your Feed" : `Playlist updated with ${trackCount} ${trackCount === 1 ? "song" : "songs"}`,
+          missingArtists ? { description: `No songs found on Spotify for ${missingArtists} ${missingArtists === 1 ? "artist" : "artists"}.` } : undefined,
+        )
       } else {
+        // The day's updates were used up on another device.
+        if (data.updatesLeft === 0) {
+          setMade((m) => ({ ...m, updatesLeft: 0 }))
+          setLeftDay(easternDay())
+        }
         toast.error(data.error ?? "Couldn't update your playlist. Try again.")
       }
     } catch (err) {
       toast.error((err as Error)?.name === "TimeoutError" ? "This is taking a while. Try again in a few minutes." : "Couldn't update your playlist. Try again.")
-    } finally {
-      busy.current = false
-      setSending(false)
     }
   }
 
-  return { ...made, weekly, setWeekly, sending, send }
+  const updatesLeft = leftDay === easternDay() ? made.updatesLeft : null
+  return { ...made, updatesLeft, weekly, setWeekly, sending, justUpdated, send }
 }
