@@ -100,6 +100,15 @@ describe("PlayableCandidates resolve → confirm → flush", () => {
     expect(fake.tables.artist_tracks_cache).toHaveLength(3)
   })
 
+  it("a later confirm of the same artist reuses the first lookup", async () => {
+    const { pipeline, calls } = setup()
+    const { artists } = await pipeline.resolve(["A", "B"])
+    const items = [...artists.values()].map((artist) => ({ artist }))
+    await pipeline.confirm(items, 2, 1)
+    expect((await pipeline.confirm(items, 2)).kept).toHaveLength(2)
+    expect(calls.itunes).toEqual(["A", "B"])
+  })
+
   it("rehydrate: cached positive skips iTunes; fresh negative is dropped without iTunes", async () => {
     const { pipeline, calls } = setup({
       artists: [artistsRow(POS, "Warm"), artistsRow(NEG, "Dead")],

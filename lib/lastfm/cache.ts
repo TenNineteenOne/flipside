@@ -175,8 +175,8 @@ export async function cachedTagArtistNames(
       fresh = await fetchFn(tag, limit)
     } catch {
       // Transient failure (timeout / non-2xx / network). Do NOT cache — caching
-      // an empty here would suppress a live tag for the negative TTL.
-      return []
+      // an empty here would suppress a live tag for the negative TTL. An expired answer beats none.
+      return Array.isArray(row?.payload) ? (row.payload as string[]) : []
     }
     // Cache both hits and genuine empties (negative caching). Empties carry the
     // shorter TTL via the read path above.
@@ -212,6 +212,8 @@ export async function cachedSimilarArtistNames(
     }
     const fresh = await fetchFn(artistName)
     if (fresh.length > 0) writeBehind(store, 'similar', cacheKey, fresh)
+    // Empty is usually a failed call (fetchFn never throws): an expired answer beats none.
+    else if (Array.isArray(row?.payload)) return row.payload as SimilarArtistRef[]
     return fresh
   })()
 
@@ -253,8 +255,8 @@ export async function cachedArtistEnrichment(
     try {
       fresh = await fetchFn(name)
     } catch {
-      // Transient failure — do NOT cache (would poison a real artist).
-      return null
+      // Transient failure — do NOT cache (would poison a real artist). An expired answer beats none.
+      return (row?.payload ?? null) as ArtistEnrichment | null
     }
     // Cache both a found artist and a genuine not-found (null payload, short TTL).
     writeBehind(store, 'getInfo', cacheKey, fresh)
@@ -297,8 +299,8 @@ export async function cachedArtistSearch<T>(
       fresh = await fetchFn(query, limit)
     } catch {
       // Transient failure (timeout / non-2xx / network). Do NOT cache — caching
-      // an empty here would suppress a live search for the negative TTL.
-      return []
+      // an empty here would suppress a live search for the negative TTL. An expired answer beats none.
+      return Array.isArray(row?.payload) ? (row.payload as T[]) : []
     }
     writeBehind(store, 'search', cacheKey, fresh)
     return fresh

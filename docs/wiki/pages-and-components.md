@@ -110,7 +110,7 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   `aria-sort` on its columnheader); the body rowgroup scrolls (max 360px) and is focusable. Numbers
   are formatted with one `Intl.NumberFormat("en-US")`, never the browser locale (a German browser
   would otherwise hydrate "1.234.567" against the server's "1,234,567").
-- **`PlaylistStrip`** (`components/feed/playlist-strip.tsx`, styles `.ev-plist*`): the Spotify playlist's link and **Send playlist now**, above the challenge strip in every layout; Settings has `PlaylistPanel`. Hidden when not set up ([[spotify-playlist]]).
+- **`PlaylistStrip`** (`components/feed/playlist-strip.tsx`, styles `.ev-plist*`): one button above the challenge strip in every layout: opens the Spotify playlist, or makes it the first time. Settings has `PlaylistPanel` (Thursday switch, Send now) and onboarding the same switch; both use `components/ui/toggle-switch.tsx`, and `lib/hooks/use-playlist.ts` holds the state. Hidden when not set up ([[spotify-playlist]]).
 - **`ChallengeStrip`** (`components/feed/challenge-strip.tsx`, styles `.ev-chal*` in `feed.css`;
   moved from the removed Explore page, #205) — the weekly challenge as one line ("**Weekly
   challenge** · like 5 artists this week": a fixed lead, not the template title, which the payload

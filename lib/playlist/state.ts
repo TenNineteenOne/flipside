@@ -31,7 +31,23 @@ export async function getPlaylistState(supabase: SupabaseClient, userId: string)
   }
 }
 
-/** The most recent Friday, 00:00 UTC (today, if it is Friday). */
-export function latestFriday(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 2) % 7)))
+/** Midnight Eastern as a fixed UTC hour (summer time; in winter this is 11 pm the evening before). */
+const EASTERN_MIDNIGHT_UTC = 4
+
+/** The most recent start of `weekday` (0 = Sunday) in Eastern time. */
+export function latestWeekday(now: Date, weekday: number): Date {
+  const d = new Date(now.getTime() - EASTERN_MIDNIGHT_UTC * 3_600_000)
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() - weekday + 7) % 7), EASTERN_MIDNIGHT_UTC))
+}
+
+export const WEDNESDAY = 3
+export const THURSDAY = 4
+
+/**
+ * How many of `due` users this hourly run takes, so the work is spread evenly up to `lastHour` (UTC,
+ * the last cron entry in vercel.json for that day). On any other day it takes them all.
+ */
+export function shareOf(due: number, now: Date, weekday: number, lastHour: number): number {
+  const runsLeft = now.getUTCDay() === weekday ? Math.max(1, lastHour - now.getUTCHours() + 1) : 1
+  return Math.ceil(due / runsLeft)
 }

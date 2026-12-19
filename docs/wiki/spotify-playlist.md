@@ -21,12 +21,19 @@ every playlist.
 4. Stamp `weekly_playlist_updated_at`. A failed stamp is logged and still counts as success.
 
 ## Triggers
-- **Send playlist now** (strip at the top of the Feed): `POST /api/playlist/send`. `playlist_requested_at`
-  is a 10-minute cooldown and also the per-user lock. A failure releases it, except when Spotify
-  asked us to back off.
-- **Weekly** (Settings switch, off by default): `/api/cron/weekly-playlist` runs daily and takes opted-in
-  users with no update since the latest Friday (UTC), so leftovers are done the next day. It
-  generates new cards first when fewer than 20 are waiting. It answers 500 when the grant is dead.
+- **The Feed button** (`PlaylistStrip`, top of every layout): opens the playlist. Before there is one it reads
+  **Make my Spotify playlist**: it sends, and turns the Thursday update on.
+- **Send playlist now** (Settings): updates it at once and leaves the Thursday switch alone.
+- Both call `POST /api/playlist/send`. `playlist_requested_at` is a 10-minute cooldown and also the per-user
+  lock. A failure releases it, except when Spotify asked us to back off. If the Feed was generated in the
+  last 20 seconds the route waits for it to fill, so an early click does not send three artists.
+- **Thursday update** (switch in Settings and onboarding, off until a playlist is made from the Feed):
+  `/api/cron/weekly-playlist` takes opted-in users with no update since the latest Thursday, midnight Eastern,
+  and shares them out over that night's hourly runs (`shareOf`). One run on every other night picks up
+  leftovers. It generates cards first when fewer than 20 are waiting, skips a user whose Feed has under
+  `MIN_FRESH_CARDS` (5) and already has a playlist, and answers 500 when the grant is dead.
+
+The day before, `/api/cron/weekly-feed` regenerates everyone's Feed ([[infra-and-ops]]).
 
 Deleting an account empties its playlist first, best effort.
 

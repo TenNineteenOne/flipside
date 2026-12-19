@@ -1,57 +1,46 @@
 "use client"
 
-import { useRef, useState } from "react"
-import { toast } from "sonner"
+import { ToggleSwitch } from "@/components/ui/toggle-switch"
+import { usePlaylist } from "@/lib/hooks/use-playlist"
 import type { PlaylistState } from "@/lib/playlist/state"
-import { patchSettings } from "@/lib/settings/patch-settings"
 
-export function PlaylistPanel({ url, weekly: initialWeekly, updatedAt }: PlaylistState) {
-  const [weekly, setWeekly] = useState(initialWeekly)
-  // Saves run one at a time in tap order, as in platform-panel; only the newest failure rolls back.
-  const saves = useRef({ chain: Promise.resolve(), latest: 0, confirmed: initialWeekly })
+const row: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }
+const divided: React.CSSProperties = { borderTop: "1px solid var(--border)", paddingTop: 12 }
 
-  function change(next: boolean) {
-    setWeekly(next)
-    const s = saves.current
-    const id = ++s.latest
-    s.chain = s.chain.then(() => patchSettings({ weeklyPlaylist: next })).then(
-      () => { s.confirmed = next },
-      () => {
-        if (id === s.latest) setWeekly(s.confirmed)
-        toast.error("Failed to save weekly playlist")
-      },
-    )
-  }
-
+export function PlaylistPanel(initial: PlaylistState) {
+  const { url, updatedAt, weekly, setWeekly, sending, send } = usePlaylist(initial)
   return (
     <div>
-      <div className="eyebrow" style={{ marginBottom: 10 }}>Spotify playlist</div>
+      <div className="eyebrow" style={{ marginBottom: 10 }}>Weekly Feed playlist</div>
       <div className="fs-card col gap-12">
-        <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, minHeight: 44, cursor: "pointer" }}>
+        <span className="muted" style={{ fontSize: 13 }}>
+          One Spotify playlist made from your Feed, always at the same link. Save it once in Spotify and it keeps updating. Anyone with the link can open it.
+        </span>
+        <div style={{ ...row, ...divided }}>
           <span>
-            <span style={{ display: "block", fontSize: 14, fontWeight: 600 }}>Update it every Friday</span>
-            <span className="muted" style={{ fontSize: 13 }}>Replaces the songs with your newest Feed artists.</span>
+            <span id="weekly-playlist-label" style={{ display: "block", fontSize: 14, fontWeight: 600 }}>Thursday update</span>
+            <span className="muted" style={{ fontSize: 13 }}>Your Feed refreshes on Wednesday, and its songs replace the old ones early Thursday.</span>
           </span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={weekly}
-            onChange={(e) => change(e.target.checked)}
-            style={{ width: 22, height: 22, flexShrink: 0, accentColor: "var(--accent)" }}
-          />
-        </label>
-        {url && updatedAt ? (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+          <ToggleSwitch checked={weekly} onChange={setWeekly} aria-labelledby="weekly-playlist-label" />
+        </div>
+        <div style={{ ...row, ...divided, flexWrap: "wrap" }}>
+          <span style={{ flex: "1 1 200px" }}>
+            <span style={{ display: "block", fontSize: 14, fontWeight: 600 }}>Send now</span>
+            <span className="muted" style={{ fontSize: 13 }}>Updates it from your current Feed. Does not turn Thursday updates on or off.</span>
+          </span>
+          <button type="button" className="btn btn-primary btn-sm" aria-disabled={sending || undefined} onClick={() => void send()}>
+            {sending ? "Sending…" : "Send playlist now"}
+          </button>
+        </div>
+        {url && updatedAt && (
+          <div style={{ ...row, ...divided, flexWrap: "wrap" }}>
             {/* The server renders in UTC, the browser in the user's zone. */}
             <span className="muted" style={{ fontSize: 13 }} suppressHydrationWarning>
-              Last updated {new Date(updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+              Last updated {new Date(updatedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
             </span>
-            <a className="btn btn-sm" href={url} target="_blank" rel="noopener noreferrer">Open in Spotify</a>
+            <a className="btn btn-sm" style={{ whiteSpace: "nowrap" }} href={url} target="_blank" rel="noopener noreferrer">Open your playlist</a>
           </div>
-        ) : (
-          <span className="muted" style={{ fontSize: 13 }}>No playlist yet. Make one with Send playlist now on your Feed.</span>
         )}
-        <span className="muted" style={{ fontSize: 12 }}>Save it once in Spotify and it keeps updating. Anyone with the link can open it.</span>
       </div>
     </div>
   )

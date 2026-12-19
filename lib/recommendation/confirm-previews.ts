@@ -83,7 +83,8 @@ export interface ConfirmInput {
  * Walk a score-ordered list of items, calling `confirm` for each artist.
  * Keeps items whose confirm returns ≥1 playable track, baking `topTracks`
  * onto a copy of the item. Stops as soon as `kept.length === target` —
- * the tail is never confirmed. Errors from `confirm` are treated as "no
+ * the tail is never confirmed. Returns as soon as `enough` are playable (default:
+ * `target`), leaving slower lookups running: they count in `confirmedCount` but are not kept. Errors from `confirm` are treated as "no
  * tracks" (skip, not throw). Returns `kept` (order-preserving) and the
  * total number of `confirm` calls made (`confirmedCount`).
  *
@@ -99,32 +100,36 @@ export async function confirmToTarget<T extends { artist: Artist }>(
   items: T[],
   target: number,
   confirm: (artist: Artist) => Promise<Track[]>,
+  enough = target,
   batchSize = 8,
 ): Promise<{ kept: T[]; confirmedCount: number }> {
   const kept: T[] = []
   let confirmedCount = 0
   let i = 0
 
-  while (i < items.length && kept.length < target) {
+  while (i < items.length && kept.length < enough) {
     const need = target - kept.length
     const wave = items.slice(i, i + Math.min(batchSize, need))
     i += wave.length
     confirmedCount += wave.length
 
-    const results = await Promise.all(
-      wave.map(async (item) => {
-        try {
-          return await confirm(item.artist)
-        } catch {
-          return [] as Track[]
-        }
-      }),
-    )
+    // Holes are lookups still running when `enough` were in.
+    const results: (Track[] | undefined)[] = new Array(wave.length)
+    await new Promise<void>((done) => {
+      let settled = 0
+      let playable = kept.length
+      wave.forEach(async (item, w) => {
+        const tracks = await confirm(item.artist).catch(() => [] as Track[])
+        results[w] = tracks
+        if (tracks.length > 0) playable++
+        if (++settled === wave.length || playable >= enough) done()
+      })
+    })
 
     for (let w = 0; w < wave.length; w++) {
       if (kept.length >= target) break
       const tracks = results[w]
-      if (tracks.length > 0) {
+      if (tracks && tracks.length > 0) {
         kept.push({ ...wave[w], artist: { ...wave[w].artist, topTracks: tracks } })
       }
     }

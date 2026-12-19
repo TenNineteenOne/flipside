@@ -181,12 +181,20 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
   const gate = deps.limiter ?? { run: runLastfm }
   const cache = deps.cache
   let keyMissingWarned = false
+  let refusalWarned = false
 
   /** One live request: gated, counted at dispatch, with its endpoint's timeout. */
   function live(url: string, timeoutMs: number, count: () => void): Promise<Response> {
-    return gate.run(() => {
+    return gate.run(async () => {
       count()
-      return doFetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+      const res = await doFetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+      // A bad or suspended key fails every call: say which, once per process (10 = invalid key, 26 = suspended, 29 = rate limit).
+      if (res.status === 403 && !refusalWarned) {
+        refusalWarned = true
+        const body = (await res.clone().json().catch(() => null)) as { error?: number; message?: string } | null
+        console.error(`[lfm] refused status=403 error=${body?.error ?? "?"} message="${body?.message ?? ""}"`)
+      }
+      return res
     })
   }
 

@@ -102,7 +102,8 @@ describe("POST /api/recommendations/generate?replace=true", () => {
       recommendation_cache: [row("unseen"), row("seen", { seen_at: old }), row("dismissed", { skip_at: old })],
     })
   }
-  const ids = () => db.tables.recommendation_cache.map((r) => r.id).sort()
+  /** Rows still live (the old queue is expired, not deleted). */
+  const ids = () => db.tables.recommendation_cache.filter((r) => String(r.expires_at) > iso(Date.now())).map((r) => r.id).sort()
 
   it("drops only the old unseen rows: never a seen or dismissed row, nor one the build just wrote", async () => {
     seedDb()
@@ -112,6 +113,15 @@ describe("POST /api/recommendations/generate?replace=true", () => {
     })
     expect((await call("?replace=true")).status).toBe(200)
     expect(ids()).toEqual(["dismissed", "fresh", "seen"])
+    expect(db.tables.recommendation_cache).toHaveLength(4) // a card still open elsewhere can be rated
+    await afterFns.at(-1)!() // the build ended with one card: an outage, so the old queue comes back
+    expect(ids()).toEqual(["dismissed", "fresh", "seen", "unseen"])
+  })
+
+  it("a source outage answers 503 even while background work is pending", async () => {
+    seedDb()
+    buildRecommendations.mockResolvedValue({ count: 0, sourceDown: true, pending: true, finish: async () => {}, metrics: {} })
+    expect((await call()).status).toBe(503)
   })
 
   it("keeps the old queue when the build throws or writes nothing", async () => {

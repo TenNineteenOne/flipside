@@ -40,11 +40,13 @@ interface FeedSnapProps {
   generating: boolean
   /** The weekly challenge strip (FeedClient's Suspense slot), shown under the header. */
   challenge?: React.ReactNode
+  /** The Spotify playlist strip, above the challenge. */
+  playlist?: React.ReactNode
   /** Called once this layout is mounted (FeedClient enables the keyboard shortcuts then). */
   onShown?: (layout: "phone" | "tablet" | "desktop") => void
 }
 
-export function FeedSnap({ triage, onLoadMore, generating, challenge, onShown }: FeedSnapProps) {
+export function FeedSnap({ triage, onLoadMore, generating, playlist, challenge, onShown }: FeedSnapProps) {
   useEffect(() => onShown?.("phone"), [onShown])
   const { ids, selectedId } = triage
   /** The page that should be in view: the selected artist, else the end page (always last, so Load more is always reachable). */
@@ -151,6 +153,7 @@ export function FeedSnap({ triage, onLoadMore, generating, challenge, onShown }:
   return (
     <div className="ev-feed ev-snap">
       <TopBarProgress triage={triage} onLoadMore={onLoadMore} generating={generating} phone />
+      {playlist}
       {challenge}
 
       <section className="ev-m-snap" ref={scrollerRef} aria-label="Artists">

@@ -7,112 +7,13 @@ import { formatGenTiming } from "@/lib/recommendation/gen-timing"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 import { resetCalls, snapshotCalls } from "@/lib/metrics/api-call-counter"
-import { extractArtistColor } from "@/lib/colour-extraction"
+import { dropOldQueue, isFullBuild, restoreOldQueue, runColorPass } from "@/lib/recommendation/refresh-feed"
 import { after, type NextRequest } from "next/server"
-import type { Artist } from "@/lib/music-provider/types"
 
 // The blocking buildRecommendations() call plus after()'s background
 // finish()/color-extraction work can run long; give it the full
 // Hobby/Fluid function budget (F-hardening).
 export const maxDuration = 300
-
-// Newest unseen rows the post-response colour pass decorates. The queue-full
-// gate caps the live queue near 60, so this only bounds pathological cases.
-const COLOR_PASS_LIMIT = 150
-
-/** Run an array of async tasks with a maximum concurrency of `limit`. */
-async function pLimit<T>(
-  tasks: (() => Promise<T>)[],
-  limit: number
-): Promise<T[]> {
-  const results: T[] = []
-  let index = 0
-
-  const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
-    while (index < tasks.length) {
-      const i = index++
-      try {
-        results[i] = await tasks[i]()
-      } catch (err) {
-        console.error(`[pLimit] task ${i} failed:`, err instanceof Error ? err.message : err)
-      }
-    }
-  })
-
-  await Promise.all(workers)
-  return results
-}
-
-type CachedRec = { artist_id: string; artist_data: unknown }
-type SupabaseServiceClient = ReturnType<typeof createServiceClient>
-
-async function runColorExtraction(
-  supabase: SupabaseServiceClient,
-  userId: string,
-  cachedRecs: CachedRec[],
-  artistIds: string[]
-): Promise<void> {
-  const { data: cacheRows, error: colorReadErr } = await supabase
-    .from("artists")
-    .select("id, artist_color")
-    .in("id", artistIds)
-
-  // An unreadable colour map would make every row "need colour" and refetch
-  // every image; skip this pass instead (missing colours fall back to a hue).
-  if (colorReadErr) {
-    console.error(`[generate] color-read-fail err=${colorReadErr.message}`)
-    return
-  }
-
-  const colorMap = new Map<string, string | null>()
-  for (const row of cacheRows ?? []) {
-    colorMap.set(row.id, row.artist_color ?? null)
-  }
-
-  const needsColor = cachedRecs.filter((r) => {
-    const c = colorMap.get(r.artist_id)
-    return !c || c.toLowerCase() === "#8b5cf6"
-  })
-
-  if (needsColor.length > 0) {
-    const colorTasks = needsColor.map((r) => async () => {
-      const artistData = r.artist_data as Artist | null
-      const imageUrl = artistData?.imageUrl
-      if (!imageUrl) return
-
-      const color = await extractArtistColor(imageUrl)
-      colorMap.set(r.artist_id, color)
-
-      const { error: colorErr } = await supabase
-        .from("artists")
-        .update({ artist_color: color })
-        .eq("id", r.artist_id)
-
-      if (colorErr) {
-        console.error(`[generate] color-update-fail id=${r.artist_id} err=${colorErr.message}`)
-      }
-    })
-    await pLimit(colorTasks, 5)
-  }
-
-  // Only rows whose stored colour differs: re-writing every unseen row each
-  // generate was ~60 UPDATEs, each replacing artist_data with this pass's
-  // snapshot (which can clobber a concurrent writeScored re-write).
-  // shortcut: still a whole-object artist_data write for changed rows; a JSONB
-  // merge would need an RPC — add one if the race shows up.
-  await Promise.all(
-    cachedRecs.map(async (r) => {
-      const color = colorMap.get(r.artist_id)
-      if (!color) return
-      if ((r.artist_data as { artist_color?: string } | null)?.artist_color === color) return
-      await supabase
-        .from("recommendation_cache")
-        .update({ artist_data: { ...(r.artist_data as object), artist_color: color } })
-        .eq("user_id", userId)
-        .eq("artist_id", r.artist_id)
-    })
-  )
-}
 
 export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
   const req = request as NextRequest
@@ -186,7 +87,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // work runs after logging and is intentionally excluded.
     resetCalls()
     const genStart = Date.now()
-    const { count: recCount, requeued, pending, finish, softenedFilters, metrics } = await buildRecommendations({
+    const { count: recCount, requeued, pending, sourceDown, finish, softenedFilters, metrics } = await buildRecommendations({
       userId: user.id,
       playThreshold: FEED_PLAY_THRESHOLD,
       popularityCurve,
@@ -195,18 +96,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // Replace: the old queue goes only now, and only if this build wrote or
     // re-queued something, so a failed or empty build never leaves the user
     // with nothing. Every row the build wrote carries created_at >= genStart.
-    if (replace && (recCount > 0 || (requeued ?? 0) > 0)) {
-      const { error: wipeErr } = await supabase
-        .from("recommendation_cache")
-        .delete()
-        .eq("user_id", user.id)
-        .is("seen_at", null)
-        .is("skip_at", null) // never wipe a dismissal
-        .lt("created_at", new Date(genStart).toISOString())
-      if (wipeErr) {
-        console.error("[generate] replace wipe failed", wipeErr.message)
-      }
-    }
+    const droppedAt = replace && (recCount > 0 || (requeued ?? 0) > 0)
+      ? await dropOldQueue(supabase, user.id, genStart)
+      : null
 
     // Snapshot before logging — after() work runs after this point and is excluded.
     const apiCalls = snapshotCalls()
@@ -255,34 +147,21 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
         console.error(`[generate] background-fail err=${err instanceof Error ? err.message : err}`)
       }
 
+      // An outage can cut the rest of the build short: a few cards must not cost the user a full queue.
+      if (droppedAt && !(await isFullBuild(supabase, user.id, genStart))) await restoreOldQueue(supabase, user.id, droppedAt)
+
       // Full-generation call counts (blocking + background). The [gen-timing]
       // log above snapshots only the blocking window; this exposes the true
       // per-gen iTunes/Spotify totals for the #162 measurement gate.
       const bgCalls = snapshotCalls()
       console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} spotifyCalls=${bgCalls.spotify} lastfmCalls=${bgCalls.lastfm.total}`)
 
-      const { data: cachedRecs } = await supabase
-        .from("recommendation_cache")
-        .select("artist_id, artist_data")
-        .eq("user_id", user.id)
-        .is("seen_at", null)
-        // Only the live queue: expired unseen rows can pile up to ~1000 per
-        // user (F6), and `.in()` over all of them risks a 414 (#175 F-G).
-        .gt("expires_at", new Date().toISOString())
-        .order("created_at", { ascending: false })
-        .limit(COLOR_PASS_LIMIT)
-
-      if (!cachedRecs || cachedRecs.length === 0) return
-
-      const artistIds = cachedRecs.map((r) => r.artist_id)
-
-      try {
-        await runColorExtraction(supabase, user.id, cachedRecs, artistIds)
-      } catch (err) {
-        console.error("[generate] decoration-task failed", err)
-      }
+      await runColorPass(supabase, user.id)
     })
 
+    if (sourceDown && recCount === 0 && !requeued) {
+      return apiError("Our music source isn't answering right now. Try again in a few minutes.", 503)
+    }
     return Response.json({ success: true, count: recCount, softenedFilters, pending })
   } catch (err) {
     console.error(`[generate] fail err=${err instanceof Error ? err.message : err}`)

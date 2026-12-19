@@ -68,6 +68,8 @@ export class PlayableCandidates {
   sourceFailures = 0
   /** iTunes lookups attempted (the denominator for `sourceFailures`). */
   sourceLookups = 0
+  /** One confirm per artist per build: a later tier picks up a lookup an earlier one did not wait for. */
+  private readonly confirms = new Map<string, Promise<Track[]>>()
 
   /** `identity`: pass a shared doorway so concurrent pipelines dedupe in-flight mints (#175 F25). */
   constructor(
@@ -106,8 +108,8 @@ export class PlayableCandidates {
   }
 
   /** Confirm score-ordered items until `target` are playable; outcomes are collected for `flush`. */
-  confirm<T extends { artist: Artist }>(items: T[], target: number): Promise<{ kept: T[]; confirmedCount: number }> {
-    return confirmToTarget(items, target, (artist) => this.confirmOne(artist))
+  confirm<T extends { artist: Artist }>(items: T[], target: number, enough = target): Promise<{ kept: T[]; confirmedCount: number }> {
+    return confirmToTarget(items, target, (artist) => this.confirmOne(artist), enough)
   }
 
   /** Persist every outcome collected so far. Never throws. */
@@ -117,7 +119,9 @@ export class PlayableCandidates {
 
 
   private confirmOne(artist: Artist): Promise<Track[]> {
-    return confirmPlayableTracks(
+    const started = this.confirms.get(artist.id)
+    if (started) return started
+    const confirm = confirmPlayableTracks(
       {
         id: artist.id,
         name: artist.name,
@@ -135,5 +139,7 @@ export class PlayableCandidates {
         },
       },
     )
+    this.confirms.set(artist.id, confirm)
+    return confirm
   }
 }

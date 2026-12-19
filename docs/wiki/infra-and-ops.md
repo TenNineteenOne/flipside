@@ -25,7 +25,7 @@ protected pages → `/sign-in?from=<path>` (401 for APIs). `/api/cron/*` and `/a
 [[auth-and-session]].
 
 ## Cron — `vercel.json`
-Three jobs, all daily and all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
+Four jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
 `lib/api/with-authed-route.ts`):
 - `GET /api/cron/mb-backfill` at `0 4 * * *` (04:00 UTC): fills missing external ids on
   `artists` (`spotify_id`, `mbid`, `apple_id`, `deezer_id`) from MusicBrainz, up to 120 artists a run.
@@ -35,8 +35,14 @@ Three jobs, all daily and all gated by `Authorization: Bearer <CRON_SECRET>` (`w
   saved (#219, so History keeps them). On a database without 0045 the RPC call fails and the job
   logs `prune skipped` and deletes no Feed rows. It also deletes `login_attempts` rows older
   than 24 hours (which is also when a new-account bucket's 24h window ends, #218).
-- `GET /api/cron/weekly-playlist` at `0 10 * * *` (10:00 UTC): refreshes opted-in users' Spotify
-  playlists once per week, from Friday on ([[spotify-playlist]]).
+- `GET /api/cron/weekly-feed`, hourly on Wednesdays 06:00 to 23:00 UTC: regenerates every onboarded user's Feed,
+  an even share per run (`shareOf`) so Last.fm and iTunes see no burst. `last_generated_at` is stamped first:
+  one try a week each, and anyone who generated that day is skipped. The old queue is dropped only once at least
+  `MIN_FRESH_CARDS` new artists are in, so an outage cannot empty a Feed.
+- `GET /api/cron/weekly-playlist`, hourly 05:00 to 07:00 UTC on Thursdays (midnight to 3 am Eastern in winter,
+  1 to 4 am in summer) plus 05:00 UTC daily for leftovers ([[spotify-playlist]]).
+- Vercel Hobby allows each cron entry one run a day, so an hourly job is one `vercel.json` entry per hour.
+  The last hour of each is repeated as `LAST_HOUR` in its route.
 
 See [[api-routes]].
 

@@ -152,9 +152,9 @@ describe("createFeedFillController", () => {
   })
 
   it("restart after idle-stop resumes appending", async () => {
-    // targetCount=10, initialIds empty → auto-starts. First 3 polls return
-    // nothing new, tripping the idle-stop (MAX_IDLE_POLLS=3).
-    const fetchImpl = makeQueuedFetch([[], [], []])
+    // targetCount=10, initialIds empty → auto-starts. First 8 polls return
+    // nothing new, tripping the idle-stop (MAX_IDLE_POLLS=8).
+    const fetchImpl = makeQueuedFetch([])
     const onAppend = vi.fn()
     const controller = createFeedFillController<FeedRec>({
       initialIds: [],
@@ -163,14 +163,14 @@ describe("createFeedFillController", () => {
       fetchImpl,
     })
 
-    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 8)
     expect(onAppend).not.toHaveBeenCalled()
-    expect(fetchImpl).toHaveBeenCalledTimes(3) // idle-stopped
+    expect(fetchImpl).toHaveBeenCalledTimes(8) // idle-stopped
 
     // Confirms the idle-stop actually cleared the interval: no further polls
     // until restart() is called.
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2)
-    expect(fetchImpl).toHaveBeenCalledTimes(3)
+    expect(fetchImpl).toHaveBeenCalledTimes(8)
 
     fetchImpl.mockImplementationOnce(async () => ({
       ok: true,
@@ -182,6 +182,16 @@ describe("createFeedFillController", () => {
 
     expect(onAppend).toHaveBeenCalledTimes(1)
     expect(onAppend.mock.calls[0][0].map((r: FeedRec) => r.id)).toEqual(["a"])
+  })
+
+  it("restart with the ids on screen appends a card that was in the replaced list", async () => {
+    const onAppend = vi.fn()
+    const controller = createFeedFillController<FeedRec>({
+      initialIds: ["old", "kept"], targetCount: 2, onAppend, fetchImpl: makeQueuedFetch([[playableRec("old"), playableRec("new")]]),
+    })
+    controller.restart(["new"])
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+    expect(onAppend.mock.calls[0][0].map((r: FeedRec) => r.id)).toEqual(["old"])
   })
 
   it("restart begins polling when the controller never auto-started", async () => {

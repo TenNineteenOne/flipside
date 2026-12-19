@@ -12,7 +12,8 @@ vi.mock("@/lib/recommendation/engine", () => ({ buildRecommendations: build }))
 import { POST } from "@/app/api/playlist/send/route"
 import { GET } from "@/app/api/cron/weekly-playlist/route"
 import { normalizeName, pickMatch } from "./match"
-import { getPlaylistState, latestFriday } from "./state"
+import { GET as FEED_GET } from "@/app/api/cron/weekly-feed/route"
+import { getPlaylistState, latestWeekday, shareOf } from "./state"
 
 const track = (id: string, name = `Song ${id}`, previewUrl: string | null = "https://p/x"): Track => ({
   id, name, previewUrl, spotifyTrackId: null, durationMs: 1, albumName: "", albumImageUrl: null, source: "itunes",
@@ -201,12 +202,17 @@ describe("owner token", () => {
 
 describe("weekly job", () => {
   it.each([
-    ["2026-12-18T10:00:00Z", "2026-12-18"], // a Friday
-    ["2026-12-19T00:00:00Z", "2026-12-18"],
-    ["2026-12-24T23:59:00Z", "2026-12-18"],
-    ["2027-01-01T05:00:00Z", "2027-01-01"],
-  ])("latestFriday(%s) is %s", (now, want) => {
-    expect(latestFriday(new Date(now)).toISOString()).toBe(`${want}T00:00:00.000Z`)
+    ["2026-12-24T05:00:00Z", "2026-12-24"], // Thursday, midnight Eastern
+    ["2026-12-24T03:59:00Z", "2026-12-17"], // still Wednesday evening there
+    ["2026-12-30T23:59:00Z", "2026-12-24"],
+    ["2027-07-01T04:00:00Z", "2027-07-01"],
+  ])("the latest Thursday at %s is %s", (now, want) => {
+    expect(latestWeekday(new Date(now), 4).toISOString()).toBe(`${want}T04:00:00.000Z`)
+  })
+
+  it("shares the users out over the hours left, and takes everyone on other days", () => {
+    const at = (h: number, day = 24) => shareOf(10, new Date(Date.UTC(2026, 11, day, h, 59)), 4, 7)
+    expect([at(5), at(6), at(7), at(9), at(5, 25)]).toEqual([4, 5, 10, 10, 10])
   })
 
   it("updates only opted-in users not yet done this week, with fresh cards first", async () => {
@@ -217,18 +223,56 @@ describe("weekly job", () => {
       { ...base, id: "due", weekly_playlist_opt_in: true, weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z" },
     ]
     db.tables.recommendation_cache = []
+    const cards = 5
     build.mockImplementation(async ({ userId }) => ({
-      finish: async () => { db.tables.recommendation_cache.push(card(1, [track("1")], userId)) },
+      finish: async () => { for (let n = 1; n <= cards; n++) db.tables.recommendation_cache.push(card(n, [track(`${n}`)], userId)) },
     }))
     expect(await (await cron()).json()).toEqual({ success: true, due: 1, updated: 1, failed: {} })
     expect(build).toHaveBeenCalledTimes(1)
     expect(db.tables.users.map((u) => u.flipside_playlist_id)).toEqual([null, null, "pl1"])
   })
 
+  it("leaves an existing playlist alone when almost nothing is left on the Feed", async () => {
+    Object.assign(user(), { weekly_playlist_opt_in: true, flipside_playlist_id: "plX", weekly_playlist_updated_at: null, playlist_requested_at: null })
+    db.tables.recommendation_cache = [card(1, [track("1")])]
+    expect(await (await cron()).json()).toMatchObject({ updated: 0, failed: { thin_feed: 1 } })
+    expect(calls.some((c) => c.method === "PUT")).toBe(false)
+  })
+
   it("answers 500 when the grant is dead, so the cron log shows it", async () => {
     user().weekly_playlist_opt_in = true
     db.tables.spotify_owner_grant = []
     expect((await cron()).status).toBe(500)
+  })
+})
+
+describe("Wednesday feed job", () => {
+  it("replaces the feed of everyone onboarded who has not generated that day", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T23:10:00Z"), toFake: ["Date"] }) // the last run: takes all
+    const old = "2026-12-20T00:00:00.000Z"
+    const base = { fame_level: 2, onboarding_completed_at: old, lastfm_username: null, last_generated_at: old }
+    db.tables.users = [
+      { ...base, id: "due" }, { ...base, id: "never", last_generated_at: null }, { ...base, id: "broken" }, { ...base, id: "cutshort" },
+      { ...base, id: "active", last_generated_at: "2026-12-23T12:00:00.000Z" },
+      { ...base, id: "onboarding", onboarding_completed_at: null },
+    ]
+    const row = (n: number, user: string, over = {}) => ({ ...card(n, [track("1")], user), created_at: old, ...over })
+    db.tables.recommendation_cache = [row(1, "due"), row(2, "due", { seen_at: old }), row(3, "due", { skip_at: old }), row(4, "broken"), row(6, "cutshort"), row(5, "active")]
+    db.tables.artists = []
+    build.mockImplementation(async ({ userId }) => {
+      if (userId === "broken") throw new Error("Last.fm down")
+      const made = userId === "cutshort" ? 1 : 5
+      const finish = async () => { for (let n = 11; n < 11 + made; n++) db.tables.recommendation_cache.push(row(n, userId, { created_at: new Date().toISOString() })) }
+      return { count: 0, finish }
+    })
+    const run = async () => (await FEED_GET(new Request("https://x/api/cron/weekly-feed", { headers: { authorization: "Bearer s" } }) as never)).json()
+    expect(await run()).toEqual({ success: true, due: 4, refreshed: 2, failed: 2 })
+    expect(db.tables.recommendation_cache.filter((r) => String(r.expires_at) > new Date().toISOString()).map((r) => `${r.user_id}:${r.artist_id}`).sort()).toEqual(
+      // Seen and dismissed rows stay; a failed or cut-short build keeps the old feed.
+      ["active:a5", "broken:a4", "cutshort:a11", "cutshort:a6", "due:a2", "due:a3", ...[11, 12, 13, 14, 15].flatMap((n) => [`due:a${n}`, `never:a${n}`])].sort(),
+    )
+    expect(await run()).toEqual({ success: true, due: 0, refreshed: 0, failed: 0 })
+    vi.useRealTimers()
   })
 })
 

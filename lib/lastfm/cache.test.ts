@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from "vitest"
 import {
   cachedArtistEnrichment,
   cachedArtistSearch,
+  cachedSimilarArtistNames,
+  cachedTagArtistNames,
   prefetchCacheRows,
   type CacheStore,
 } from "./cache"
@@ -233,5 +235,23 @@ describe("prefetchCacheRows", () => {
     await prefetchCacheRows("similar", ["X", "Y"], s)
     await cachedArtistEnrichment("X", async () => null, s)
     expect(s.read).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("expired rows while Last.fm is failing", () => {
+  it("are served instead of nothing, and are not re-stamped as fresh", async () => {
+    const s = memStore()
+    const fetched_at = "2020-01-01T00:00:00Z"
+    const refs = [{ name: "B", match: 1 }]
+    s.rows.set("similar:old-a", { payload: refs, fetched_at })
+    s.rows.set("tag_top:old-tag:20", { payload: ["T"], fetched_at })
+    s.rows.set("getInfo:old-a", { payload: { genres: ["jazz"], popularity: 1 }, fetched_at })
+    s.rows.set("search:old-q:5", { payload: ["Q"], fetched_at })
+    const down = async () => { throw new Error("403") }
+    expect(await cachedSimilarArtistNames("old-a", async () => [], s)).toEqual(refs)
+    expect(await cachedTagArtistNames("old-tag", 20, down, s)).toEqual(["T"])
+    expect(await cachedArtistEnrichment("old-a", down, s)).toEqual({ genres: ["jazz"], popularity: 1 })
+    expect(await cachedArtistSearch("old-q", 5, down, s)).toEqual(["Q"])
+    expect([...s.rows.values()].every((r) => r.fetched_at === fetched_at)).toBe(true)
   })
 })

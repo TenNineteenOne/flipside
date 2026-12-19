@@ -537,8 +537,8 @@ export interface PipelineRun {
    */
   writeError?: boolean
   /**
-   * Tier 1 confirmed nothing while at least half its preview lookups failed. A count of
-   * 0 then means "iTunes is down", not "nothing eligible": softening would
+   * Last.fm answered nothing for the curated seeds, or tier 1 confirmed nothing while at
+   * least half its preview lookups failed. A count of 0 then means "a source is down", not "nothing eligible": softening would
    * rerun the whole pipeline into the same outage.
    */
   sourceDown?: boolean
@@ -629,7 +629,9 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 
   if (uniqueNames.length === 0) {
     console.error(`[engine] FAIL no_unique seeds=${capSeedNames.length} lfm=${lfmTotal} source=${source}`)
-    return { count: 0, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false, similarMs } }
+    // The curated cold-start seeds always have similar artists, so none at all means Last.fm is down or refusing us.
+    const sourceDown = lfmTotal === 0 && source.endsWith('cold_start')
+    return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false, similarMs } }
   }
 
   const exclusions = await exclusionsPromise
@@ -768,7 +770,10 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   )
 
   const TARGET = 20
-  const FIRST_BATCH_TARGET = 8
+  // One full round of the 5-wide iTunes gate: a 6th card would double the preview wait.
+  const FIRST_BATCH_TARGET = 5
+  /** Show the feed with this many rather than wait for the slowest lookups; the rest follow in tier 2. */
+  const FIRST_BATCH_ENOUGH = 3
   const baseTop = greedyPickTop(pool, TARGET)
 
   if (baseTop.length === 0) {
@@ -778,15 +783,17 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
       `filtListened=${filtListenedIds.size} cands=${candsCount} source=${source}`
     )
     discard.abort()
-    return { count: 0, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, retries: resolved.searchRetries, rateLimited: resolved.rateLimited, similarMs, exclusionsMs } }
+    // Names came back (perhaps from the cache) but not one could be looked up: Last.fm is failing.
+    const sourceDown = resolved.resolved.size === 0 && resolved.searchFail > 0 && resolved.searchOk === 0
+    return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, retries: resolved.searchRetries, rateLimited: resolved.rateLimited, similarMs, exclusionsMs } }
   }
 
   // The secondary resolve starts once the run has a pick (a zero-top run never
   // pays for it), so it doesn't compete with the primary resolve for the
   // Last.fm gate. A full pick only needs it in `runSecondary` (from `after()`),
-  // so it runs at the polite defaults. A short pick awaits it below for the
-  // backfill — on the blocking path — so it gets the blocking tuning and
-  // overlaps the bleed wait. Gated + rehydrated by the same pipeline, so the
+  // so it runs at the polite defaults. A short pick needs it sooner (the
+  // feed is thin, and one under the first batch even awaits it below), so it
+  // gets the blocking tuning and overlaps the bleed wait. Gated + rehydrated by the same pipeline, so the
   // backfill reserve and the secondary tier both arrive filtered and warm.
   const short = baseTop.length < TARGET
   const secondaryResolvePromise = secondaryNames.length === 0
@@ -851,10 +858,9 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 
   // Backfill (#135). The exclusion gate and failed lookups can leave a
   // thin-signal user's pick below TARGET. The secondary pool is already
-  // resolving (same gate); when we're short, await it and top up from its best
-  // candidates. Previews are confirmed later, in the tiers. Only the (rare)
-  // short case pays the await; full feeds skip it entirely.
-  if (top.length < TARGET && secondaryResolvePromise) {
+  // resolving (same gate) and fills the feed in the background. Only a pick too
+  // thin for the first batch waits for it here and tops up from its best candidates.
+  if (top.length < FIRST_BATCH_TARGET && secondaryResolvePromise) {
     const sec = await secondaryResolvePromise
     const pickedIds = new Set(top.map((t) => t.artist.id))
     const reserve: ScoredArtist[] = []
@@ -1011,7 +1017,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 
   // ── Tier 1 (blocking): confirm FIRST_BATCH_TARGET artists, write, return fast ──
   const firstBatchStart = Date.now()
-  const { kept: firstBatch, confirmedCount: c1 } = await candidates.confirm(ordered, FIRST_BATCH_TARGET)
+  const { kept: firstBatch } = await candidates.confirm(ordered, FIRST_BATCH_TARGET, FIRST_BATCH_ENOUGH)
   const firstBatchMs = Date.now() - firstBatchStart
   previewMs = firstBatchMs // time the user waited for first paint
   // An outage, not one stray error: at least half of this run's iTunes lookups failed.
@@ -1029,7 +1035,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // ── Background continuation: tier-2 (finish primary to TARGET) + secondary pool ──
   // runSecondary is the run's background half; finish() (called by after() in
   // the route) runs it, then flushes. It:
-  //   1. Confirms ordered.slice(c1) up to (TARGET - firstBatch.length) more artists.
+  //   1. Confirms the rest of `ordered`, up to (TARGET - firstBatch.length) more artists.
   //   2. Writes those via writeScored (deduped against writtenIds).
   //   3. Resolves + confirms + writes the secondary pool (unchanged from before).
   const runSecondary = async (): Promise<number> => {
@@ -1037,8 +1043,10 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 
     // ── Tier 2: finish primary to TARGET ──
     const tier2Need = TARGET - firstBatch.length
-    if (tier2Need > 0 && c1 < ordered.length) {
-      const { kept: tier2Batch } = await candidates.confirm(ordered.slice(c1), tier2Need)
+    const shown = new Set(firstBatch.map((s) => s.artist.id))
+    const rest = ordered.filter((s) => !shown.has(s.artist.id))
+    if (tier2Need > 0 && rest.length > 0) {
+      const { kept: tier2Batch } = await candidates.confirm(rest, tier2Need)
       if (tier2Batch.length > 0) {
         const written = await writeScored(tier2Batch)
         backgroundWritten += written
@@ -1145,6 +1153,7 @@ function composeResult(final: PipelineRun, runs: PipelineRun[], softenedFilters?
   return {
     count: final.count,
     requeued: final.requeued ?? 0,
+    sourceDown: final.sourceDown ?? false,
     metrics: final.metrics,
     pending: final.runSecondary != null,
     ...(softenedFilters ? { softenedFilters } : {}),

@@ -310,12 +310,11 @@
 /* Phones in landscape: too little height for the card already. */
 @media (height < 480px) { .ev-feed.ev-snap:not(.ev-tablet) .ev-chal { display: none; } }
 
-/* Spotify playlist strip (components/feed/playlist-strip.tsx): one line above the weekly challenge, in the same places. */
-.ev-feed .ev-plist { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
-.ev-feed .ev-plist-text { min-width: 0; font-size: 13px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ev-feed .ev-plist-text a { display: inline-block; padding: 12px 0; color: var(--violet-ink); text-decoration: underline; text-underline-offset: 3px; }
-.ev-feed .ev-btn.ev-plist-send { flex: none; min-height: 36px; padding: 0 14px; border-radius: 999px; font-size: 13px; }
-.ev-feed.ev-snap .ev-plist { flex-shrink: 0; padding: 0 16px; }
+/* Spotify playlist button (components/feed/playlist-strip.tsx), above the weekly challenge. */
+.ev-feed .ev-plist { grid-column: 1 / -1; display: flex; }
+.ev-feed .ev-plist .ev-btn { border-radius: 999px; font-size: 14px; }
+.ev-feed.ev-snap .ev-plist { flex-shrink: 0; margin: 4px 12px 6px; }
+@media (width <= 520px) { .ev-feed .ev-plist .ev-btn { width: 100%; } }
 /* Phones in landscape: too little height for the card already. */
 @media (height < 480px) { .ev-feed.ev-snap:not(.ev-tablet) .ev-plist { display: none; } }
 

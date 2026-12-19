@@ -96,7 +96,7 @@ export function loaderAction(r: GenerateResult): { action: "refresh" } | { actio
     case "empty":
       return {
         action: "error",
-        message: "No new artists found. Try raising your play threshold in Settings.",
+        message: "No new artists found. Try adding genres or artists in Settings.",
       }
     default:
       return {

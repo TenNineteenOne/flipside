@@ -44,6 +44,8 @@ export interface BuildResult {
   count: number
   /** Tier-1 rows that were already queued unseen and re-written (not in `count`). */
   requeued?: number
+  /** Nothing came back because Last.fm or iTunes is down, not because nothing fits. */
+  sourceDown?: boolean
   /**
    * True when background work remains (the tier-2 + secondary confirm/write
    * pass); false only when the pipeline failed early (empty pool).

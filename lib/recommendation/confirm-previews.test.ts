@@ -355,6 +355,21 @@ describe("confirmToTarget", () => {
     expect(confirmedCount).toBe(2)
   })
 
+  it("starts no new wave once `enough` are kept", async () => {
+    const items = ["a", "b", "c", "d"].map((id) => ({ artist: { id } as unknown as Artist }))
+    const confirm = async (a: Artist) => (a.id === "b" ? [] : [withPreview])
+    const { kept, confirmedCount } = await confirmToTarget(items, 3, confirm, 2)
+    expect(kept.map((k) => k.artist.id)).toEqual(["a", "c"])
+    expect(confirmedCount).toBe(3)
+  })
+
+  it("does not wait for a slow lookup once `enough` are playable", async () => {
+    const items = ["slow", "b", "c"].map((id) => ({ artist: { id } as unknown as Artist }))
+    const confirm = (a: Artist) => (a.id === "slow" ? new Promise<Track[]>(() => {}) : Promise.resolve([withPreview]))
+    const { kept } = await confirmToTarget(items, 3, confirm, 2)
+    expect(kept.map((k) => k.artist.id)).toEqual(["b", "c"])
+  })
+
   it("returns all playable when fewer than target are playable", async () => {
     const items: Item[] = [item("a"), item("b")]
     // only "a" is playable

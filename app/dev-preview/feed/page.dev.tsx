@@ -20,7 +20,7 @@ export default async function FeedPreview({ searchParams }: { searchParams: Prom
       recommendations={start === undefined ? base : previewArtists.slice(0, n)}
       musicPlatform="spotify"
       initialLayout={guessFeedLayout(await headers())}
-      playlist={playlist === "none" ? null : { url: playlist === "sent" ? "https://open.spotify.com/playlist/preview" : null }}
+      playlist={playlist === "none" ? null : playlist === "sent" ? { url: "https://open.spotify.com/playlist/preview", weekly: true, updatedAt: "2026-12-18T12:00:00.000Z" } : { url: null, weekly: false, updatedAt: null }}
       challengePromise={Promise.resolve(
         challenge === "none" ? null : { ...previewChallenge, ...(challenge === "done" && { progress: 5, completed: true }) },
       )}

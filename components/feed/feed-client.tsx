@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation"
 import { FeedShortcuts } from "@/components/feed/feed-shortcuts"
 import { FeedSkeleton } from "@/components/feed/feed-skeleton"
 import { ChallengeSkeleton, ChallengeSlot, type ChallengePayload } from "@/components/feed/challenge-strip"
-import { PlaylistStrip, usePlaylistSend } from "@/components/feed/playlist-strip"
+import { PlaylistStrip } from "@/components/feed/playlist-strip"
+import { usePlaylist } from "@/lib/hooks/use-playlist"
+import type { PlaylistState } from "@/lib/playlist/state"
 import { useShellBadge } from "@/components/shell/shell-context"
 import type { MusicPlatform } from "@/lib/music-links"
 import { firstUndecided } from "@/lib/feed/triage-queue"
@@ -50,7 +52,7 @@ interface FeedClientProps {
   /** The weekly challenge, unawaited (the feed paints first; the strip streams in). Resolves null for none or a failed load. */
   challengePromise?: Promise<ChallengePayload | null>
   /** The user's Spotify playlist; null when playlists are not set up (no strip). */
-  playlist?: { url: string | null } | null
+  playlist?: PlaylistState | null
 }
 
 // Below this many unseen recs on load, quietly top up in the background so the
@@ -226,7 +228,7 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
       refocusRegen.current = document.activeElement instanceof HTMLElement && document.activeElement.matches(".ev-regen")
       setBatch((b) => b + 1)
     }
-    restartFeedFill()
+    restartFeedFill(fresh.length > 0 ? fresh.map((a) => a.id) : [...signals.keys()])
     router.refresh()
   }
 
@@ -244,16 +246,12 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
   }
 
   // Held here, not in the strip: a regenerate remounts the layout (and the strip) mid-send.
-  const playlistSend = usePlaylistSend(playlist?.url ?? null)
-  const challenge = (challengePromise || playlist) && (
-    <>
-      {playlist && <PlaylistStrip {...playlistSend} />}
-      {challengePromise && (
-        <Suspense fallback={<ChallengeSkeleton />}>
-          <ChallengeSlot challengePromise={challengePromise} />
-        </Suspense>
-      )}
-    </>
+  const playlistControls = usePlaylist(playlist ?? null)
+  const strip = playlist && <PlaylistStrip {...playlistControls} />
+  const challenge = challengePromise && (
+    <Suspense fallback={<ChallengeSkeleton />}>
+      <ChallengeSlot challengePromise={challengePromise} />
+    </Suspense>
   )
   const View = layout === "desktop" ? FeedDesktop : layout === "tablet" ? FeedTablet : FeedSnap
   return (
@@ -278,7 +276,7 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
           <FeedSkeleton />
         </div>
       )}
-      <View key={batch} triage={triage} onLoadMore={requestRegenerate} generating={isGenerating} challenge={challenge} onShown={setShown} />
+      <View key={batch} triage={triage} onLoadMore={requestRegenerate} generating={isGenerating} playlist={strip} challenge={challenge} onShown={setShown} />
     </>
   )
 }
