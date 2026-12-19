@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation"
 import { FeedShortcuts } from "@/components/feed/feed-shortcuts"
 import { FeedSkeleton } from "@/components/feed/feed-skeleton"
 import { ChallengeSkeleton, ChallengeSlot, type ChallengePayload } from "@/components/feed/challenge-strip"
-import { PlaylistStrip } from "@/components/feed/playlist-strip"
+import { OpenPlaylist, PlaylistStrip } from "@/components/feed/playlist-strip"
 import { usePlaylist } from "@/lib/hooks/use-playlist"
 import type { PlaylistState } from "@/lib/playlist/state"
 import { useShellBadge } from "@/components/shell/shell-context"
@@ -291,7 +291,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
           <FeedSkeleton />
         </div>
       )}
-      <View key={batch} triage={triage} onLoadMore={requestRegenerate} generating={isGenerating} playlist={strip} playlistUrl={playlistControls.url} challenge={challenge} onShown={setShown} />
+      <View key={batch} triage={triage} onLoadMore={requestRegenerate} generating={isGenerating} playlist={strip} playlistLink={playlistControls.url && <OpenPlaylist url={playlistControls.url} updatedAt={playlistControls.updatedAt} />} challenge={challenge} onShown={setShown} />
     </>
   )
 }

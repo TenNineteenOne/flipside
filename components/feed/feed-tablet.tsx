@@ -22,7 +22,7 @@ interface FeedTabletProps {
   /** The Spotify playlist strip, above the challenge. */
   playlist?: React.ReactNode
   /** The playlist's link, for the last page. */
-  playlistUrl?: string | null
+  playlistLink?: React.ReactNode
   /** Called once this layout is mounted (FeedClient enables the keyboard shortcuts then). */
   onShown?: (layout: "phone" | "tablet" | "desktop") => void
 }
@@ -33,7 +33,7 @@ interface FeedTabletProps {
  * beside a 280px "Up next" list of every loaded artist in feed order.
  * The end state takes the card's place when nothing is left. Presentation only.
  */
-export function FeedTablet({ triage, onLoadMore, generating, playlist, playlistUrl, challenge, onShown }: FeedTabletProps) {
+export function FeedTablet({ triage, onLoadMore, generating, playlist, playlistLink, challenge, onShown }: FeedTabletProps) {
   useEffect(() => onShown?.("tablet"), [onShown])
   const { selected, selectedId, signals } = triage
   const next = selectedId ? triage.byId.get(nextUndecided(triage.ids, signals, selectedId) ?? "") : undefined
@@ -66,7 +66,7 @@ export function FeedTablet({ triage, onLoadMore, generating, playlist, playlistU
             <SnapCard key={selected.id} a={selected} triage={triage} eager enter />
           </div>
         ) : (
-          <EndState triage={triage} onLoadMore={onLoadMore} generating={generating} playlistUrl={playlistUrl} />
+          <EndState triage={triage} onLoadMore={onLoadMore} generating={generating} playlistLink={playlistLink} />
         )}
       </section>
 

@@ -311,10 +311,12 @@
 @media (height < 480px) { .ev-feed.ev-snap:not(.ev-tablet) .ev-chal { display: none; } }
 
 /* Spotify playlist button (components/feed/playlist-strip.tsx), above the weekly challenge. */
-.ev-feed .ev-plist { grid-column: 1 / -1; display: flex; }
+.ev-feed .ev-plist { grid-column: 1 / -1; display: flex; gap: 8px; }
 .ev-feed .ev-plist .ev-btn { border-radius: 999px; font-size: 14px; }
 .ev-feed.ev-snap .ev-plist { flex-shrink: 0; margin: 4px 12px 6px; }
-@media (width <= 520px) { .ev-feed .ev-plist .ev-btn { width: 100%; } }
+@media (width <= 520px) { .ev-feed .ev-plist .ev-btn { flex: 1 1 0; padding-inline: 8px; white-space: nowrap; } }
+/* Update and Open side by side on the smallest phones. */
+@media (width <= 360px) { .ev-feed .ev-plist .ev-btn + .ev-btn svg:last-child { display: none; } }
 /* Phones in landscape: too little height for the card already. */
 @media (height < 480px) { .ev-feed.ev-snap:not(.ev-tablet) .ev-plist { display: none; } }
 

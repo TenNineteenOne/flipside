@@ -39,8 +39,9 @@ the playlist all read it through `loadFeed`, so they can't disagree. The rules a
 ## Triggers
 - **The button** (`PlaylistStrip` on the Feed, `PlaylistPanel` in Settings): **Make my Spotify playlist**, then
   **Update playlist** whenever the Feed has an artist the playlist was not made from (`feedHasNew`), then **Open
-  playlist**. On the Feed it shows **Open** only right after an update and is otherwise hidden; the link is also
-  on the Feed's last page. Making it from the Feed turns the Thursday update on.
+  playlist**. On the Feed **Open** stays, across visits, until it has been pressed once after each update
+  (remembered per device, `lib/playlist/opened.ts`), next to **Update playlist** if the Feed changes meanwhile; then
+  the strip is hidden. Any link to the playlist in the app counts as opening it. The link is also on the Feed's last page. Making it from the Feed turns the Thursday update on.
 - **Regenerate** asks first when there is a playlist: **Regenerate and update playlist** or **Regenerate only**.
   Nothing updates a playlist without one of these presses or the Thursday switch.
 - All call `POST /api/playlist/send`. `playlist_requested_at` is the per-user lock, released when the run ends

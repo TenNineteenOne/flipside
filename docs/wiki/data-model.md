@@ -6,7 +6,7 @@ related: [[auth-and-session]], [[generation-engine]], [[api-routes]]
 
 # Data Model (Supabase)
 
-Postgres on Supabase, migrations in `supabase/migrations/` (`0001`–`0047`; `0047` not yet applied to production; `0043` and `0045` applied to production 2026-11-29, `0044` on 2026-12-03, by the owner in the Supabase SQL Editor). **All tables
+Postgres on Supabase, migrations in `supabase/migrations/` (`0001`–`0047`; `0043` and `0045` applied to production 2026-11-29, `0044` on 2026-12-03, by the owner in the Supabase SQL Editor). **All tables
 have RLS enabled.** The service-role key bypasses RLS; most privileged writes go through
 `createServiceClient()` (see [[auth-and-session]]).
 
