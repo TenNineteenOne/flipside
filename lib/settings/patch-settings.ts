@@ -13,6 +13,8 @@ export interface SettingsPatch {
   selectedGenres?: string[]
   preferredMusicPlatform?: MusicPlatform
   onboardingCompleted?: boolean
+  /** Refresh the Spotify playlist every Thursday. */
+  weeklyPlaylist?: boolean
 }
 
 /**

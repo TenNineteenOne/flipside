@@ -310,6 +310,14 @@
 /* Phones in landscape: too little height for the card already. */
 @media (height < 480px) { .ev-feed.ev-snap:not(.ev-tablet) .ev-chal { display: none; } }
 
+/* Spotify playlist button (components/feed/playlist-strip.tsx), above the weekly challenge. */
+.ev-feed .ev-plist { grid-column: 1 / -1; display: flex; }
+.ev-feed .ev-plist .ev-btn { border-radius: 999px; font-size: 14px; }
+.ev-feed.ev-snap .ev-plist { flex-shrink: 0; margin: 4px 12px 6px; }
+@media (width <= 520px) { .ev-feed .ev-plist .ev-btn { width: 100%; } }
+/* Phones in landscape: too little height for the card already. */
+@media (height < 480px) { .ev-feed.ev-snap:not(.ev-tablet) .ev-plist { display: none; } }
+
 .ev-feed .ev-queue-foot { padding: 20px 12px; color: var(--fg-3); font-size: 14px; }
 /* "Load more artists" at the end of the queue column and the tablet Up next list: always there. */
 .ev-feed .ev-queue-more { padding: 16px 12px 0; }

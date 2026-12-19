@@ -1,6 +1,6 @@
 ---
 title: Generation Engine (Feed)
-updated: 2026-11-23
+updated: 2026-12-18
 related: [[music-providers]], [[external-apis]], [[genre-system]], [[data-model]]
 ---
 
@@ -51,9 +51,9 @@ far pool (step 10; always on).
    secondary. The secondary resolve starts only once the run has a non-empty pick (after
    step 9), so it never competes with the primary resolve for the Last.fm gate and a
    zero-top run never pays for it; its confirm/write runs in `after()`. A full pick (20)
-   resolves it at the resolver defaults (background only); a **short** pick awaits it for
-   the backfill on the blocking path, so it then gets the blocking tuning (6 workers, no
-   spacing) and overlaps the bleed wait. These caps
+   resolves it at the resolver defaults (background only); a **short** pick needs it sooner, so
+   it gets the blocking tuning (6 workers, no spacing). Only a pick under the first batch (5)
+   awaits it on the blocking path for the backfill. These caps
    (`resolve-pools.ts`) are the primary latency knob.
 6. **Resolve** (`PlayableCandidates.resolve`, `playable-candidates.ts`) — the doorway
    (`ArtistIdentity`: name-cache → Last.fm `artist.getInfo` lookup → mint), keyed by the
@@ -120,10 +120,12 @@ far pool (step 10; always on).
     20-item feed. Runs **after** the bleed merge, since bleed picks often share an adjacent
     tag. See [[genre-system]].
 12. **Confirm previews — Tier 1** (`PlayableCandidates.confirm` → `confirmToTarget` /
-    `confirm-previews.ts`) — first 8 artists, in waves: rehydrated cache → **iTunes**
+    `confirm-previews.ts`) — the first 5 artists (one round of the 5-wide iTunes gate), returning as soon as
+    **3** are playable. Lookups still running are picked up by Tier 2 (confirms are memoised per
+    build). Each: rehydrated cache → **iTunes**
     `search?entity=song` (iTunes only; the Spotify fallback was removed 2026-11-23). Artists with no
     playable preview are **dropped**. Every live outcome is collected for persistence.
-13. **Write Tier 1** (`writeScored`) — write ≤8 rows to `recommendation_cache` (re-checks
+13. **Write Tier 1** (`writeScored`) — write ≤5 rows to `recommendation_cache` (re-checks
     cooldown fresh from the DB as a safety net; a failed read writes nothing). New artists:
     one upsert with no `seen_at`/`skip_at` (DB defaults) and `created_at` stamped from the
     app clock, the same clock as the rewrites, because replace mode (below) deletes the rows
@@ -142,14 +144,16 @@ far pool (step 10; always on).
 14. **Return fast** — the result carries `count`, `pending`, one `finish()` continuation,
     and `metrics`.
 15. **Background** (`finish()` via `after()`) — confirm the rest of the primary pool
-    (Tier 2, ≤12) then the secondary pool (≤20), writing each batch; then flush every soften
+    (Tier 2, up to 20 in all) then the secondary pool (≤20), writing each batch; then flush every soften
     run's confirm outcomes to `artist_tracks_cache` (even if the secondary pass threw).
 
 **Replace mode** (`POST /api/recommendations/generate?replace=true`, the Feed's Regenerate):
-the route deletes the old queue only after `buildRecommendations` returns, and only if the
-build wrote or re-queued something (`count > 0` or `requeued > 0`). It deletes the user's
-rows with no `seen_at`, no `skip_at` and a `created_at` before the build started; every row
-the build wrote carries a later `created_at`. A failed or empty build leaves the queue intact.
+the route drops the old queue only after `buildRecommendations` returns, and only if the
+build wrote or re-queued something (`count > 0` or `requeued > 0`). It expires (never
+deletes, so a card still open on a screen can be rated) the user's rows with no `seen_at`, no
+`skip_at` and a `created_at` before the build started; every row the build wrote carries a later
+`created_at`. A failed or empty build leaves the queue intact, and a build that ends with under
+`MIN_FRESH_CARDS` (5) puts the old queue back (`restoreOldQueue`). See `refresh-feed.ts`.
 
 ## Key modules (`lib/recommendation/`)
 
@@ -194,18 +198,21 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
 - **Doorway fill-only write** (`ArtistIdentity.write`): popularity 0 counts as empty (#175
   R2); it reuses the row `ensure()` landed on instead of a second SELECT per resolved miss
   (one serial round-trip saved per miss on the blocking path).
-- **Two-phase write:** the HTTP `count` reflects only Tier-1 (8). Callers must run
+- **Two-phase write:** the HTTP `count` reflects only Tier-1 (3 to 5). Callers must run
   `finish()` in `after()`.
 
 ## Gotchas worth knowing
 
 - **Cost bench:** `BENCH=1 npx vitest run lib/recommendation/engine.bench` drives a whole
-  build with the real Last.fm adapter (cache + gate) over 80 ms fake calls and 30 ms fake DB
-  queries, and prints live calls / DB round trips / tier-1 wall-clock per scenario. Most
+  build with the real Last.fm adapter (cache + gate) over fake calls at measured speeds
+  (Last.fm 160 ms, iTunes 600 ms, 30 ms per DB query), and prints live calls / DB round trips / tier-1 wall-clock per scenario. Most
   remaining DB round trips on a cold build are the doorway's per-miss by-name SELECT +
   INSERT; batching them needs a unique index on name-only `artists` rows (D2, #168).
 
-- `FIRST_BATCH_TARGET = 8` is hardcoded; not per-user settable.
+- `FIRST_BATCH_TARGET = 5` and `FIRST_BATCH_ENOUGH = 3` are hardcoded; not per-user settable.
+- **Last.fm outage:** expired `lastfm_cache` rows are used while its calls fail. If even the curated
+  cold-start seeds have no similar artists, `sourceDown` is set and the route answers 503. A 403 logs
+  Last.fm's own reason once per process (`[lfm] refused ... error=10` is an invalid key).
 - `chain-walker.ts` (speculative multi-hop BFS) was deleted 2026-07-11 — it had zero callers.
 - Wander farther is no longer toggleable. Neither `adventurous` nor `fameLevel` wipes the
   unseen queue (`lib/taste-change.ts`); only `selectedGenres` does.

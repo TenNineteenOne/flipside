@@ -7,6 +7,7 @@ export type CooldownColumn =
   | "last_generated_at"
   | "last_accumulated_lastfm_at"
   | "last_accumulated_statsfm_at"
+  | "playlist_requested_at"
 
 /**
  * Atomically claim a per-user cooldown window. One conditional UPDATE stamps

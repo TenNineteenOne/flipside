@@ -69,7 +69,7 @@ export function RecommendationsLoader() {
         <Loader2 size={32} className="animate-spin" style={{ color: "var(--accent)" }} />
       </div>
       <div className="col" style={{ gap: 6 }}>
-        <p className="serif" style={{ fontSize: 18, fontWeight: 600 }}>Building your feed. About 15 seconds the first time.</p>
+        <p className="serif" style={{ fontSize: 18, fontWeight: 600 }}>Building your feed. The first artists show up in a few seconds.</p>
       </div>
     </div>
   )

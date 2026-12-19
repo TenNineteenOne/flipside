@@ -1,4 +1,4 @@
-import type { ArtistWithTracks } from "@/lib/music-provider/types"
+import type { ArtistWithTracks, Track } from "@/lib/music-provider/types"
 
 /**
  * The one shape every Feed artist card renders from. Built server-side by
@@ -32,4 +32,9 @@ export interface CardWhy {
 export function liftArtistColor(artistData: unknown): string | null {
   const c = (artistData as { artist_color?: unknown } | null | undefined)?.artist_color
   return typeof c === "string" ? c : null
+}
+
+/** The previews a card lists, at most three. The Spotify playlist holds the same ones. */
+export function shownTracks(tracks: Track[]): Track[] {
+  return tracks.filter((t) => t.previewUrl).slice(0, 3)
 }

@@ -1,0 +1,85 @@
+import type { ServiceClient } from "@/lib/api/with-authed-route"
+import { shownTracks, type CardArtist } from "@/lib/cards/card-artist"
+import { loadFeedCards } from "@/lib/cards/feed-cards"
+import { resolveTrackIds, type Candidate } from "@/lib/playlist/match"
+import { playlistUrl } from "@/lib/playlist/state"
+import { getUnseenRecommendations } from "@/lib/recommendation/feed-query"
+import { getOwnerToken, spotifyApi, SpotifyError } from "@/lib/spotify/owner"
+
+/** One Feed page. At 3 songs each this is at most 60, under Spotify's 100 per replace call, so a replace is one request. */
+export const PLAYLIST_CARDS = 20
+
+export type AssembleResult =
+  | { ok: true; playlistUrl: string; trackCount: number; skipped: number }
+  | { ok: false; reason: "empty_feed" | "no_matches" | "grant" | "busy" | "failed" }
+
+export function playlistCandidates(cards: CardArtist[]): Candidate[] {
+  return cards.flatMap((c) => shownTracks(c.topTracks).map((track) => ({ artistName: c.name, track })))
+}
+
+const putTracks = (token: string, playlistId: string, ids: string[]) =>
+  spotifyApi(token, "PUT", `/playlists/${playlistId}/items`, { uris: ids.map((id) => `spotify:track:${id}`) })
+
+/**
+ * Make the user's playlist hold exactly the songs on their current Feed cards.
+ * Callers claim `playlist_requested_at` first, so one user never has two of these
+ * running (which could create two playlists). Never throws.
+ */
+export async function assemblePlaylist(supabase: ServiceClient, userId: string): Promise<AssembleResult> {
+  try {
+    const [{ data: user, error: userErr }, rows] = await Promise.all([
+      supabase.from("users").select("flipside_playlist_id").eq("id", userId).maybeSingle(),
+      getUnseenRecommendations(supabase, userId, { limit: PLAYLIST_CARDS }),
+    ])
+    if (userErr || !user) throw new Error(`user read failed: ${userErr?.message ?? "no row"}`)
+    const candidates = playlistCandidates(await loadFeedCards(supabase, rows))
+    if (candidates.length === 0) return { ok: false, reason: "empty_feed" }
+
+    const token = await getOwnerToken(supabase)
+    const ids = await resolveTrackIds(supabase, token, candidates)
+    if (ids.length === 0) return { ok: false, reason: "no_matches" }
+
+    const create = async () => {
+      const made = await spotifyApi<{ id: string }>(token, "POST", "/me/playlists", {
+        name: "Flipside Feed",
+        description: "New artists from your Flipside Feed. The songs change when your Feed does.",
+        public: true, // the link must open for someone who is not the owner
+      })
+      // Saved before any songs go in: a later failure then reuses this playlist instead of making another.
+      const { error } = await supabase.from("users").update({ flipside_playlist_id: made.id }).eq("id", userId)
+      if (error) throw new Error(`playlist id write failed: ${error.message}`)
+      return made.id
+    }
+
+    let playlistId: string = user.flipside_playlist_id ?? (await create())
+    try {
+      await putTracks(token, playlistId, ids)
+    } catch (err) {
+      if (!(err instanceof SpotifyError && err.status === 404)) throw err
+      playlistId = await create() // the stored playlist no longer exists
+      await putTracks(token, playlistId, ids)
+    }
+
+    // The songs are in. A failed stamp must not hide the link.
+    const { error: stampErr } = await supabase
+      .from("users")
+      .update({ weekly_playlist_updated_at: new Date().toISOString() })
+      .eq("id", userId)
+    if (stampErr) console.error(`[playlist] stamp failed err="${stampErr.message}"`)
+    return { ok: true, playlistUrl: playlistUrl(playlistId), trackCount: ids.length, skipped: candidates.length - ids.length }
+  } catch (err) {
+    console.error(`[playlist] failed err="${err instanceof Error ? err.message : err}"`)
+    return { ok: false, reason: err instanceof SpotifyError && err.kind !== "api" ? err.kind : "failed" }
+  }
+}
+
+/** Account deletion: empty the playlist, best effort (Spotify has no delete for playlists). */
+export async function clearPlaylist(supabase: ServiceClient, userId: string): Promise<void> {
+  try {
+    const { data } = await supabase.from("users").select("flipside_playlist_id").eq("id", userId).maybeSingle()
+    if (!data?.flipside_playlist_id) return
+    await putTracks(await getOwnerToken(supabase), data.flipside_playlist_id, [])
+  } catch (err) {
+    console.error(`[playlist] clear failed err="${err instanceof Error ? err.message : err}"`)
+  }
+}

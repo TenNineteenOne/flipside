@@ -332,6 +332,13 @@ describe("buildRecommendations — cold start", () => {
       expect(isValidArtistId(row.artist_id)).toBe(true)
     }
   })
+
+  it("Last.fm answering nothing even for the curated seeds is reported as an outage", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const result = await buildRecommendations(baseInput())
+    expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
+  })
 })
 
 // ── 7. #162: persist confirmed previews to artist_tracks_cache ────────────────

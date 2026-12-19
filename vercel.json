@@ -1,12 +1,27 @@
 {
   "crons": [
-    {
-      "path": "/api/cron/recommendations",
-      "schedule": "0 3 * * *"
-    },
-    {
-      "path": "/api/cron/mb-backfill",
-      "schedule": "0 4 * * *"
-    }
+    { "path": "/api/cron/recommendations", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/mb-backfill", "schedule": "0 4 * * *" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 6 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 7 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 8 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 9 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 10 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 11 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 12 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 13 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 14 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 15 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 16 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 17 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 18 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 19 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 20 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 21 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 22 * * 3" },
+    { "path": "/api/cron/weekly-feed", "schedule": "0 23 * * 3" },
+    { "path": "/api/cron/weekly-playlist", "schedule": "0 5 * * *" },
+    { "path": "/api/cron/weekly-playlist", "schedule": "0 6 * * 4" },
+    { "path": "/api/cron/weekly-playlist", "schedule": "0 7 * * 4" }
   ]
 }

@@ -1,6 +1,6 @@
 ---
 title: Infra & Ops
-updated: 2026-12-03
+updated: 2026-12-18
 related: [[auth-and-session]], [[api-routes]], [[data-model]]
 ---
 
@@ -25,7 +25,7 @@ protected pages → `/sign-in?from=<path>` (401 for APIs). `/api/cron/*` and `/a
 [[auth-and-session]].
 
 ## Cron — `vercel.json`
-Two jobs, both daily and both gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
+Four jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
 `lib/api/with-authed-route.ts`):
 - `GET /api/cron/mb-backfill` at `0 4 * * *` (04:00 UTC): fills missing external ids on
   `artists` (`spotify_id`, `mbid`, `apple_id`, `deezer_id`) from MusicBrainz, up to 120 artists a run.
@@ -35,6 +35,14 @@ Two jobs, both daily and both gated by `Authorization: Bearer <CRON_SECRET>` (`w
   saved (#219, so History keeps them). On a database without 0045 the RPC call fails and the job
   logs `prune skipped` and deletes no Feed rows. It also deletes `login_attempts` rows older
   than 24 hours (which is also when a new-account bucket's 24h window ends, #218).
+- `GET /api/cron/weekly-feed`, hourly on Wednesdays 06:00 to 23:00 UTC: regenerates every onboarded user's Feed,
+  an even share per run (`shareOf`) so Last.fm and iTunes see no burst. `last_generated_at` is stamped first:
+  one try a week each, and anyone who generated that day is skipped. The old queue is dropped only once at least
+  `MIN_FRESH_CARDS` new artists are in, so an outage cannot empty a Feed.
+- `GET /api/cron/weekly-playlist`, hourly 05:00 to 07:00 UTC on Thursdays (midnight to 3 am Eastern in winter,
+  1 to 4 am in summer) plus 05:00 UTC daily for leftovers ([[spotify-playlist]]).
+- Vercel Hobby allows each cron entry one run a day, so an hourly job is one `vercel.json` entry per hour.
+  The last hour of each is repeated as `LAST_HOUR` in its route.
 
 See [[api-routes]].
 
@@ -54,7 +62,7 @@ falls back to `#8b5cf6`). Runs in `after()` during generation; writes
   saves, open, artist-tracks and seed-artist routes.
 
 ## Environment variables (observed)
-`USERNAME_HMAC_SECRET`, `USERNAME_ENCRYPTION_KEY`, `AUTH_SECRET`/`NEXTAUTH_SECRET`,
+`USERNAME_HMAC_SECRET`, `USERNAME_ENCRYPTION_KEY`, `SPOTIFY_GRANT_KEY`, `AUTH_SECRET`/`NEXTAUTH_SECRET`,
 `LASTFM_API_KEY`, `CRON_SECRET`, `SUPABASE_*` (URL, anon, service-role), and the
 origin/URL vars used by CSRF ([[auth-and-session]]). The iTunes/Apple keys are a
 **single shared set** across local/preview/prod — throttling one throttles all; measure perf

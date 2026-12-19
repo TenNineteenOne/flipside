@@ -19,6 +19,8 @@ interface FeedTabletProps {
   generating: boolean
   /** The weekly challenge strip (FeedClient's Suspense slot), shown under the header. */
   challenge?: React.ReactNode
+  /** The Spotify playlist strip, above the challenge. */
+  playlist?: React.ReactNode
   /** Called once this layout is mounted (FeedClient enables the keyboard shortcuts then). */
   onShown?: (layout: "phone" | "tablet" | "desktop") => void
 }
@@ -29,7 +31,7 @@ interface FeedTabletProps {
  * beside a 280px "Up next" list of every loaded artist in feed order.
  * The end state takes the card's place when nothing is left. Presentation only.
  */
-export function FeedTablet({ triage, onLoadMore, generating, challenge, onShown }: FeedTabletProps) {
+export function FeedTablet({ triage, onLoadMore, generating, playlist, challenge, onShown }: FeedTabletProps) {
   useEffect(() => onShown?.("tablet"), [onShown])
   const { selected, selectedId, signals } = triage
   const next = selectedId ? triage.byId.get(nextUndecided(triage.ids, signals, selectedId) ?? "") : undefined
@@ -49,7 +51,7 @@ export function FeedTablet({ triage, onLoadMore, generating, challenge, onShown 
   return (
     <div className="ev-feed ev-snap ev-tablet">
       <TopBarProgress triage={triage} onLoadMore={onLoadMore} generating={generating} />
-      {challenge && <div className="ev-t-chal">{challenge}</div>}
+      {(playlist || challenge) && <div className="ev-t-chal">{playlist}{challenge}</div>}
 
       <section className="ev-m-stage" aria-label="Selected artist">
         {selected ? (

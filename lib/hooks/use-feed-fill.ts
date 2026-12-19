@@ -31,7 +31,10 @@ export function selectNewPlayable(seenIds: Set<string>, fetched: FeedRec[]): Fee
 }
 
 const POLL_INTERVAL_MS = 2500
-const MAX_IDLE_POLLS = 3
+/** 20 s: the server writes the rest of a build in one go, and a single slow preview lookup can take 8 s to give up. */
+const MAX_IDLE_POLLS = 8
+/** A failed answer (expired session) counts for this many, so three of them stop the poller. */
+const FAILED_POLL_COST = 3
 const HARD_CEILING_MS = 60_000
 const RESTART_TARGET_BUMP = 20
 
@@ -49,8 +52,11 @@ export interface FeedFillController {
    * explicitly asked for more (e.g. POST /api/recommendations/generate) —
    * the original target no longer reflects intent once the user has asked
    * for another batch.
+   *
+   * `shownIds`: the list was replaced, and only these are on screen now. Without it a card from the
+   * old list that the new batch brings back would be skipped as already shown.
    */
-  restart: () => void
+  restart: (shownIds?: string[]) => void
   /** Stop polling and clear any live interval. */
   stop: () => void
 }
@@ -75,7 +81,7 @@ export interface CreateFeedFillControllerOpts<R extends FeedRec> {
  *
  * Stops when:
  *   - shown count ≥ target (targetCount, or the restart()-extended target)
- *   - 3 consecutive polls added nothing new or failed with a non-ok status (idle)
+ *   - 8 consecutive polls added nothing new, or 3 failed with a non-ok status (idle)
  *   - 60s hard ceiling elapsed (measured from start, or from the last restart()),
  *     after one final poll
  *   - stop() is called (e.g. on unmount)
@@ -106,7 +112,7 @@ export function createFeedFillController<R extends FeedRec>({
       // A superseded (restart) or stopped run must not touch the shared counters or append.
       if (!isLive()) return false
       // A non-ok answer (e.g. 401 after the session expired) is an idle poll, not a free retry.
-      if (!res.ok) return ++idleCount >= MAX_IDLE_POLLS
+      if (!res.ok) return (idleCount += FAILED_POLL_COST) >= MAX_IDLE_POLLS
 
       const data = (await res.json().catch(() => ({}))) as { recommendations?: R[] }
       if (!isLive()) return false
@@ -127,7 +133,12 @@ export function createFeedFillController<R extends FeedRec>({
     poller.start(Date.now() + HARD_CEILING_MS)
   }
 
-  function restart() {
+  function restart(shownIds?: string[]) {
+    if (shownIds) {
+      seenIds.clear()
+      for (const id of shownIds) seenIds.add(id)
+      shownCount = shownIds.length
+    }
     target = shownCount + RESTART_TARGET_BUMP
     start()
   }
@@ -150,7 +161,7 @@ export interface UseFeedFillOpts<R extends FeedRec> {
 
 export interface UseFeedFillResult {
   /** See FeedFillController.restart. */
-  restart: () => void
+  restart: (shownIds?: string[]) => void
 }
 
 /**
@@ -186,8 +197,8 @@ export function useFeedFill<R extends FeedRec>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const restart = useCallback(() => {
-    controllerRef.current?.restart()
+  const restart = useCallback((shownIds?: string[]) => {
+    controllerRef.current?.restart(shownIds)
   }, [])
 
   return { restart }

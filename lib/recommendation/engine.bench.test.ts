@@ -1,7 +1,7 @@
 /**
  * Cost bench for buildRecommendations (opt-in: `BENCH=1 npx vitest run lib/recommendation/engine.bench`).
- * Real Last.fm adapter (cache layer + limiter) over a fake fetch (80 ms) and a fake
- * lastfm_cache store (30 ms); in-memory Supabase with 30 ms per query; iTunes 120 ms
+ * Real Last.fm adapter (cache layer + limiter) over a fake fetch (160 ms) and a fake
+ * lastfm_cache store (30 ms); in-memory Supabase with 30 ms per query; iTunes 600 ms (both as measured 2026-12-18)
  * behind a 5-wide / 50 ms limiter. Counts live calls + DB round trips to tier-1
  * return and after the background settles.
  */
@@ -11,9 +11,7 @@ import { createLastfmLimiter } from "@/lib/lastfm/limit"
 import { createLimiter } from "@/lib/limiter"
 import type { Track } from "@/lib/music-provider/types"
 
-const LFM_MS = 80
 const DB_MS = 30
-const ITUNES_MS = 120
 
 const h = vi.hoisted(() => ({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -72,7 +70,7 @@ vi.mock("@/lib/lastfm", async (importOriginal) => {
       const u = new URL(String(input))
       const m = u.searchParams.get("method")!
       h.lfm[m] = (h.lfm[m] ?? 0) + 1
-      await wait(80)
+      await wait(160)
       return new Response(JSON.stringify(body(u)))
     },
     cache: {
@@ -94,7 +92,7 @@ vi.mock("@/lib/music-provider/itunes", () => ({
   searchTracksByArtist: (name: string): Promise<Track[] | null> =>
     h.itunesLimiter.run(async () => {
       h.itunes++
-      await new Promise((r) => setTimeout(r, 120))
+      await new Promise((r) => setTimeout(r, 600))
       let x = 2166136261
       for (let i = 0; i < name.length; i++) x = Math.imul(x ^ name.charCodeAt(i), 16777619)
       if ((x >>> 0) % 7 === 0) return []
@@ -159,7 +157,7 @@ async function scenario(label: string, fresh: boolean, tables: Tables = {}) {
 
 describe.skipIf(!process.env.BENCH)("engine cost bench", () => {
   it("measures", async () => {
-    void LFM_MS; void ITUNES_MS; void hash
+    void hash
     await scenario("normal-cold", true)
     h.fake.tables.recommendation_cache.length = 0 // another user, same taste: shared caches warm
     await scenario("normal-warm", false)

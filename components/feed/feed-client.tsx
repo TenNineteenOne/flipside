@@ -6,6 +6,9 @@ import { useRouter } from "next/navigation"
 import { FeedShortcuts } from "@/components/feed/feed-shortcuts"
 import { FeedSkeleton } from "@/components/feed/feed-skeleton"
 import { ChallengeSkeleton, ChallengeSlot, type ChallengePayload } from "@/components/feed/challenge-strip"
+import { PlaylistStrip } from "@/components/feed/playlist-strip"
+import { usePlaylist } from "@/lib/hooks/use-playlist"
+import type { PlaylistState } from "@/lib/playlist/state"
 import { useShellBadge } from "@/components/shell/shell-context"
 import type { MusicPlatform } from "@/lib/music-links"
 import { firstUndecided } from "@/lib/feed/triage-queue"
@@ -48,6 +51,8 @@ interface FeedClientProps {
   initialLayout?: FeedLayout
   /** The weekly challenge, unawaited (the feed paints first; the strip streams in). Resolves null for none or a failed load. */
   challengePromise?: Promise<ChallengePayload | null>
+  /** The user's Spotify playlist; null when playlists are not set up (no strip). */
+  playlist?: PlaylistState | null
 }
 
 // Below this many unseen recs on load, quietly top up in the background so the
@@ -81,7 +86,7 @@ const useHydrating = () => useSyncExternalStore(noSubscribe, () => false, () => 
 // Main component
 // ---------------------------------------------------------------------------
 
-export function FeedClient({ recommendations, initialSavedIds, musicPlatform, initialLayout = "phone", challengePromise }: FeedClientProps) {
+export function FeedClient({ recommendations, initialSavedIds, musicPlatform, initialLayout = "phone", challengePromise, playlist }: FeedClientProps) {
   // Generate requests (mount top-up + Load more) share one re-entry guard, so
   // a user's own "Load more" can't collide with the background top-up.
   const generation = useFeedGeneration()
@@ -223,7 +228,7 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
       refocusRegen.current = document.activeElement instanceof HTMLElement && document.activeElement.matches(".ev-regen")
       setBatch((b) => b + 1)
     }
-    restartFeedFill()
+    restartFeedFill(fresh.length > 0 ? fresh.map((a) => a.id) : [...signals.keys()])
     router.refresh()
   }
 
@@ -240,6 +245,9 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
     else void regenerate()
   }
 
+  // Held here, not in the strip: a regenerate remounts the layout (and the strip) mid-send.
+  const playlistControls = usePlaylist(playlist ?? null)
+  const strip = playlist && <PlaylistStrip {...playlistControls} />
   const challenge = challengePromise && (
     <Suspense fallback={<ChallengeSkeleton />}>
       <ChallengeSlot challengePromise={challengePromise} />
@@ -268,7 +276,7 @@ export function FeedClient({ recommendations, initialSavedIds, musicPlatform, in
           <FeedSkeleton />
         </div>
       )}
-      <View key={batch} triage={triage} onLoadMore={requestRegenerate} generating={isGenerating} challenge={challenge} onShown={setShown} />
+      <View key={batch} triage={triage} onLoadMore={requestRegenerate} generating={isGenerating} playlist={strip} challenge={challenge} onShown={setShown} />
     </>
   )
 }

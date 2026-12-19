@@ -1,6 +1,6 @@
 ---
 title: External APIs
-updated: 2026-11-23
+updated: 2026-12-18
 related: [[music-providers]], [[spotify-dependency]], [[generation-engine]], [[api-routes]]
 ---
 
@@ -12,7 +12,7 @@ are in [[music-providers]]; the replaceability analysis is in [[spotify-dependen
 ## Last.fm — the recommendation brain
 Auth: `LASTFM_API_KEY` (public read-only, no OAuth). Every call goes through the one
 adapter, `lib/lastfm` (`lastfm.*`): key, timeouts, the `runLastfm` gate (12 concurrent,
-~20 req/s, 200 burst), the Supabase `lastfm_cache` read-through (with a batched prefetch) and per-endpoint counters. See
+~20 req/s, 200 burst), the Supabase `lastfm_cache` read-through (with a batched prefetch; an expired row is served when the live call fails) and per-endpoint counters. See
 [[music-providers]].
 
 | Endpoint | Used for | Adapter op → callers |
@@ -51,12 +51,16 @@ Vercel IP differs from local) and no `Retry-After`. The official Apple Music API
 paid developer JWT.
 
 ## Spotify Web API
-**Client-credentials only** — login is username-only and the user-token surface (history,
+Login is username-only and the user-token surface (history,
 like, save→playlist, OAuth) was deleted in #175 (restore tag `archive/spotify-user-token`).
-**Removed 2026-11-23:** the app makes no Spotify API calls (the adapter, the client token and the seeding script are deleted). See [[spotify-dependency]] for the 2026 API gutting.
+The client-credentials calls were removed on 2026-11-23. Since 2026-12-18 the only calls are for the
+rolling playlist, as the Flipside-owned account ([[spotify-playlist]]).
 
 | Endpoint | Used for | Where | Degrades? |
 |---|---|---|---|
+| `GET /search?type=track` | matching Feed previews to Spotify tracks | `lib/playlist/match.ts` | old playlist stays |
+| `POST /me/playlists`, `PUT /playlists/{id}/items` | the playlist itself | `lib/playlist/assemble.ts` | old playlist stays |
+| `POST accounts.spotify.com/api/token` | token refresh | `lib/spotify/owner.ts` | 503 "unavailable" |
 
 > ⚠️ As of **Feb 2026** Spotify removed `popularity`/`followers` from the artist object,
 > deprecated `genres`, nulled `preview_url` for client-creds, and removed related-artists /
