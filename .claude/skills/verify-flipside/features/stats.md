@@ -1,13 +1,13 @@
 # Stats
 
-Stats summarises what the user has done: four totals (Discovered, Saved, Liked, Passed), top genres
+Stats summarises what the user has done: four totals (Discovered, Saved, Liked, Less like this), top genres
 from their likes, and "Your taste profile": a popularity distribution chart and a table of saved and
 liked artists that sorts by popularity.
 Mapped from the 2026-11-22 sweep scripts, not yet re-driven through this skill.
 
 ## Sub-features
 
-- `stats-totals` the `Totals` list shows Discovered, Saved, Liked, Passed counts.
+- `stats-totals` the `Totals` list shows Discovered, Saved, Liked, Less like this counts.
 - `stats-genres` `Top genres` lists genres from liked artists, or `No likes yet.`
 - `stats-profile` `Your taste profile` has a chart (`img`, named with the artist count and median popularity) and a table of saved and liked artists.
 - `stats-sort` the `Popularity` column header button flips the table between lowest first and highest first; `aria-sort` follows.
@@ -26,7 +26,7 @@ Preconditions:
 - No journey yet. The sweep script was the `# stats` part of `sweep-ui/misc4.py`.
 
 - **Open.** `p.goto(".../stats")`, `networkidle`, then wait for the table: `p.get_by_role("table", name="Saved and liked artists by popularity")`.
-- **Totals.** `p.locator("dl").first.inner_text()` reads `Discovered`, a count, `Saved`, `3`, `Liked`, a count, `Passed`, a count.
+- **Totals.** `p.locator("dl").first.inner_text()` reads `Discovered`, a count, `Saved`, `3`, `Liked`, a count, `Less like this`, a count.
 - **Sort control.** `sort = p.get_by_role("button", name=re.compile("^Popularity"))`; its name is `Popularity, sorted lowest first. Activate to sort highest first.` and `p.get_by_role("columnheader").last` has `aria-sort="ascending"`.
 - **Rows.** `[x.inner_text() for x in p.get_by_role("row").all()][1:]`: each reads `<artist> <Saved|Liked> <popularity>`; lowest first, on the sweep's account, read `Low Saved 50`, `Slowdive Saved 64`, `New Order Liked 73`, `Radiohead Saved 85`.
 - **Flip.** `sort.click()`: `aria-sort="descending"`, first row `Radiohead Saved 85`. A double-click lands back on `ascending`.

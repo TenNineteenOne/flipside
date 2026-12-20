@@ -70,7 +70,7 @@ export async function getHistoryPage(
     supabase.from("artists").select("id, image_url, artist_color").in("id", seenArtistIds),
   ])
 
-  // Unread ratings would show every liked or passed artist as "Skipped" (#249).
+  // Unread ratings would show every liked or passed artist as "Unrated" (#249).
   if (feedbackErr) throw feedbackErr
   if (savesErr) throw savesErr
 

@@ -20,9 +20,9 @@ cleanup are in `../SKILL.md`.
 - **feed**: 12 unrated queue cards with real iTunes previews and artwork, in this order: The
   Beatles, The Cure, The Smiths, The Clash, The Kinks, The National, Radiohead, Portishead,
   Massive Attack, Talking Heads, Cocteau Twins, Slowdive. Each reads "Because you like Verify Seed".
-- **history**: Joy Division, New Order (Liked); Pixies, Sonic Youth (Passed); Stereolab, Broadcast
-  (Skipped); Mogwai (Dismissed); Low (Skipped until the saved seed makes it Saved); then
-  `Verify Filler 01` to `55` (Skipped, no artwork), so History has 63 rows and a second page.
+- **history**: Joy Division, New Order (Liked); Pixies, Sonic Youth (Less); Stereolab, Broadcast
+  (Unrated); Mogwai (Dismissed); Low (Unrated until the saved seed makes it Saved); then
+  `Verify Filler 01` to `55` (Unrated, no artwork), so History has 63 rows and a second page.
 - **saved**: Low, Radiohead, Slowdive. Radiohead and Slowdive are also unrated Feed cards.
 
 ## Driving conventions

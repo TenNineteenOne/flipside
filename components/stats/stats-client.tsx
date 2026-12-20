@@ -265,7 +265,7 @@ export function StatsClient({
               { label: "Discovered", value: totalDiscovered },
               { label: "Saved", value: totalSaves },
               { label: "Liked", value: totalLikes },
-              { label: "Passed", value: totalDislikes },
+              { label: "Less like this", value: totalDislikes },
             ]}
           />
           <TopGenres genres={topGenres} />

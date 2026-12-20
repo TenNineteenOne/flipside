@@ -1,6 +1,6 @@
 // Overview chart for chart.cfg: where the server has the artist, and which
 // request moves it. Taps and page loads change no server row, so they are not
-// drawn; Liked and Passed behave the same and share one state.
+// drawn; Liked and Less behave the same and share one state.
 export const title = "flipside: where one artist is, by what the server has (one tab, no failures, saving left out)"
 
 export const state = (v) => {
@@ -8,8 +8,8 @@ export const state = (v) => {
   const rated = s.fb !== "none"
   if (!s.seen && s.skip) return "Stuck: in neither the queue nor History"
   if (!s.seen) return rated ? "In the Feed queue with a Like or Pass on record" : "In the Feed queue, undecided"
-  if (rated) return s.skip ? "In History as Liked or Passed (dismissal also on record)" : "In History as Liked or Passed"
-  return s.skip ? "In History as Dismissed" : "In History as Skipped (seen, no verdict)"
+  if (rated) return s.skip ? "In History as Liked or Less (dismissal also on record)" : "In History as Liked or Less"
+  return s.skip ? "In History as Dismissed" : "In History as Unrated (seen, no verdict)"
 }
 
 export const group = (v) => (v.srv.seen ? "history" : "queue")

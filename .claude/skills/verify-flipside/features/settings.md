@@ -1,7 +1,7 @@
 # Settings
 
 Settings holds the account actions (Sign out, Forget my account permanently) and the preference
-panels: Profile, Where do you listen?, Connected sources (Last.fm, stats.fm), Seeds and Discovery
+panels: Where do you listen?, Connected sources (Last.fm, stats.fm), Seeds and Discovery
 ("How famous?").
 
 ## Sub-features

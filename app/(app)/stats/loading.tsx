@@ -11,7 +11,7 @@ export default function StatsLoading() {
       <div className="st-body" aria-hidden>
         <div className="st-col">
           <dl className="st-counts">
-            {["Discovered", "Saved", "Liked", "Passed"].map((label) => (
+            {["Discovered", "Saved", "Liked", "Less like this"].map((label) => (
               <div key={label}>
                 <dt>{label}</dt>
                 <dd className="st-n"><span className="fs-skeleton st-skel st-skel-line st-skel-num">&nbsp;</span></dd>

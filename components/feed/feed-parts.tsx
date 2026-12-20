@@ -98,7 +98,7 @@ export function LoadMore({ onLoadMore, generating, label = "Regenerate" }: {
 
 /**
  * The artist card's icon row (desktop focus card and the phone / tablet SnapCard): six even columns,
- * Less, Skip, More, then Save, Open in {platform}, Share, each an icon over a one-word label.
+ * Less, Dismiss, More, then Save, Open in {platform}, Share, each an icon over a one-word label.
  */
 export function CardActions({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
   const liked = triage.signals.get(a.id) === "thumbs_up"
@@ -111,8 +111,8 @@ export function CardActions({ a, triage }: { a: CardArtist; triage: FeedTriage }
         <button type="button" className="ev-ib" onClick={() => judge("thumbs_down")} aria-label="Less like this" title="Less like this (X)">
           <ThumbsDown size={18} strokeWidth={1.75} aria-hidden /><span>Less</span>
         </button>
-        <button type="button" className="ev-ib" onClick={() => judge("skip")} aria-label="Skip this artist" title="Dismiss (D)">
-          <X size={18} strokeWidth={1.75} aria-hidden /><span>Skip</span>
+        <button type="button" className="ev-ib" onClick={() => judge("skip")} aria-label="Dismiss this artist" title="Dismiss (D)">
+          <X size={18} strokeWidth={1.75} aria-hidden /><span>Dismiss</span>
         </button>
         <button type="button" className="ev-ib ev-ib-like" onClick={() => judge("thumbs_up")} aria-pressed={liked} aria-label={liked ? "Liked" : "More like this"} title="More like this (L)">
           <Heart size={18} strokeWidth={1.75} fill={liked ? "currentColor" : "none"} aria-hidden /><span>{liked ? "Liked" : "More"}</span>
