@@ -27,7 +27,7 @@ protected pages → `/sign-in?from=<path>` (401 for APIs). `/api/cron/*` and `/a
 ## Cron — `vercel.json`
 Five jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
 `lib/api/with-authed-route.ts`):
-- `GET /api/cron/preview-warm` at `17 2 * * *` (02:17 UTC, #280): confirms previews (iTunes, Deezer fallback) for artists created in the last 14 days that have no `artist_tracks_cache` row, newest first, one lookup every 4 s (about 15 a minute, so the warm-up never trips Apple's limit), none started after 270 s. Logs `[preview-warm] checked= positive= negative= failed= ms=`.
+- `GET /api/cron/preview-warm` at `17 2 * * *` (02:17 UTC, #280): confirms previews (iTunes, Deezer fallback) for artists created in the last 14 days that have no `artist_tracks_cache` row, newest first, one lookup every 4 s (aims for about 15 artists a minute; a single-word name can cost 2 iTunes calls, so iTunes can see up to ~30 calls a minute), none started after 200 s, outcomes flushed after every page. Logs `[preview-warm] checked= positive= negative= failed= ms=`.
 - `GET /api/cron/mb-backfill` at `0 4 * * *` (04:00 UTC): fills missing external ids on
   `artists` (`spotify_id`, `mbid`) from MusicBrainz, up to 240 artists a run, starting none after 240 s.
   Order (#250): artists on a Feed list or unseen in the cache, then saved or liked, then never tried, then

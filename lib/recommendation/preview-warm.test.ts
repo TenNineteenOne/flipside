@@ -57,4 +57,18 @@ describe("warmPreviews", () => {
     const none = await warmPreviews(setup().client, { search: async () => [], deadline: t0 + 10_000, now: () => clock, sleep: async () => {} })
     expect(none.checked).toBe(0)
   })
+
+  it("an error mid-page does not throw and the page's finished outcomes are still flushed", async () => {
+    const f = setup()
+    let n = 0
+    const r = await warmPreviews(f.client, {
+      search: async () => [trk()],
+      deadline: Date.now() + 1e9,
+      sleep: async () => {
+        if (++n === 2) throw new Error("boom")
+      },
+    })
+    expect(r.checked).toBe(2)
+    expect(f.tables.artist_tracks_cache.map((x) => x.artist_id)).toContain(id(2))
+  })
 })

@@ -39,4 +39,22 @@ describe("GET /api/preview/deezer/[id]", () => {
     await call("301")
     expect(h.url).toHaveBeenCalledTimes(1)
   })
+
+  it("caches until the token's exp minus 60 s and never past it", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 300
+    h.url.mockResolvedValue(`https://cdns-preview-a.dzcdn.net/s/a.mp3?hdnea=exp=${exp}~acl=/s/*~hmac=x`)
+    const res = await call("401")
+    const age = Number(/max-age=(\d+)/.exec(res.headers.get("Cache-Control")!)![1])
+    expect(age).toBeGreaterThan(230)
+    expect(age).toBeLessThanOrEqual(240)
+  })
+
+  it("an almost-expired token is not cached and sends no-store", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 50
+    h.url.mockResolvedValue(`https://cdns-preview-a.dzcdn.net/s/a.mp3?hdnea=exp=${exp}~hmac=x`)
+    const res = await call("402")
+    expect(res.headers.get("Cache-Control")).toBe("no-store")
+    await call("402")
+    expect(h.url).toHaveBeenCalledTimes(2)
+  })
 })

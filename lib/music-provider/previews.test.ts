@@ -13,6 +13,15 @@ const IT = [t("itunes")]
 const DZ = [t("deezer")]
 
 describe("searchPreviews result rules", () => {
+  it("iTunes tracks without a preview URL do not count: Deezer is asked", async () => {
+    h.it.mockResolvedValue([{ ...t("itunes"), previewUrl: null }])
+    h.dz.mockResolvedValue(DZ)
+    expect(await searchPreviews("A")).toEqual(DZ)
+    h.it.mockResolvedValue([{ ...t("itunes"), previewUrl: null }])
+    h.dz.mockResolvedValue(null)
+    expect(await searchPreviews("A")).toEqual([]) // iTunes answered, nothing playable
+  })
+
   beforeEach(() => vi.resetAllMocks())
 
   it.each([
@@ -21,7 +30,7 @@ describe("searchPreviews result rules", () => {
     ["iTunes [], Deezer tracks", [], DZ, DZ, true],
     ["iTunes [], Deezer []", [], [], [], true],
     ["iTunes [], Deezer null: iTunes's answer stands", [], null, [], true],
-    ["iTunes null, Deezer []", null, [], [], true],
+    ["iTunes null, Deezer []: not definitive", null, [], null, true],
     ["both null", null, null, null, true],
   ])("%s", async (_n, it, dz, want, asksDeezer) => {
     h.it.mockResolvedValue(it)

@@ -34,44 +34,55 @@ export async function warmPreviews(supabase: Pick<SupabaseClient, "from">, opts:
   const now = opts.now ?? Date.now
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const store = new PreviewStore(supabase)
-  const collector = store.collector(true) // names are canonical, but the guard is cheap insurance
   const since = new Date(now() - WINDOW_MS).toISOString()
   const r: WarmResult = { checked: 0, positive: 0, negative: 0, failed: 0 }
+  let errors = 0
 
   // ponytail: skips artists whose negative row merely expired; add them if the nightly pass proves cheap.
-  for (let from = 0; now() < deadline; from += PAGE) {
-    const { data, error } = await supabase
-      .from("artists")
-      .select("id, name")
-      .gte("created_at", since)
-      .order("created_at", { ascending: false })
-      .range(from, from + PAGE - 1)
-    if (error) throw new Error(error.message)
-    if (!data?.length) break
-    const missing = new Set(await store.withoutRow(data.map((a) => a.id as string)))
-    for (const a of data) {
-      if (!missing.has(a.id as string)) continue
-      if (r.checked > 0) await sleep(paceMs)
-      if (now() >= deadline) break
-      r.checked++
-      let outcome: ConfirmOutcome | undefined
-      await confirmPlayableTracks(
-        { id: a.id as string, name: a.name as string },
-        {
-          searchItunes: search,
-          onConfirmOutcome: (o) => {
-            outcome = o
-            collector.onConfirmOutcome(o)
+  for (let from = 0; now() < deadline && errors < 3; from += PAGE) {
+    // One collector per page: flushed at the page's end, so an error later loses at most this page.
+    const collector = store.collector(true) // names are canonical, but the guard is cheap insurance
+    let rows = 0
+    let failed = false
+    try {
+      const { data, error } = await supabase
+        .from("artists")
+        .select("id, name")
+        .gte("created_at", since)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true }) // stable paging when created_at ties
+        .range(from, from + PAGE - 1)
+      if (error) throw new Error(error.message)
+      rows = data?.length ?? 0
+      const missing = new Set(await store.withoutRow((data ?? []).map((a) => a.id as string)))
+      for (const a of data ?? []) {
+        if (!missing.has(a.id as string)) continue
+        if (r.checked > 0) await sleep(paceMs)
+        if (now() >= deadline) break
+        r.checked++
+        let outcome: ConfirmOutcome | undefined
+        await confirmPlayableTracks(
+          { id: a.id as string, name: a.name as string },
+          {
+            searchItunes: search,
+            onConfirmOutcome: (o) => {
+              outcome = o
+              collector.onConfirmOutcome(o)
+            },
           },
-        },
-      )
-      // No outcome = every source failed: nothing is written, the artist stays unconfirmed.
-      if (!outcome) r.failed++
-      else if (outcome.definitiveEmpty) r.negative++
-      else r.positive++
+        )
+        // No outcome = every source failed: nothing is written, the artist stays unconfirmed.
+        if (!outcome) r.failed++
+        else if (outcome.definitiveEmpty) r.negative++
+        else r.positive++
+      }
+    } catch (err) {
+      errors++
+      failed = true
+      console.error("[preview-warm] page fail", err instanceof Error ? err.message : err)
     }
-    if (data.length < PAGE) break
+    await collector.flush()
+    if (rows < PAGE && !failed) break
   }
-  await collector.flush()
   return r
 }

@@ -37,6 +37,9 @@ export function letterFor(name: string): string {
 /** Apple's image CDN serves any square size by URL: `…/<w>x<h>bb.jpg` (also .png / .webp). */
 const MZSTATIC_SIZE = /\/(\d+)x(\d+)bb\.(jpg|png|webp)$/
 
+/** Deezer's image CDN likewise: `…/<w>x<h>-000000-80-0-0.jpg`. */
+const DEEZER_SIZE = /\/(\d+)x(\d+)(-000000-80-0-0\.jpg)$/
+
 /**
  * The artwork URL for an image displayed at `px` CSS pixels: Apple (`*.mzstatic.com`)
  * artwork is requested at three times that for thumbnails of 64px or less (sharp on 3x
@@ -53,10 +56,12 @@ export function artworkAt<T extends string | null>(url: T, px: number): T {
   } catch {
     return url
   }
-  if (!host.endsWith(".mzstatic.com")) return url
-  const m = MZSTATIC_SIZE.exec(url)
+  const apple = host.endsWith(".mzstatic.com")
+  if (!apple && !host.endsWith(".dzcdn.net")) return url
+  const re = apple ? MZSTATIC_SIZE : DEEZER_SIZE
+  const m = re.exec(url)
   if (!m) return url
   const want = Math.ceil(px * (px <= 64 ? 3 : 2))
   if (want >= Number(m[1]) || want >= Number(m[2])) return url
-  return url.replace(MZSTATIC_SIZE, `/${want}x${want}bb.${m[3]}`) as T
+  return url.replace(re, apple ? `/${want}x${want}bb.${m[3]}` : `/${want}x${want}${m[3]}`) as T
 }

@@ -3,8 +3,11 @@ import { searchPreviews } from "@/lib/music-provider/previews"
 import { warmPreviews } from "@/lib/recommendation/preview-warm"
 
 export const maxDuration = 300
-/** No lookup starts after this, so the last one and the flush fit inside maxDuration. */
-const BUDGET_MS = 270_000
+/**
+ * No lookup starts after this. Worst case one artist is 2 iTunes + 2 Deezer calls at
+ * an 8 s timeout each (32 s), plus the flush, so 200 s keeps the run inside 300 s.
+ */
+const BUDGET_MS = 200_000
 
 export const GET = withCronRoute("cron/preview-warm", async ({ supabase }) => {
   const started = Date.now()

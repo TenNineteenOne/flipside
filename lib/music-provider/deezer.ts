@@ -16,31 +16,44 @@ interface DeezerTrack {
   album?: { title?: string; cover_xl?: string | null; cover_big?: string | null }
 }
 
+type DeezerGet<T> = { ok: true; data: T } | { ok: false; noData: boolean }
+
 /**
- * One Deezer GET. Deezer reports errors (quota is code 4) as HTTP 200 with a
- * JSON `error` object, so any `error` body counts as failure. Null on any
- * failure, including an open breaker. Never throws.
+ * One Deezer GET. Deezer reports errors as HTTP 200 with a JSON `error`
+ * object. Code 800 is its "no data" answer (e.g. /track/1): a definitive
+ * miss, NOT a source failure. Only quota (code 4) and HTTP, network and
+ * parse failures trip the breaker; other error bodies fail the call without
+ * counting. `gateOnly` (playback) keeps the limiter but bypasses the breaker
+ * and the call counter, so a quota-tripped breaker never blocks a play.
+ * Never throws.
  */
-async function deezerGet<T>(path: string, timeoutMs = 8000): Promise<T | null> {
-  if (!deezerBreaker.canRequest()) return null
-  return runDeezer(async () => {
-    incDeezer()
+async function deezerGet<T>(path: string, { gateOnly = false, timeoutMs = 8000 } = {}): Promise<DeezerGet<T>> {
+  const breaker = gateOnly ? null : deezerBreaker
+  if (breaker && !breaker.canRequest()) return { ok: false, noData: false }
+  return runDeezer(async (): Promise<DeezerGet<T>> => {
+    if (!gateOnly) incDeezer()
     try {
       const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(timeoutMs) })
       if (!res.ok) {
-        if (res.status === 403 || res.status === 429) deezerBreaker.recordFailure()
-        return null
+        breaker?.recordFailure()
+        return { ok: false, noData: false }
       }
-      const body = (await res.json()) as T & { error?: unknown }
-      if (!body || typeof body !== "object" || body.error) {
-        deezerBreaker.recordFailure()
-        return null
+      const body = (await res.json()) as (T & { error?: { code?: number } }) | null
+      if (!body || typeof body !== "object") {
+        breaker?.recordFailure()
+        return { ok: false, noData: false }
       }
-      deezerBreaker.recordSuccess()
-      return body
+      if (body.error) {
+        const code = body.error.code
+        if (code === 800) return { ok: false, noData: true }
+        if (code === 4) breaker?.recordFailure() // quota; the only code confirmed as a rate limit
+        return { ok: false, noData: false }
+      }
+      breaker?.recordSuccess()
+      return { ok: true, data: body }
     } catch {
-      deezerBreaker.recordFailure()
-      return null
+      breaker?.recordFailure()
+      return { ok: false, noData: false }
     }
   })
 }
@@ -59,14 +72,14 @@ export async function searchDeezerTracksByArtist(name: string, limit = 5): Promi
   const search = await deezerGet<{ data?: Array<{ id: number; name: string }> }>(
     `/search/artist?q=${encodeURIComponent(name)}&limit=5`,
   )
-  if (!search) return null
+  if (!search.ok) return search.noData ? [] : null
   const target = fold(name)
-  const artist = (search.data ?? []).find((a) => a?.name && fold(a.name) === target)
+  const artist = (search.data.data ?? []).find((a) => a?.name && fold(a.name) === target)
   if (!artist) return []
 
   const top = await deezerGet<{ data?: DeezerTrack[] }>(`/artist/${artist.id}/top?limit=${limit}`)
-  if (!top) return null
-  return (top.data ?? [])
+  if (!top.ok) return top.noData ? [] : null
+  return (top.data.data ?? [])
     .filter((t) => t?.id && t.preview)
     .slice(0, limit)
     .map((t) => ({
@@ -83,6 +96,6 @@ export async function searchDeezerTracksByArtist(name: string, limit = 5): Promi
 
 /** Fresh signed preview URL for a track id (used by the proxy route). Null on failure or none. */
 export async function fetchDeezerPreviewUrl(trackId: string): Promise<string | null> {
-  const t = await deezerGet<DeezerTrack>(`/track/${trackId}`)
-  return t?.preview || null
+  const t = await deezerGet<DeezerTrack>(`/track/${trackId}`, { gateOnly: true })
+  return t.ok ? t.data.preview || null : null
 }
