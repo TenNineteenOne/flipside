@@ -164,6 +164,7 @@ describe("POST /api/playlist/send", () => {
     expect((await send()).status).toBe(503)
     expect(calls).toHaveLength(1)
     expect(puts()).toHaveLength(0)
+    vi.stubGlobal("setTimeout", () => { throw new Error("must not wait") })
     expect((await send()).status).toBe(429)
   })
 
@@ -173,9 +174,12 @@ describe("POST /api/playlist/send", () => {
     expect((await send()).status).toBe(200)
   })
 
-  it("a second click while one is running is refused; afterwards, with the same Feed, it costs nothing", async () => {
+  it("a second press while one is running waits and gets the same playlist; that and a later press cost nothing", async () => {
     const [a, b] = await Promise.all([send(), send()])
-    expect([a.status, b.status].sort()).toEqual([200, 429])
+    expect([a.status, b.status]).toEqual([200, 200])
+    expect((await b.json()).playlistUrl).toBe((await a.json()).playlistUrl)
+    expect(puts()).toHaveLength(1)
+    expect(user().playlist_day_count).toBe(1)
     expect(calls.filter((c) => c.path === "/v1/me/playlists")).toHaveLength(1)
     calls = []
     expect(await (await send()).json()).toMatchObject({ playlistUrl: expect.stringMatching(/pl1$/), updatesLeft: 4 })

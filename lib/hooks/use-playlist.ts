@@ -72,8 +72,8 @@ export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
   }
   async function run(shown: string[]) {
     try {
-      // The route waits for a Feed that is still filling, then searches Spotify; it stops at 120s.
-      const res = await fetch("/api/playlist/send", { method: "POST", signal: AbortSignal.timeout(125_000) })
+      // The route waits for a Feed that is still filling, then searches Spotify; it stops at 180s.
+      const res = await fetch("/api/playlist/send", { method: "POST", signal: AbortSignal.timeout(185_000) })
       const data = (await res.json().catch(() => ({}))) as {
         playlistUrl?: string; updatedAt?: string; trackCount?: number; missingArtists?: number; artistIds?: string[]; updatesLeft?: number | null; error?: string
       }
@@ -87,7 +87,7 @@ export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
         setJustUpdated(true)
         if (!mounted.current) router.refresh()
         toast.success(
-          trackCount === undefined ? "Your playlist already matches your Feed" : `Playlist updated with ${trackCount} ${trackCount === 1 ? "song" : "songs"}`,
+          trackCount === undefined ? "Your playlist is ready" : `Playlist updated with ${trackCount} ${trackCount === 1 ? "song" : "songs"}`,
           missingArtists ? { description: `No songs found on Spotify for ${missingArtists} ${missingArtists === 1 ? "artist" : "artists"}.` } : undefined,
         )
       } else {
