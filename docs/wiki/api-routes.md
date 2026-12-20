@@ -1,6 +1,6 @@
 ---
 title: API Routes
-updated: 2026-12-19
+updated: 2026-12-20
 related: [[generation-engine]], [[music-providers]], [[auth-and-session]], [[data-model]]
 ---
 
@@ -73,7 +73,7 @@ The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205
 | `/api/settings` | PATCH | validate + encrypt usernames + update `users` (401 if no row was updated: deleted account); a changed Last.fm / stats.fm username clears that source's sync cooldown; `selectedGenres` is stored without empty strings or duplicates (a NUL character → 400) and a change → unseen-feed wipe; `fameLevel` → nothing (next batch only); `adventurous` → 400 (`"adventurous is no longer a setting"`, retired) |
 | `/api/settings/seed-artists` | GET/POST/DELETE | manage seeds |
 | `/api/account` | DELETE | delete user (cascade) + sign out; answers 200 `{ success: true }` with the cleared session cookie, no redirect (the client navigates) |
-| `/api/playlist/send` | POST | put the current Feed's songs in the user's Spotify playlist; `{ playlistUrl, trackCount, missingArtists, artistIds, updatesLeft }`; one run at a time and 5 a day (429) ([[spotify-playlist]]) |
+| `/api/playlist/send` | POST | put the current Feed's songs in the user's Spotify playlist; `{ playlistUrl, trackCount, missingArtists, artistIds, updatesLeft }`; one run at a time (a second press waits up to 60 s for the first, then 429) and 5 a day (429) ([[spotify-playlist]]) |
 
 ## Misc
 

@@ -1,6 +1,6 @@
 ---
 title: Spotify Playlist
-updated: 2026-12-19
+updated: 2026-12-20
 related: [[spotify-dependency]], [[data-model]], [[api-routes]], [[infra-and-ops]]
 ---
 
