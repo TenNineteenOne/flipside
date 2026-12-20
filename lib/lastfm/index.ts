@@ -12,6 +12,7 @@
  * autocorrect, encoding, timeouts). Counters tick once per LIVE request, at
  * dispatch inside the gate; cache hits never reach the network or a counter.
  */
+import { SourceError } from "@/lib/history/source-status"
 import type { Limiter } from "@/lib/limiter"
 import {
   incLastfmGetInfo,
@@ -156,12 +157,14 @@ export interface Lastfm {
   /** artist.search candidates, cached (7d; empties 12h). Blank query → []. Transient failure → []. */
   searchArtists(query: string, limit?: number): Promise<LastfmArtistCandidate[]>
   /**
-   * Unique artists from user.getTopArtists + user.getRecentTracks (200 each),
+   * Unique artists from user.getTopArtists (500, all time and six months) + user.getRecentTracks (200),
    * each with a real play count: the all-time `playcount` from top artists, or
-   * (for an artist outside the top 200) their scrobbles among the recent tracks.
-   * Uncached. THROWS on missing key, non-2xx or a Last.fm error body.
+   * (for an artist outside that list) their six-month plays or scrobbles among the recent tracks.
+   * `recent` = plays in six months. Only the all-time list is required: the other two degrade to nothing
+   * (a user can hide their recent tracks).
+   * Uncached. THROWS on missing key, non-2xx or a Last.fm error body (`SourceError` for an unknown or private user).
    */
-  userArtistPlays(username: string): Promise<Array<{ name: string; plays: number }>>
+  userArtistPlays(username: string): Promise<Array<{ name: string; plays: number; recent?: number }>>
 }
 
 export interface LastfmDeps {
@@ -346,44 +349,48 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
       if (!key) throw new Error("Last.fm API key is not configured")
       const base = "https://ws.audioscrobbler.com/2.0/"
       const user = encodeURIComponent(username)
-      const [topRes, recentRes] = await Promise.all([
-        live(`${base}?method=user.getTopArtists&user=${user}&api_key=${key}&format=json&limit=200`, USER_TIMEOUT_MS, incLastfmUser),
-        live(`${base}?method=user.getRecentTracks&user=${user}&api_key=${key}&format=json&limit=200`, USER_TIMEOUT_MS, incLastfmUser),
+      const read = async (query: string) => {
+        const res = await live(`${base}?${query}&user=${user}&api_key=${key}&format=json`, USER_TIMEOUT_MS, incLastfmUser)
+        // A 200 that isn't JSON (an HTML page, a cut-off body) is a failure, not an empty history.
+        const body = (await res.json().catch((err) => { if (res.ok) throw err; return {} })) as {
+          topartists?: { artist: { name: string; playcount?: string } | Array<{ name: string; playcount?: string }> }
+          recenttracks?: { track: { artist: { "#text": string } } | Array<{ artist: { "#text": string } }> }
+          error?: number
+          message?: string
+        }
+        // 6 = no such user; 17 = the user hides this from strangers.
+        if (body.error === 6 || res.status === 404) throw new SourceError("not_found", body.message ?? "Last.fm user not found")
+        if (body.error === 17) throw new SourceError("private", body.message ?? "Last.fm user is private")
+        if (!res.ok || body.error) throw new Error(`Last.fm user read failed (HTTP ${res.status}) ${body.message ?? ""}`.trim())
+        return body
+      }
+      const HALF_YEAR = "method=user.getTopArtists&period=6month&limit=500"
+      const [top, recent, half] = await Promise.all([
+        read("method=user.getTopArtists&limit=500"),
+        read("method=user.getRecentTracks&limit=200").catch(() => null),
+        read(HALF_YEAR).catch(() => read(HALF_YEAR)).catch(() => null),
       ])
-      if (!topRes.ok) throw new Error(`Failed to fetch Last.fm top artists (HTTP ${topRes.status})`)
-      if (!recentRes.ok) throw new Error(`Failed to fetch Last.fm recent tracks (HTTP ${recentRes.status})`)
 
-      const top = (await topRes.json()) as {
-        topartists?: { artist: { name: string; playcount?: string } | Array<{ name: string; playcount?: string }> }
-        error?: number
-        message?: string
-      }
-      const recent = (await recentRes.json()) as {
-        recenttracks?: { track: { artist: { "#text": string } } | Array<{ artist: { "#text": string } }> }
-        error?: number
-        message?: string
-      }
-      if (top.error) {
-        throw new Error(top.message ?? `Last.fm error ${top.error}: could not load top artists for "${username}"`)
-      }
-      if (recent.error) {
-        throw new Error(recent.message ?? `Last.fm error ${recent.error}: could not load recent tracks for "${username}"`)
-      }
-
+      const trimmed = (name: unknown) => (typeof name === "string" ? name.trim() : "")
       // Trimmed: "Radiohead " would otherwise mint a second artists row beside "Radiohead".
       const recentPlays = new Map<string, number>()
-      for (const t of asArray(recent.recenttracks?.track)) {
-        const name = t.artist?.["#text"]?.trim()
+      for (const t of asArray(recent?.recenttracks?.track)) {
+        const name = trimmed(t?.artist?.["#text"])
         if (name) recentPlays.set(name, (recentPlays.get(name) ?? 0) + 1)
       }
       const plays = new Map<string, number>()
       for (const a of asArray(top.topartists?.artist)) {
-        const name = a.name?.trim()
+        const name = trimmed(a?.name)
         // A missing/garbled playcount still means "seen at least once".
         if (name) plays.set(name, Math.max(plays.get(name) ?? 0, parseInt(a.playcount ?? "", 10) || 1))
       }
-      for (const [name, n] of recentPlays) plays.set(name, Math.max(plays.get(name) ?? 0, n))
-      return [...plays].map(([name, n]) => ({ name, plays: n }))
+      const halfYear = new Map<string, number>()
+      for (const a of asArray(half?.topartists?.artist)) {
+        const name = trimmed(a?.name)
+        if (name) halfYear.set(name, Math.max(halfYear.get(name) ?? 0, parseInt(a.playcount ?? "", 10) || 1))
+      }
+      for (const m of [recentPlays, halfYear]) for (const [name, n] of m) plays.set(name, Math.max(plays.get(name) ?? 0, n))
+      return [...plays].map(([name, n]) => ({ name, plays: n, ...(halfYear.has(name) ? { recent: halfYear.get(name) } : {}) }))
     },
   }
 }

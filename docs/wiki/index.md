@@ -127,7 +127,7 @@ graph TD
 | `artist-identity/` | the doorway (`ArtistIdentity`), `artistNameKey`, Last.fm lookup (`lastfm-lookup.ts`), MusicBrainz (`musicbrainz.ts`) — ADR-0001 |
 | `cards/` | server-side card assembly (`CardArtist`, `feed-cards.ts`) |
 | `client/` | framework-free UI controllers (feed generation, artist signals) under thin hooks in `hooks/` |
-| `history/` | Last.fm / stats.fm listening history → `ingestListens` |
+| `history/` | Last.fm / stats.fm listening history → `pullHistory` (favourites) + `saveListens` (known artists) |
 | `metrics/api-call-counter.ts` | per-upstream live-call counters for `[gen-timing]` |
 | `limiter.ts` | generic gate (`createLimiter`) behind the Last.fm and iTunes limiters |
 | `cooldown.ts` | atomic per-user generation cooldown claim |

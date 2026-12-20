@@ -83,6 +83,7 @@ export function createRouteFakeDb(initial: Record<string, Row[]> = {}, fail: Rec
       or(expr: string) {
         const terms = expr.split(",").map((term) => {
           const [c, o, ...rest] = term.split(".")
+          if (o === "not") return (r: Row) => r[c] != null // only `col.not.is.null`
           const v = rest.join(".").replace(/^"(.*)"$/, "$1")
           return (r: Row) => (o === "is" && v === "null" ? r[c] == null : cmp(o, r[c], v))
         })

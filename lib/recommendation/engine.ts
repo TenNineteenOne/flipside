@@ -8,7 +8,7 @@ import {
   type ScoredArtist,
   type SoftenedFilters,
 } from './types'
-import { isEligibleForCooldown, loadExclusions, preloadExclusionRows, readFeedbackIds, type PreloadedRows } from './exclusions'
+import { isEligibleForCooldown, loadExclusions, preloadExclusionRows, readFeedbackIds, readNameKeys, type PreloadedRows } from './exclusions'
 import { PlayableCandidates, livePlayablePorts } from './playable-candidates'
 import { ArtistIdentity } from '@/lib/artist-identity'
 import { normalizeGenre } from '@/lib/genre/normalize'
@@ -18,6 +18,9 @@ import { sampleLikes, LIKE_SAMPLE_SIZE } from './window'
 import { applyClusterCap } from './cluster-cap'
 import { splitResolvePools } from './resolve-pools'
 import { fetchFarNames, loadListenedGenres, type FarName } from './far-picks'
+import { artistNameKey } from '@/lib/artist-identity/name-key'
+import { fillGenres, mergeLiked, sampleHistorySeeds, type LikedArtist, type StoredTaste } from '@/lib/history/taste'
+import { withinBudget } from '@/lib/within-budget'
 
 /** Soft penalty applied to candidates whose popularity > 50. */
 const ADVENTUROUS_MAINSTREAM_PENALTY = 0.08
@@ -30,15 +33,14 @@ const ADJACENT_BLEED_BONUS = 0.08
 const GENRE_SEEDS_PER_BUILD = 5
 /** User needs this many selected_genres before seed cap widens 10 → 15 and medium adjacency opens up. */
 const ADAPTIVE_BROADEN_THRESHOLD = 10
+const seedCapFor = (userGenres: string[]) => (userGenres.length >= ADAPTIVE_BROADEN_THRESHOLD ? 15 : 10)
+/** Slots of a 20-item feed for picks from outside the user's usual. */
+const EXPLORE_SLOTS = 10
+/** Fewer for someone whose listening history we know: half a feed of strangers read as "not me" (#242). */
+const EXPLORE_SLOTS_WITH_HISTORY = 5
+const FEED_SIZE = 20
 /** Longest tier 1's bleed step waits on the far pool; past it this run's bleed is adjacent-only. */
 export const FAR_WAIT_BUDGET_MS = 1500
-
-/** `p`'s value, or undefined if it hasn't settled within `ms`. The timer is always cleared. */
-export function withinBudget<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms) })
-  return Promise.race([p, timeout]).finally(() => clearTimeout(timer))
-}
 
 /**
  * Resolver tuning for the blocking resolves (primary, bleed, far). No
@@ -71,7 +73,8 @@ async function gatherSeedContext(
   supabase: SupabaseClient,
   /** The build's preloaded thumbs-up read (shared with the exclusions). */
   thumbsUp: ReturnType<typeof readFeedbackIds>,
-): Promise<{ seedNames: string[]; pinnedSeeds: string[]; userGenres: string[] }> {
+  thumbsDown: NonNullable<PreloadedRows['thumbsDown']>,
+): Promise<{ seedNames: string[]; pinnedSeeds: string[]; userGenres: string[]; liked: LikedArtist[] }> {
   const [dbSeeds, thumbsUpRows, userRow] = await Promise.all([
     supabase
       .from('seed_artists')
@@ -88,16 +91,24 @@ async function gatherSeedContext(
 
     supabase
       .from('users')
-      .select('selected_genres')
+      .select('selected_genres, lastfm_taste, statsfm_taste')
       .eq('id', userId)
       .maybeSingle()
-      .then(({ data }) => data),
+      .then(({ data, error }) => {
+        if (error) console.error(`[engine] user_read_fail userId=${userId} err="${error.message}"`)
+        return data
+      }),
   ])
 
   const names: string[] = [...dbSeeds]
 
   const sampledThumbsUp = sampleLikes(thumbsUpRows, userId)
-  const userGenres = ((userRow?.selected_genres as string[] | null) ?? [])
+  const liked = await withoutDisliked(
+    supabase,
+    mergeLiked(userRow?.lastfm_taste as StoredTaste | null, userRow?.statsfm_taste as StoredTaste | null),
+    thumbsDown,
+  )
+  const userGenres = fillGenres((userRow?.selected_genres as string[] | null) ?? [], liked, GENRE_SEEDS_PER_BUILD)
   // Five genres per build, sampled so every selected genre gets a turn (#216):
   // the first five alone meant a twelve-genre user was only ever seeded from five.
   const topGenres = shuffle([...userGenres]).slice(0, GENRE_SEEDS_PER_BUILD)
@@ -126,17 +137,39 @@ async function gatherSeedContext(
   console.log(
     `[engine] gather userId=${userId} selected_genres=${JSON.stringify(topGenres)} ` +
     `dbSeeds=${dbSeeds.length} thumbsUpTotal=${thumbsUpRows.length} ` +
-    `thumbsUpSample=${sampledThumbsUp.length}/${LIKE_SAMPLE_SIZE} ` +
+    `thumbsUpSample=${sampledThumbsUp.length}/${LIKE_SAMPLE_SIZE} historyLiked=${liked.length} ` +
     `totalPooled=${names.length}`
   )
 
   // The user's own picks lead (#175 F-A): after F15 genres add ~20 names each,
   // so one shuffled pool dropped every picked seed from about half of first
   // feeds. Picks are shuffled among themselves, then the like/genre fill.
-  const pinnedKeys = new Set(dbSeeds.map((n) => n.toLowerCase()))
-  const fill = [...new Set(names.slice(dbSeeds.length))].filter((n) => !pinnedKeys.has(n.toLowerCase()))
-  const seedNames = [...shuffle([...new Set(dbSeeds)]), ...shuffle(fill)]
-  return { seedNames, pinnedSeeds: dbSeeds, userGenres }
+  // Listening history takes up to half the slots ahead of them (#242), and any the rest leave empty.
+  const cap = seedCapFor(userGenres)
+  const half = Math.floor(cap / 2)
+  const history = sampleHistorySeeds(liked, half)
+  const spare = sampleHistorySeeds(liked.filter((a) => !history.includes(a.name)), cap - history.length)
+  const seen = new Set<string>()
+  const seedNames = [
+    ...history,
+    ...shuffle([...new Set(dbSeeds)]),
+    ...shuffle([...new Set(names.slice(dbSeeds.length))]),
+    ...spare,
+  ].filter((n) => !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()))
+  return { seedNames, pinnedSeeds: dbSeeds, userGenres, liked }
+}
+
+/** A thumbs-down outranks any play count. */
+async function withoutDisliked(
+  supabase: SupabaseClient,
+  liked: LikedArtist[],
+  thumbsDown: NonNullable<PreloadedRows['thumbsDown']>,
+): Promise<LikedArtist[]> {
+  if (liked.length === 0) return liked
+  const ids = ((await thumbsDown).data ?? []).map((r) => r.artist_id)
+  if (ids.length === 0) return liked
+  const disliked = new Set((await readNameKeys(supabase, ids)).values())
+  return liked.filter((a) => !disliked.has(artistNameKey(a.name)))
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -300,7 +333,7 @@ export function backfillToTarget(
 }
 
 /**
- * Post-pipeline merge that injects the exploration budget (10 slots) at
+ * Post-pipeline merge that injects the exploration budget (`slots`, default 10) at
  * positions where it can't displace the top relevance picks. The slots fill
  * from the far pool first (`far`, #205) and adjacent-genre bleed covers any
  * shortfall (close, optionally medium, adjacent tags of `userGenres`,
@@ -313,6 +346,7 @@ export interface AugmentAdjacentOpts {
   userGenres: string[]
   popularityCurve: number
   undergroundMode?: boolean
+  slots?: number
   /**
    * The far pool: already-gated artists keyed by input name (null = nothing),
    * and each name's genre label for `why.outsideUsual`.
@@ -438,8 +472,8 @@ export async function augmentWithAdjacent(
   const far = opts.far
   if (base.length === 0 || (opts.userGenres.length === 0 && !far)) return base
 
-  // Exploration budget (M3): 10 injections = 50% of a 20-item feed.
-  const N = 10
+  // Exploration budget (M3), out of a 20-item feed.
+  const N = opts.slots ?? EXPLORE_SLOTS
   const startPos = 3
   if (base.length <= startPos) return base
 
@@ -491,6 +525,10 @@ export interface RunPipelineOpts {
   seedNames: string[]
   /** The user's onboarding seed artists: never recommended back, even past the seed cap. */
   pinnedSeeds?: string[]
+  /** Artists the user plays a lot: never recommended back, named as "you play" on cards, and they shrink the exploration budget. */
+  playedNames?: string[]
+  /** Extra seeds for when the user's own lead to fewer artists than one feed holds. */
+  topUpSeeds?: () => string[]
   userId: string
   playThreshold: number
   popularityCurve: number
@@ -552,7 +590,7 @@ export interface PipelineRun {
 
 async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const {
-    seedNames, pinnedSeeds = [], userId, playThreshold, popularityCurve, supabase,
+    seedNames, pinnedSeeds = [], playedNames = [], userId, playThreshold, popularityCurve, supabase,
     source, undergroundMode, userGenres = [],
   } = o
 
@@ -568,7 +606,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const signal = discard.signal
 
   const widenSeedCap = userGenres.length >= ADAPTIVE_BROADEN_THRESHOLD
-  const seedCap = widenSeedCap ? 15 : 10
+  const seedCap = seedCapFor(userGenres)
   const capSeedNames = seedNames.slice(0, seedCap)
   console.log(
     `[engine] seeds-post-shuffle source=${source} seedCap=${seedCap} ` +
@@ -591,36 +629,45 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   void exclusionsPromise.catch(() => {}) // an early-failing run never awaits it
 
   const similarStart = Date.now()
-  await lastfm.prefetch('similar', capSeedNames) // one cache SELECT for every seed
-  const firstHop = await Promise.all(
-    capSeedNames.map(async (name) => ({
-      seed: name,
-      items: await lastfm.similarArtists(name),
-    }))
-  )
-
-  const lfmRefResults = await runDeepHop(firstHop, (n) => lastfm.similarArtists(n), 3, (names) => lastfm.prefetch('similar', names))
+  const similarOf = async (seeds: string[]) => {
+    await lastfm.prefetch('similar', seeds) // one cache SELECT for every seed
+    const firstHop = await Promise.all(
+      seeds.map(async (name) => ({
+        seed: name,
+        items: await lastfm.similarArtists(name),
+      }))
+    )
+    return runDeepHop(firstHop, (n) => lastfm.similarArtists(n), 3, (names) => lastfm.prefetch('similar', names))
+  }
+  const lfmRefResults = await similarOf(capSeedNames)
   const similarMs = Date.now() - similarStart
 
-  const lfmResults = lfmRefResults.map(({ seed, items }) => ({
+  const namesOf = (results: typeof lfmRefResults) => results.map(({ seed, items }) => ({
     seed,
     names: items.map((i) => i.name),
   }))
+  const lfmResults = namesOf(lfmRefResults)
 
-  const knownNames = new Set([...capSeedNames, ...pinnedSeeds].map((n) => n.toLowerCase()))
+  const knownNames = new Set([...capSeedNames, ...pinnedSeeds, ...playedNames].map((n) => n.toLowerCase()))
+  const played = new Set(playedNames.map((n) => n.toLowerCase()))
+  /** Same artist, other spelling: "Tyler the Creator" for "Tyler, The Creator". */
+  const playedKeys = new Set(playedNames.map(artistNameKey))
   // Provenance keyed by the SAME lowercase key buildRoundRobinNames dedupes on
   // (#175 F20): "Boards of Canada" (seed A) and "Boards Of Canada" (seed B)
   // are one candidate, so both seeds must be credited. Read via seedsOf().
   const nameToSeeds = new Map<string, string[]>()
-  for (const { seed, names } of lfmResults) {
-    for (const name of names) {
-      const key = name.toLowerCase()
-      if (knownNames.has(key)) continue
-      const seeds = nameToSeeds.get(key)
-      if (!seeds) nameToSeeds.set(key, [seed])
-      else if (!seeds.includes(seed)) seeds.push(seed)
+  const creditSeeds = (results: typeof lfmResults) => {
+    for (const { seed, names } of results) {
+      for (const name of names) {
+        const key = name.toLowerCase()
+        if (knownNames.has(key)) continue
+        const seeds = nameToSeeds.get(key)
+        if (!seeds) nameToSeeds.set(key, [seed])
+        else if (!seeds.includes(seed)) seeds.push(seed)
+      }
     }
   }
+  creditSeeds(lfmResults)
   const seedsOf = (name: string) => nameToSeeds.get(name.toLowerCase()) ?? []
 
   const allNames = buildRoundRobinNames(lfmResults, knownNames, { tailFirst: true })
@@ -639,6 +686,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const filtListenedIds = new Set<string>()
   /** Every feed candidate gate: exclusions + underground cap. */
   const feedKeeps = (artist: Artist, countListened = false): boolean => {
+    if (playedKeys.has(artistNameKey(artist.name))) return false
     const why = exclusions.reason(artist)
     if (why) {
       if (countListened && why === 'listened') filtListenedIds.add(artist.id)
@@ -648,7 +696,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     return true
   }
   /** A picked or capped seed is never recommended back — the bleed and far pools skip round-robin's check. */
-  const notSeed = (artist: Artist) => !knownNames.has(artist.name.toLowerCase())
+  const notSeed = (artist: Artist) => !knownNames.has(artist.name.toLowerCase()) && !playedKeys.has(artistNameKey(artist.name))
 
   // Far pool (#205): resolved + gated in parallel with the primary resolve, so
   // only a far fetch slower than the whole primary path can block tier 1.
@@ -703,12 +751,23 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const primaryStart = Date.now()
   // Resolve → gate → rehydrate: warm artists arrive at preview-confirmation
   // already confirmed (no iTunes call); cold ones fall through to iTunes/Spotify.
-  const primary = await candidates.resolve(uniqueNames, {
+  const resolvePrimary = (names: string[]) => candidates.resolve(names, {
     keep: (a) => feedKeeps(a, true),
     concurrency: RESOLVE_CONCURRENCY,
     delayMs: RESOLVE_DELAY_MS,
   })
+  const primary = await resolvePrimary(uniqueNames)
   const resolved = primary.stats
+  // One or two niche favourites can lead to a handful of artists, most of them already known (#242).
+  if (o.topUpSeeds && primary.artists.size + secondaryNames.length < FEED_SIZE) {
+    const extraSeeds = o.topUpSeeds()
+    const extra = namesOf(await similarOf(extraSeeds))
+    creditSeeds(extra)
+    const skip = new Set([...knownNames, ...extraSeeds, ...uniqueNames, ...secondaryNames].map((n) => n.toLowerCase()))
+    const { blocking } = splitResolvePools(buildRoundRobinNames(extra, skip, { tailFirst: true }))
+    for (const [name, artist] of (await resolvePrimary(blocking)).artists) primary.artists.set(name, artist)
+    console.log(`[engine] seeds_topped_up userId=${userId} extra=${JSON.stringify(extraSeeds)}`)
+  }
   const primaryMs = Date.now() - primaryStart
 
   console.log(`[cache-search] hit=${resolved.cacheHits} miss=${resolved.cacheMisses} total=${uniqueNames.length}`)
@@ -740,13 +799,15 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     const baseScore = tier * POPULARITY_WEIGHT + seedRelevance * RELEVANCE_WEIGHT
     const mainstreamPenalty = artist.popularity > 50 ? ADVENTUROUS_MAINSTREAM_PENALTY : 0
     const score = baseScore * discoveryPenalty - mainstreamPenalty
+    const sourceArtists = seedArtists.slice(0, 2)
     return {
       artist: { ...artist, topTracks: artist.topTracks ?? [] },
       score,
       why: {
-        sourceArtists: seedArtists.slice(0, 2),
+        sourceArtists,
         genres: artist.genres.slice(0, 2),
         friendBoost: [],
+        ...(sourceArtists.length > 0 && sourceArtists.every((n) => played.has(n.toLowerCase())) ? { played: true as const } : {}),
       },
       source: src,
     }
@@ -812,6 +873,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
       userGenres,
       popularityCurve,
       undergroundMode,
+      slots: playedNames.length > 0 ? EXPLORE_SLOTS_WITH_HISTORY : EXPLORE_SLOTS,
       // Started alongside the primary resolve (above); null when there are no
       // user genres. Read only when the far pool leaves slots open; together the
       // two waits stay within FAR_WAIT_BUDGET_MS of the bleed-step start.
@@ -1226,7 +1288,7 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
   const preloadedRows = preloadExclusionRows(supabase, userId)
   for (const rows of Object.values(preloadedRows)) void Promise.resolve(rows).catch(() => {}) // awaited by the runs
   const gatherStart = Date.now()
-  const { seedNames, pinnedSeeds, userGenres } = await gatherSeedContext(userId, supabase, preloadedRows.thumbsUp)
+  const { seedNames, pinnedSeeds, userGenres, liked } = await gatherSeedContext(userId, supabase, preloadedRows.thumbsUp, preloadedRows.thumbsDown)
   const gatherMs = Date.now() - gatherStart
   const withGather = (r: BuildResult): BuildResult => ({ ...r, metrics: { ...r.metrics, gatherMs } })
   const identity = new ArtistIdentity(supabase)
@@ -1236,6 +1298,8 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
   const makeBaseOpts = (overrides: Partial<RunPipelineOpts>): RunPipelineOpts => ({
     seedNames,
     pinnedSeeds,
+    playedNames: liked.map((a) => a.name),
+    topUpSeeds: liked.length > 0 ? sampleColdStartSeeds : undefined,
     userId,
     playThreshold,
     popularityCurve,

@@ -1,4 +1,5 @@
 import type { MusicPlatform } from "@/lib/music-links"
+import type { SourceStatus } from "@/lib/history/source-status"
 
 /** Username formats PATCH /api/settings accepts — shared so onboarding can block a submit the server would 400. */
 export const LASTFM_USERNAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,24}$/
@@ -32,6 +33,11 @@ export class SettingsSaveError extends Error {
   }
 }
 
+/** `history`: how the first pull went for each username in the patch; absent while it is still running. */
+export interface PatchResult {
+  history?: { lastfm?: SourceStatus; statsfm?: SourceStatus }
+}
+
 /**
  * The one client writer for user settings: PATCH /api/settings.
  *
@@ -42,7 +48,7 @@ export class SettingsSaveError extends Error {
 export async function patchSettings(
   payload: SettingsPatch,
   opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
-): Promise<void> {
+): Promise<PatchResult> {
   const res = await (opts.fetchImpl ?? fetch)("/api/settings", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -53,4 +59,5 @@ export async function patchSettings(
     const data = await res.json().catch(() => ({}))
     throw new SettingsSaveError((data as { error?: string }).error ?? "Failed to save", res.status)
   }
+  return (await res.json().catch(() => ({}))) as PatchResult
 }

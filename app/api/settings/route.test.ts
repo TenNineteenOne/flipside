@@ -8,6 +8,18 @@ vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" }
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("@/lib/taste-change", () => ({ onTasteChanged: vi.fn(async () => {}) }))
 
+vi.mock("@/lib/crypto/username", () => ({
+  encryptUsername: (s: string | null) => (s ? `enc:${s}` : null),
+  decryptUsername: (s: string | null) => {
+    if (s === "lost-key") throw new Error("no key")
+    return s?.replace("enc:", "") ?? null
+  },
+}))
+const afters: Array<() => unknown> = []
+vi.mock("next/server", async (orig) => ({ ...(await orig<object>()), after: (fn: () => unknown) => afters.push(fn) }))
+const pullHistory = vi.fn()
+vi.mock("@/lib/history/pull", () => ({ pullHistory: (...a: unknown[]) => pullHistory(...a) }))
+
 import { PATCH } from "./route"
 
 const call = (body: unknown) =>
@@ -79,5 +91,76 @@ describe("PATCH /api/settings selectedGenres", () => {
 
   it("a NUL character → 400, not a database 500", async () => {
     expect((await call({ selectedGenres: ["ro\u0000ck"] })).status).toBe(400)
+  })
+})
+
+describe("PATCH /api/settings connecting a source (#242)", () => {
+  beforeEach(() => {
+    afters.length = 0
+    pullHistory.mockReset()
+    db = createRouteFakeDb({ users: [{ id: "u1", statsfm_username: "enc:old", statsfm_taste: { liked: [1] }, lastfm_taste: { liked: [2] } }] })
+  })
+
+  it("saves the name, drops only that source's old favourites, and reports the pull", async () => {
+    const finish = vi.fn()
+    pullHistory.mockResolvedValue({ at: "now", count: 3, finish })
+    const res = await call({ statsfmUsername: " new " })
+    expect(await res.json()).toEqual({ success: true, history: { statsfm: { at: "now", count: 3 } } })
+    expect(db.tables.users[0]).toMatchObject({ statsfm_username: "enc:new", statsfm_taste: null, lastfm_taste: { liked: [2] } })
+    expect(pullHistory.mock.calls[0].slice(1)).toEqual(["u1", "statsfm", "new", "enc:new"])
+    vi.useFakeTimers()
+    const background = afters[0]()
+    await vi.advanceTimersByTimeAsync(19_000)
+    expect(finish).not.toHaveBeenCalled() // the first Feed goes first
+    await vi.advanceTimersByTimeAsync(2000)
+    await background
+    vi.useRealTimers()
+    expect(finish).toHaveBeenCalledOnce()
+  })
+
+  it("re-sending the saved name keeps its favourites and pulls nothing", async () => {
+    expect((await call({ statsfmUsername: "old" })).status).toBe(200)
+    expect(db.tables.users[0].statsfm_taste).toEqual({ liked: [1] })
+    expect(pullHistory).not.toHaveBeenCalled()
+  })
+
+  it("a name whose key is lost can be entered again", async () => {
+    db.tables.users[0].statsfm_username = "lost-key"
+    pullHistory.mockResolvedValue({ at: "now", count: 3, finish: vi.fn() })
+    expect((await call({ statsfmUsername: "old" })).status).toBe(200)
+    expect(pullHistory).toHaveBeenCalledOnce()
+  })
+
+  it("after quick changes only the last name is pulled, once the gap has passed", async () => {
+    vi.useFakeTimers()
+    pullHistory.mockResolvedValue({ at: "now", count: 3, finish: vi.fn() })
+    await call({ statsfmUsername: "one" })
+    await call({ statsfmUsername: "two" })
+    await call({ statsfmUsername: "three" })
+    expect(db.tables.users[0].statsfm_username).toBe("enc:three")
+    expect(pullHistory).toHaveBeenCalledOnce()
+    const background = Promise.all(afters.map((run) => run()))
+    await vi.advanceTimersByTimeAsync(21_000)
+    await background
+    vi.useRealTimers()
+    expect(pullHistory.mock.calls.map((c) => c[3])).toEqual(["one", "three"])
+  })
+
+  it("does not hold the answer for a slow source", async () => {
+    vi.useFakeTimers()
+    try {
+      pullHistory.mockReturnValue(new Promise(() => {}))
+      const pending = call({ statsfmUsername: "new" })
+      await vi.advanceTimersByTimeAsync(2100)
+      expect(await (await pending).json()).toEqual({ success: true, history: {} })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("disconnecting clears the favourites and pulls nothing", async () => {
+    expect((await call({ statsfmUsername: "" })).status).toBe(200)
+    expect(db.tables.users[0]).toMatchObject({ statsfm_username: null, statsfm_taste: null })
+    expect(pullHistory).not.toHaveBeenCalled()
   })
 })

@@ -1,6 +1,6 @@
 ---
 title: Pages, Components & Client Data Flow
-updated: 2026-12-19
+updated: 2026-12-20
 related: [[api-routes]], [[generation-engine]], [[settings-and-discovery]]
 ---
 
@@ -300,7 +300,7 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
 | Hook | State | API |
 |---|---|---|
 | `useFeedTriage` | selection, verdicts (from `useArtistFeedback`), saves, playback, undo toast | the feed's single triage object for desktop, tablet and Snap: `judge`, `undoLast`, `select`, `move`, `becomeCurrent`, `togglePlay`, `playTrack`, `save`, `share`, `artistLink`, `addTracks`; derived `selected`, `visible`, `remaining`, `total`, `counts`, `tuning`, `nowPlayingArtist` (details under Shared components) |
-| `useFeedFill` | seen ids, counts | polls `GET /api/recommendations` (2.5s, assembled `CardArtist[]`) → append playable; stops at target / 3 idle (a non-ok answer counts as idle) / 60s; a stopped or superseded run's in-flight poll never appends or counts (after one final poll, retried once after 1.5s if the fetch throws); a tick is skipped while a poll is in flight. The interval/ceiling/final-retry mechanics are `createPoller` (`lib/client/poll.ts`) |
+| `useFeedFill` | seen ids, counts | polls `GET /api/recommendations` (2.5s, assembled `CardArtist[]`) → append playable; stops at target (a whole Feed, 20) / 8 idle (a non-ok answer counts as 3) / 60s; a stopped or superseded run's in-flight poll never appends or counts (after one final poll, retried once after 1.5s if the fetch throws); a tick is skipped while a poll is in flight. The interval/ceiling/final-retry mechanics are `createPoller` (`lib/client/poll.ts`) |
 | `useArtistTracks` | tracks | `GET /api/artists/:id/tracks?name=` (only if no baked tracks); `isFetching` is derived (true from the first render until the request settles) |
 | `useArtistFeedback` | `Map<id,signal>` | POST/DELETE `/api/feedback`, DELETE `/api/dismiss`. Controller `lib/client/artist-signals.ts`: optimistic at tap time, per-artist serialized, falls back to last confirmed value when the last queued call fails. `restore(id, previous)` (feed Undo) is optimistic too and picks the request(s) from the visible → previous transition (see the comment in the controller; skip → thumbs is DELETE dismiss then a best-effort POST, done once the DELETE succeeds; thumbs → undecided is DELETE feedback then a best-effort DELETE dismiss that clears `seen_at`, skipped when `seen_at` was stamped before the thumbs: an un-like here, or a save reported through `markSeen`) |
 | `useArtistSaves` | `Set<id>` | POST/DELETE `/api/saves`; same artist-signal controller |

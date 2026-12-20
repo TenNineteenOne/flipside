@@ -61,7 +61,7 @@ export function assembleFeedCards(
   for (const row of rows) {
     if (!isRenderableRow(row)) continue
     const a = row.artist_data as ArtistDataRow
-    const why = (row.why ?? {}) as { sourceArtists?: string[]; genres?: string[]; outsideUsual?: unknown }
+    const why = (row.why ?? {}) as { sourceArtists?: string[]; genres?: string[]; outsideUsual?: unknown; played?: unknown }
     const baked = a.topTracks
     const topTracks = baked && baked.length > 0 ? baked : tracksByArtistId.get(row.artist_id) ?? []
     if (!hasPlayablePreview(topTracks)) continue
@@ -78,6 +78,7 @@ export function assembleFeedCards(
         sourceArtists: why.sourceArtists ?? [],
         genres: why.genres ?? [],
         ...(typeof why.outsideUsual === "string" && why.outsideUsual ? { outsideUsual: why.outsideUsual } : {}),
+        ...(why.played === true ? { played: true as const } : {}),
       },
     })
   }

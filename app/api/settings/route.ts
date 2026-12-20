@@ -1,12 +1,27 @@
 import { LASTFM_USERNAME_RE, MAX_SELECTED_GENRES, STATSFM_USERNAME_RE, type SettingsPatch } from "@/lib/settings/patch-settings"
+import { after } from "next/server"
 import { revalidatePath } from "next/cache"
 import { createServiceClient } from "@/lib/supabase/server"
 import { apiError, apiUnauthorized, dbError } from "@/lib/errors"
 import { isMusicPlatform } from "@/lib/music-links"
 import { onTasteChanged } from "@/lib/taste-change"
-import { encryptUsername } from "@/lib/crypto/username"
+import { claimCooldown } from "@/lib/cooldown"
+import { decryptUsername, encryptUsername } from "@/lib/crypto/username"
 import { withAuthedJsonRoute } from "@/lib/api/with-authed-route"
 import { isFameLevel } from "@/lib/settings/fame"
+import { pullHistory } from "@/lib/history/pull"
+import type { ListenSource } from "@/lib/history/ingest"
+import type { SourceStatus } from "@/lib/history/source-status"
+import { withinBudget } from "@/lib/within-budget"
+
+/** A history pull goes on after the response. */
+export const maxDuration = 300
+/** Shortest gap between two pulls started by saving a username. */
+const CONNECT_COOLDOWN_MS = 15_000
+/** The slow half of a pull shares the Last.fm limit with the first Feed, which is being built right now. */
+const FINISH_DELAY_MS = 20_000
+/** How long saving a username waits for its history, so the first Feed (requested right after) can use it. */
+const PULL_WAIT_MS = 2000
 
 /**
  * Retired settings (#205 fame_level replaced the first four; Wander farther is
@@ -15,10 +30,32 @@ import { isFameLevel } from "@/lib/settings/fame"
  */
 const RETIRED_KEYS = ["playThreshold", "popularityCurve", "undergroundMode", "deepDiscovery", "adventurous"] as const
 
+/** The stored username, or null when there is none or its key is gone. */
+function readable(stored: string | null | undefined): string | null {
+  try {
+    return decryptUsername(stored)
+  } catch {
+    return null
+  }
+}
+
 export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
   const body = rawBody as SettingsPatch
 
   const update: Record<string, unknown> = {}
+  const connected: Array<{ source: ListenSource; username: string; stored: string }> = []
+  const supabase = createServiceClient()
+  /** A changed username drops the old one's favourites; re-sending the saved one changes nothing. */
+  const setUsername = async (source: ListenSource, username: string) => {
+    const column = `${source}_username`
+    const { data, error } = await supabase.from("users").select(column).eq("id", userId).maybeSingle()
+    if (error) throw new Error(error.message)
+    if (username && username === readable((data as Record<string, string | null> | null)?.[column])) return
+    const stored = encryptUsername(username || null)
+    update[column] = stored
+    update[`${source}_taste`] = null
+    if (stored) connected.push({ source, username, stored })
+  }
 
   const retired = RETIRED_KEYS.find((k) => (body as Record<string, unknown>)[k] !== undefined)
   if (retired) return apiError(`${retired} is no longer a setting`, 400)
@@ -34,7 +71,7 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
     if (lfmUsername && !LASTFM_USERNAME_RE.test(lfmUsername)) {
       return apiError("Invalid Last.fm username format", 400)
     }
-    update.lastfm_username = encryptUsername(lfmUsername || null)
+    await setUsername("lastfm", lfmUsername)
   }
 
   if (body.statsfmUsername !== undefined) {
@@ -43,7 +80,7 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
     if (sfmUsername && !STATSFM_USERNAME_RE.test(sfmUsername)) {
       return apiError("Invalid stats.fm username format", 400)
     }
-    update.statsfm_username = encryptUsername(sfmUsername || null)
+    await setUsername("statsfm", sfmUsername)
   }
 
   if (body.selectedGenres !== undefined) {
@@ -75,10 +112,9 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
 
 
   if (Object.keys(update).length === 0) {
+    if (body.lastfmUsername !== undefined || body.statsfmUsername !== undefined) return Response.json({ success: true })
     return apiError("No valid fields to update", 400)
   }
-
-  const supabase = createServiceClient()
 
   const { data: updated, error } = await supabase.from("users").update(update).eq("id", userId).select("id")
 
@@ -97,5 +133,28 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
     fields: Object.keys(body).filter((k) => body[k as keyof typeof body] !== undefined),
   })
 
-  return Response.json({ success: true })
+  if (connected.length === 0) return Response.json({ success: true })
+  const history: Partial<Record<ListenSource, SourceStatus>> = {}
+  await Promise.all(connected.map(async ({ source, username, stored }) => {
+    const claim = () => claimCooldown(supabase, userId, `last_accumulated_${source}_at`, CONNECT_COOLDOWN_MS)
+    if ((await claim()) === "cooling") {
+      // A quick correction: pull once the gap has passed, unless the name changed again.
+      after(async () => {
+        await new Promise((r) => setTimeout(r, CONNECT_COOLDOWN_MS))
+        const { data } = await supabase.from("users").select("id").eq("id", userId).eq(`${source}_username`, stored).maybeSingle()
+        if (!data || (await claim()) === "cooling") return
+        await (await pullHistory(supabase, userId, source, username, stored)).finish()
+      })
+      return
+    }
+    const pulling = pullHistory(supabase, userId, source, username, stored)
+    after(async () => {
+      const { finish } = await pulling
+      await new Promise((r) => setTimeout(r, FINISH_DELAY_MS))
+      await finish()
+    })
+    const pulled = await withinBudget(pulling, PULL_WAIT_MS)
+    if (pulled) history[source] = { at: pulled.at, count: pulled.count, error: pulled.error }
+  }))
+  return Response.json({ success: true, history })
 })

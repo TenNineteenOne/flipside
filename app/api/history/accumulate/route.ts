@@ -1,12 +1,14 @@
 import { apiError } from "@/lib/errors"
 import { createServiceClient } from "@/lib/supabase/server"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
-import { accumulateLastFmHistory } from "@/lib/history/lastfm-syncer"
-import { accumulateStatsFmHistory } from "@/lib/history/statsfm-syncer"
+import { PULL_COOLDOWN_MS, pullHistory } from "@/lib/history/pull"
+import { sourceErrorText } from "@/lib/history/source-status"
 import { decryptUsername } from "@/lib/crypto/username"
 import { claimCooldown } from "@/lib/cooldown"
+import { after } from "next/server"
 
-const COOLDOWN_MS = 15 * 60_000
+/** The slow half of a pull runs after the response. */
+export const maxDuration = 300
 type Source = "lastfm" | "statsfm"
 
 // withAuthedCsrfRoute (not withAuthedJsonRoute): an invalid/missing body here
@@ -58,37 +60,17 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
   }
 
   // Atomic claim BEFORE the sync, so a double-click can't run two syncs (and
-  // double-bump play_count). A failed sync shortens the wait to 1 minute rather
+  // double-bump play_count). A failed pull shortens the wait to 1 minute rather
   // than clearing it, so a bogus username can't loop outbound calls.
-  if ((await claimCooldown(supabase, userId, cooldownField, COOLDOWN_MS)) === "cooling") {
+  if ((await claimCooldown(supabase, userId, cooldownField, PULL_COOLDOWN_MS)) === "cooling") {
     return apiError("Please wait before syncing again", 429)
   }
 
-  try {
-    if (source === "lastfm") {
-      await accumulateLastFmHistory({ userId, lastfmUsername: username })
-    } else {
-      await accumulateStatsFmHistory({ userId, statsfmUsername: username })
-    }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Accumulation failed"
-    console.error(`[history/accumulate] ${source} error:`, message)
-    const { error: restoreError } = await supabase
-      .from("users")
-      .update({ [cooldownField]: new Date(Date.now() - COOLDOWN_MS + 60_000).toISOString() })
-      .eq("id", userId)
-    if (restoreError) console.error("[history/accumulate] Cooldown restore error:", restoreError.message)
-    return apiError(`${source === "lastfm" ? "Last.fm" : "stats.fm"} sync failed`, 500)
+  const { finish, ...status } = await pullHistory(supabase, userId, source, username, storedUsername)
+  if (status.error) {
+    return Response.json({ error: sourceErrorText(status.error, source === "lastfm" ? "Last.fm" : "stats.fm"), history: status }, { status: 502 })
   }
-
-  const now = new Date().toISOString()
-  const { error: updateError } = await supabase
-    .from("users")
-    .update({ [cooldownField]: now, last_accumulated_at: now })
-    .eq("id", userId)
-  if (updateError) {
-    console.error("[history/accumulate] Cooldown update error:", updateError.message)
-  }
-
-  return Response.json({ success: true })
+  if (!status.at) return apiError("Your username changed during the sync. The new one syncs by itself.", 409)
+  after(finish)
+  return Response.json({ success: true, history: status })
 })

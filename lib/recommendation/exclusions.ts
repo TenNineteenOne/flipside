@@ -177,7 +177,7 @@ export async function loadExclusions(
 }
 
 /** uuid → artistNameKey for roster rows. A failed read degrades to id-only matching. */
-async function readNameKeys(supabase: Pick<SupabaseClient, "from">, ids: string[]): Promise<Map<string, string>> {
+export async function readNameKeys(supabase: Pick<SupabaseClient, "from">, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const CHUNK = 200 // `.in()` goes in the URL; 200 uuids stay well under the limit
   for (let i = 0; i < ids.length; i += CHUNK) {

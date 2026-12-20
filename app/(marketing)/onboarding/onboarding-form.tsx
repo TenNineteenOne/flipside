@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
+import { sourceErrorText } from "@/lib/history/source-status"
 import { Music, ChevronDown, ChevronUp } from "lucide-react"
 import type { GenreNode } from "@/lib/types"
 import { ArtistSearch, type SpotifyArtist } from "@/components/onboarding/artist-search"
@@ -135,23 +136,25 @@ export function OnboardingForm({ playlists }: { playlists: boolean }) {
       // Spotify so the value is never unexpected if the user didn't touch it.
       settingsPayload.preferredMusicPlatform = musicPlatform
       if (weeklyPlaylist) settingsPayload.weeklyPlaylist = true
-      if (!skip && lastfmUsername.trim()) settingsPayload.lastfmUsername = lastfmUsername.trim()
-      if (!skip && statsfmUsername.trim()) settingsPayload.statsfmUsername = statsfmUsername.trim()
       if (!skip && selectedGenres.length > 0) {
         settingsPayload.selectedGenres = selectedGenres.map((g) => g.lastfmTag)
       }
-      let settingsSaved: Promise<boolean> = Promise.resolve(true)
-      if (Object.keys(settingsPayload).length > 0) {
-        promises.push(
-          settingsSaved = patchSettings(settingsPayload).then(
-            () => true,
-            (err) => {
-              if (err instanceof SettingsSaveError) return false
-              throw err
-            },
-          ),
-        )
-      }
+      const save = (patch: SettingsPatch) => patchSettings(patch).then(
+        ({ history }) => {
+          if (history?.lastfm?.error) toast.error(sourceErrorText(history.lastfm.error, "Last.fm"))
+          if (history?.statsfm?.error) toast.error(sourceErrorText(history.statsfm.error, "stats.fm"))
+          return true
+        },
+        (err) => {
+          if (err instanceof SettingsSaveError) return false
+          throw err
+        },
+      )
+      promises.push(save(settingsPayload))
+      // Each username on its own: a refused one must not take the genres and the rest with it (#242).
+      let lastfmSave: Promise<boolean> = Promise.resolve(false)
+      if (!skip && lastfmUsername.trim()) promises.push(lastfmSave = save({ lastfmUsername: lastfmUsername.trim() }))
+      if (!skip && statsfmUsername.trim()) promises.push(save({ statsfmUsername: statsfmUsername.trim() }))
 
       const artistsToSave = selectedArtists.slice(0, ARTIST_CAP)
       let seedsSaved: Promise<boolean> = Promise.resolve(true)
@@ -181,7 +184,7 @@ export function OnboardingForm({ playlists }: { playlists: boolean }) {
       results.push(stamped)
       // Unstamped with no seeds and no Last.fm name, /feed's resume check sends them straight back here.
       const seedsPosted = !skip && artistsToSave.length >= MIN_SEEDS
-      const lastfmSaved = settingsPayload.lastfmUsername !== undefined && (await settingsSaved)
+      const lastfmSaved = await lastfmSave
       if (!stamped && !seedsPosted && !lastfmSaved) throw new Error("onboarding not stamped")
       if (results.includes(false)) {
         toast.error("Some settings couldn't be saved. You can update them later.")
@@ -300,7 +303,7 @@ export function OnboardingForm({ playlists }: { playlists: boolean }) {
                 </div>
               )}
               <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>
-                Used to skip artists you already know. Stored encrypted.
+                We find artists like the ones you play most, and skip the ones you already know. Stored encrypted.
               </div>
             </div>
           </PathCard>
@@ -333,7 +336,7 @@ export function OnboardingForm({ playlists }: { playlists: boolean }) {
                 </div>
               )}
               <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>
-                Your stats.fm profile must be public. Used to skip artists you already know. Stored encrypted.
+                Your stats.fm profile must be public. We find artists like the ones you play most, and skip the ones you already know. Stored encrypted.
               </div>
             </div>
           </PathCard>

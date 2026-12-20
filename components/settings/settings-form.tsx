@@ -3,6 +3,7 @@
 import { ProfilePanel } from "@/components/settings/panels/profile-panel"
 import { AccountPanel } from "@/components/settings/panels/account-panel"
 import { PlatformPanel } from "@/components/settings/panels/platform-panel"
+import type { SourceStatus } from "@/lib/history/source-status"
 import { ConnectedSourcesPanel } from "@/components/settings/panels/connected-sources-panel"
 import { SeedsPanel } from "@/components/settings/panels/seeds-panel"
 import { DiscoveryPanel } from "@/components/settings/panels/discovery-panel"
@@ -16,7 +17,8 @@ interface SettingsFormProps {
   initialFameLevel: number
   initialLastfmUsername: string | null
   initialStatsfmUsername: string | null
-  initialLastfmArtistCount: number
+  initialLastfmStatus: SourceStatus | null
+  initialStatsfmStatus: SourceStatus | null
   initialSelectedGenres: string[]
   initialSeedArtists: SpotifyArtist[]
   initialMusicPlatform: MusicPlatform
@@ -29,7 +31,8 @@ export function SettingsForm({
   initialFameLevel,
   initialLastfmUsername,
   initialStatsfmUsername,
-  initialLastfmArtistCount,
+  initialLastfmStatus,
+  initialStatsfmStatus,
   initialSelectedGenres,
   initialSeedArtists,
   initialMusicPlatform,
@@ -88,7 +91,8 @@ export function SettingsForm({
           <ConnectedSourcesPanel
             initialLastfmUsername={initialLastfmUsername}
             initialStatsfmUsername={initialStatsfmUsername}
-            initialLastfmArtistCount={initialLastfmArtistCount}
+            initialLastfmStatus={initialLastfmStatus}
+            initialStatsfmStatus={initialStatsfmStatus}
           />
 
           <PlatformPanel initialMusicPlatform={initialMusicPlatform} />

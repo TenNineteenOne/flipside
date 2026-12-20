@@ -6,6 +6,8 @@ import { getPlaylistState } from "@/lib/playlist/state"
 import { SettingsForm } from "@/components/settings/settings-form"
 import { DEFAULT_MUSIC_PLATFORM, isMusicPlatform } from "@/lib/music-links"
 import { decryptUsername } from "@/lib/crypto/username"
+import type { SourceStatus } from "@/lib/history/source-status"
+import type { StoredTaste } from "@/lib/history/taste"
 import { DEFAULT_FAME_LEVEL, isFameLevel } from "@/lib/settings/fame"
 
 export default async function SettingsPage() {
@@ -17,14 +19,13 @@ export default async function SettingsPage() {
   const userId = session.user.id
   const supabase = createServiceClient()
   // Everything below keys off the session id, so all three reads run at once.
-  // The Last.fm count is only used when the user row has a username.
-  const [user, { count: lastfmCount }, { data: seedArtistsData }, playlist] = await Promise.all([
+  const [user, { data: taste }, { data: seedArtistsData }, playlist] = await Promise.all([
     getCachedUser(userId),
     supabase
-      .from("listened_artists")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", userId)
-      .eq("source", "lastfm"),
+      .from("users")
+      .select("lastfm_taste, statsfm_taste")
+      .eq("id", userId)
+      .maybeSingle(),
     supabase
       .from("seed_artists")
       .select("artist_id, name, image_url")
@@ -46,7 +47,9 @@ export default async function SettingsPage() {
     console.error(`[settings-page] statsfm decrypt failed userId=${userId} err="${err instanceof Error ? err.message : err}"`)
   }
 
-  const lastfmArtistCount = user?.lastfm_username ? (lastfmCount ?? 0) : 0
+  /** Status only: the favourites stay on the server. */
+  const statusOf = (t: StoredTaste | null | undefined): SourceStatus | null =>
+    t ? { at: t.at, count: t.count, error: t.error } : null
 
   const seedArtists = (seedArtistsData ?? []).map((r) => ({
     id: r.artist_id,
@@ -63,7 +66,8 @@ export default async function SettingsPage() {
       initialFameLevel={isFameLevel(user?.fame_level) ? user.fame_level : DEFAULT_FAME_LEVEL}
       initialLastfmUsername={lastfmUsername}
       initialStatsfmUsername={statsfmUsername}
-      initialLastfmArtistCount={lastfmArtistCount}
+      initialLastfmStatus={statusOf(taste?.lastfm_taste as StoredTaste | null)}
+      initialStatsfmStatus={statusOf(taste?.statsfm_taste as StoredTaste | null)}
       initialSelectedGenres={(user?.selected_genres as string[] | null) ?? []}
       initialSeedArtists={seedArtists}
       initialMusicPlatform={
