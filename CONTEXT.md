@@ -15,7 +15,7 @@
   fold decision, this is the **one** table holding artist metadata;
   `artist_search_cache` was folded into it and dropped (0039). One table = no drift.
 - **External link** — any non-identity provider id we keep for an artist
-  (`spotify_id`, `mbid`, `apple_id`, `deezer_id`).
+  (`spotify_id`, `mbid`).
 - **The doorway (resolve step)** — the single moment an artist enters our world as a
   *name string* (from Last.fm `getSimilar`/tags, history sync, onboarding, or the seed script)
   and must be translated to an internal UUID: match an existing roster row or mint a new one.
