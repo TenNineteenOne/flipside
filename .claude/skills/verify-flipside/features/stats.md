@@ -22,7 +22,7 @@ Mapped from the 2026-11-22 sweep scripts, not yet re-driven through this skill.
 
 Preconditions:
 
-- An onboarded account with `fv seed <name> all` (the sweep's account had been driven before this check and read Discovered 65, Saved 3, Liked 1, Passed 3; a freshly seeded one will differ, so read the expected counts from `saves` and `feedback` first).
+- An onboarded account with `fv seed <name> all` (the sweep's account had been driven before this check and read Discovered 65, Saved 3, Liked 1, Less like this 3; a freshly seeded one will differ, so read the expected counts from `saves` and `feedback` first).
 - No journey yet. The sweep script was the `# stats` part of `sweep-ui/misc4.py`.
 
 - **Open.** `p.goto(".../stats")`, `networkidle`, then wait for the table: `p.get_by_role("table", name="Saved and liked artists by popularity")`.

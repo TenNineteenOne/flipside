@@ -212,7 +212,7 @@ TapSave(t) ==
      /\ evt' = "none"
      /\ UNCHANGED <<srv, fails, savedGhost>>
 
-\* History: "Change to Liked" / "Change to Passed".
+\* History: "Change to Liked" / "Change to Less like this".
 ChangeTo(t, sig) ==
   LET tb == tab[t]
       op == [steps |-> JudgeSteps(tb.vis, sig), soft |-> FALSE, target |-> JudgeTarget(tb.vis, sig),

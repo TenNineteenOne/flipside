@@ -57,7 +57,7 @@ sections: `Sub-features`, `How to get to it (user POV)`, `Driving it with Playwr
 
 - [Sign-in and account creation](./sign-in.md): the two modes, the no-recovery checkbox, errors, sign-out.
 - [Onboarding](./onboarding.md): artist search and picks, Get started, Skip, a failed seeds save.
-- [Feed](./feed.md): the queue at phone and desktop widths, More / Less / Skip, Save, preview play state.
+- [Feed](./feed.md): the queue at phone and desktop widths, More / Less / Dismiss, Save, preview play state.
 - [History](./history.md): filter chips, Return to feed, Load more.
 - [Saved](./saved.md): the saved grid and Remove.
 - [Settings](./settings.md): sign out and account deletion's confirm dialog; the other panels are mapped, not yet driven.

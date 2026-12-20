@@ -1,7 +1,7 @@
 # Feed
 
 The Feed ("Today's flipside") is the queue of recommended artists. Each card has artwork, why it
-was picked, three decisions (Less, Skip, More), Save, an open-in-platform link, Share and up to
+was picked, three decisions (Less, Dismiss, More), Save, an open-in-platform link, Share and up to
 three 30-second previews. Desktop shows a queue list beside a focus pane; phones show one
 full-height card per artist in a vertical snap scroller.
 
@@ -10,7 +10,7 @@ full-height card per artist in a vertical snap scroller.
 - `feed-render` a seeded queue renders at 390px and 1440px with no console errors, CSP violations, broken images or horizontal overflow.
 - `feed-more` More like this stores a thumbs-up, tags the row Liked, keeps it in the queue and selects the next artist.
 - `feed-less` Less like this stores a thumbs-down and the row leaves the queue.
-- `feed-skip` Skip stamps `skip_at` (History calls it Dismissed) and the row leaves the queue.
+- `feed-skip` Dismiss stamps `skip_at` (History calls it Dismissed) and the row leaves the queue.
 - `feed-save` Save stores a `saves` row and the button reads Saved (pressed); one more tap unsaves.
 - `feed-saved-on-load` an unrated card whose artist is already saved reads Saved on a fresh page load.
 - `feed-preview` a preview row's button turns from `Play <track>` to `Pause <track>` while it plays, and back.
