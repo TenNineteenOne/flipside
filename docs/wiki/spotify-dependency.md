@@ -1,6 +1,6 @@
 ---
 title: Spotify Dependency — Analysis
-updated: 2026-12-18
+updated: 2026-12-20
 related: [[music-providers]], [[external-apis]], [[generation-engine]], [[data-model]]
 sources: docs/_sweeps/research-A-deezer-apple.md, research-B-musicbrainz-lastfm.md, research-C-spotify-state.md
 ---
@@ -68,6 +68,7 @@ remaining value. ⚠️ This implies parts of the current code (Spotify top-trac
   iTunes, with the shared client-credentials key. See [[music-providers]].
 - **Seeding script**: `scripts/seed-artist-cache.ts` resolves new names with Spotify search.
 - **"Open in Spotify"**: a link built from `artists.spotify_id`, or a Spotify search URL when
-  there is none (`lib/music-links.ts`); no API call. The id is an
+  there is none (`lib/music-links.ts`); no API call. A Feed card written before the artist had an id
+  reads the current one from `artists` when it loads (`loadFeedCards`, #250). The id is an
   attribute, not a key: identity is the internal uuid (ADR-0001, [[data-model]]) and the
   MusicBrainz backfill cron fills `spotify_id` ([[infra-and-ops]]).
