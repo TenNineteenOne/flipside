@@ -31,6 +31,8 @@ far pool (step 10; always on).
    picked seed from about half of first feeds. Picked seeds are also `knownNames` (never
    recommended back), even past the cap. Each genre requests the default 20 artists (before
    #175 F15 a `.map(getTagArtistNames)` quirk passed the array index, 0..4, as the limit).
+   A failed read of picked artists, the user row, liked ids or liked names throws, so the build
+   fails and the old queue stays, instead of passing for a user with no picks (#249).
 2. **Soften gate** (`runWithSoftening`) — if the run returns `count=0`, retry with
    `playThreshold+5`, then fall back to `sampleColdStartSeeds()` from
    `data/cold-start-seeds.json`. A tier-1 *write error* (`PipelineRun.writeError`) is not an

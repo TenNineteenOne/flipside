@@ -43,6 +43,12 @@ describe("ensureCurrentChallenge", () => {
     expect(again?.key).toBe(first?.key)
   })
 
+  it("a failed read throws instead of hiding the line unlogged", async () => {
+    const db = createRouteFakeDb({ user_challenges: [] }, { user_challenges: "select" })
+    await expect(ensureCurrentChallenge(db.client, "u1", now)).rejects.toThrow("user_challenges read failed")
+    expect(db.log.map((l) => l.op)).toEqual(["select"])
+  })
+
   it("an existing row is returned as stored", async () => {
     const db = createRouteFakeDb({
       user_challenges: [{ id: "c1", user_id: "u1", week_start: "2026-10-19", challenge_key: "thumbs_up_deep", target_count: 7, progress: 2 }],

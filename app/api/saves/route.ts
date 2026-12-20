@@ -66,7 +66,10 @@ export const POST = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
   if (!existingSave) {
     // The progress RPC no-ops without this week's row, so assign it first. Best-effort.
     try {
-      await ensureCurrentChallenge(supabase, userId)
+      // A failed assign must not skip the credit: the row usually exists already (#249).
+      await ensureCurrentChallenge(supabase, userId).catch((err) => {
+        console.error("[saves] ensure-challenge failed", err instanceof Error ? err.message : err)
+      })
       const { error: rpcError } = await supabase.rpc("rpc_increment_challenge_progress", {
         p_user_id: userId,
         p_week_start: getISOWeekStart(),

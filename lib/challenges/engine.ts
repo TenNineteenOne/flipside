@@ -103,14 +103,18 @@ export async function ensureCurrentChallenge(
 ): Promise<UserChallenge | null> {
   const weekStart = getISOWeekStart(now)
 
-  const read = () =>
-    supabase
+  // Throws on a failed read; every caller catches and logs.
+  const read = async () => {
+    const { data, error } = await supabase
       .from('user_challenges')
       .select('*')
       .eq('user_id', userId)
       .eq('week_start', weekStart)
       .limit(1)
       .maybeSingle()
+    if (error) throw new Error(`user_challenges read failed: ${error.message}`)
+    return data
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const toChallenge = (row: any): UserChallenge => ({
     id: row.id as string,
@@ -123,7 +127,7 @@ export async function ensureCurrentChallenge(
     template: CHALLENGE_TEMPLATES.find((t) => t.key === row.challenge_key) ?? null,
   })
 
-  const { data: existing } = await read()
+  const existing = await read()
   if (existing) return toChallenge(existing)
 
   const pick = pickWeeklyTemplate(weekStart)
@@ -141,7 +145,7 @@ export async function ensureCurrentChallenge(
 
   // Lost a concurrent assign: the winner's row is this week's challenge.
   if (error?.code === '23505') {
-    const { data: winner } = await read()
+    const winner = await read()
     return winner ? toChallenge(winner) : null
   }
   if (error || !inserted) return null
