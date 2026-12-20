@@ -1134,3 +1134,60 @@ describe("buildRecommendations — listening history (#242)", () => {
     expect(rows.filter((r) => r.source === "far_pool")).toHaveLength(max)
   })
 })
+
+describe("buildRecommendations — likes, saves and genres as starting artists (#245, #246)", () => {
+  const id = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000001`
+  const picks = (n: number) => Array.from({ length: n }, (_, i) => ({ user_id: "u1", name: `Pick${i}` }))
+  const save = (n: number) => ({ id: `s${n}`, user_id: "u1", artist_id: id(n) })
+  const rate = (n: number, signal: string) => ({ id: `f${n}`, user_id: "u1", artist_id: id(n), signal, deleted_at: null })
+  /** The starting artists one build asked Last.fm about. */
+  const seedsOf = async (tables: Tables) => {
+    seed(tables)
+    const asked = vi.spyOn(lastfm, "similarArtists").mockImplementation(async (n) => (n.includes("-sim") ? [] : similarRefs([0, 1, 2, 3].map((i) => `${n}-sim${i}`))))
+    await (await buildRecommendations(baseInput())).finish()
+    return [...new Set(asked.mock.calls.map(([n]) => n).filter((n) => !n.includes("-sim")))]
+  }
+
+  it("with plenty of picks, a like, a save and a chosen genre each still start the Feed", async () => {
+    tagArtists.set("techno", ["Genre0", "Genre1", "Genre2"])
+    const seeds = await seedsOf({
+      users: [{ id: "u1", selected_genres: ["techno"] }],
+      seed_artists: picks(30),
+      artists: [artistsRow(id(1), "LikedOne"), artistsRow(id(2), "SavedOne")],
+      feedback: [rate(1, "thumbs_up")],
+      saves: [save(2)],
+    })
+    expect(seeds).toHaveLength(10)
+    expect(seeds).toEqual(expect.arrayContaining(["LikedOne", "SavedOne"]))
+    expect(seeds.filter((n) => n.startsWith("Genre"))).toHaveLength(1)
+  })
+
+  it("a saved artist that was passed on does not start the Feed", async () => {
+    const seeds = await seedsOf({
+      seed_artists: picks(3),
+      artists: [artistsRow(id(1), "Regretted")],
+      feedback: [rate(1, "thumbs_down")],
+      saves: [save(1)],
+    })
+    expect(seeds).toEqual(expect.arrayContaining(["Pick0", "Pick1", "Pick2"]))
+    expect(seeds).not.toContain("Regretted")
+  })
+
+  it("the genre place goes to a chosen genre, not one filled in from history", async () => {
+    tagArtists.set("techno", ["Chosen0"])
+    tagArtists.set("jazz", Array.from({ length: 20 }, (_, i) => `Filled${i}`))
+    const liked = Array.from({ length: 10 }, (_, i) => ({ name: `Fav${i}`, plays: 300, recent: 0, allTime: true, genres: ["jazz"] }))
+    const seeds = await seedsOf({
+      users: [{ id: "u1", selected_genres: ["techno"], lastfm_taste: { at: "2026-12-20T00:00:00.000Z", count: 10, liked } }],
+      seed_artists: picks(30),
+    })
+    expect(seeds).toContain("Chosen0")
+    expect(seeds.filter((n) => n.startsWith("Filled"))).toEqual([])
+  })
+
+  it("someone with one save and nothing else still gets a wide Feed", async () => {
+    const seeds = await seedsOf({ artists: [artistsRow(id(1), "SavedOne")], saves: [save(1)] })
+    expect(seeds[0]).toBe("SavedOne")
+    expect(seeds.length).toBeGreaterThan(1) // curated artists top it up
+  })
+})

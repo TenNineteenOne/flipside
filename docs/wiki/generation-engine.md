@@ -17,18 +17,27 @@ far pool (step 10; always on).
    `users.lastfm_taste` / `statsfm_taste` (`lib/history/taste.ts`) take up to half the seed
    slots, about a third of them current favourites, drawn at random with square-root-of-plays
    odds. An artist is a favourite with 100+ lifetime plays, or in the user's top 20 with 25+, or
-   in their six-month top 20 with 10+; a thumbs-down removes it. Favourites also fill slots the rest leave empty, and curated
-   seeds join when all of these lead to fewer than 20 artists. When fewer than 5 genres are picked, the
+   in their six-month top 20 with 10+; a thumbs-down removes it. Favourites also fill slots the rest leave empty. Curated
+   seeds join when all of these lead to fewer than 20 artists and the user has history or no picks. When fewer than 5 genres are picked, the
    most played ones fill in. Favourites are never recommended back, and a card whose sources are
    all favourites carries `why.played` ("Because you play X"). Then three parallel Supabase sources:
-   `seed_artists`, a stable weekly sample of thumbs-up artists (`sampleLikes`; their names
+   `seed_artists`, a stable weekly sample of 10 thumbs-up and saved artists (one signal, #245; a
+   thumbs-down outranks a save; `sampleLikes`; their names
    are read from `artists` by id, not from `recommendation_cache`, whose old rows the nightly
    cron deletes), and Last.fm `tag.gettopartists` (`lastfm.tagTopArtists`) for **5 of the
    user's `selected_genres`, sampled at random per build** (#216; it was always the first
-   five, so a twelve-genre user was seeded from five; still 5 tag lookups). Deduped → `seedNames[]` (capped 10–15): the user's own
-   `seed_artists` come right after the history half (shuffled among themselves), then the likes + genre-tag
-   fill (shuffled) — #175 F-A; before it, ~40 genre names in one shuffled pool dropped every
-   picked seed from about half of first feeds. Picked seeds are also `knownNames` (never
+   five, so a twelve-genre user was seeded from five; still 5 tag lookups). Deduped → `seedNames[]` (10, or 15
+   with 10+ genres), shared out by `shareSeedPlaces` (`seed-places.ts`, #246; Flux's split, 2026-12-20):
+
+   | Places | History | Picked artists | Likes and saves | Chosen genres |
+   |---|---|---|---|---|
+   | 10, with history | 5 | 2 | 2 | 1 |
+   | 10, no history | – | 5 | 4 | 1 |
+   | 15, with history | 7 | 4 | 3 | 1 |
+   | 15, no history | – | 8 | 6 | 1 |
+
+   A place a group can't fill goes to picks and likes, then chosen genres, then genres filled in from
+   history, then more favourites. The genre place is only held for genres the user chose. Picked seeds are also `knownNames` (never
    recommended back), even past the cap. Each genre requests the default 20 artists (before
    #175 F15 a `.map(getTagArtistNames)` quirk passed the array index, 0..4, as the limit).
 2. **Soften gate** (`runWithSoftening`) — if the run returns `count=0`, retry with
