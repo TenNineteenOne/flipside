@@ -4,6 +4,11 @@ import { formatDuration, listSeparator, popularityLabel, whyParts, whyText } fro
 const lead = "Because you like "
 
 describe("whyParts / whyText", () => {
+  it("names what the user plays; a far pick still reads as one", () => {
+    expect(whyText({ sourceArtists: ["A", "B"], genres: [], played: true })).toBe("Because you play A and B")
+    expect(whyText({ sourceArtists: ["A"], genres: [], played: true, outsideUsual: "zouk" })).toBe("Outside your usual: zouk")
+  })
+
   it("a far pick (outsideUsual) reads Outside your usual: <genre> instead of the normal why", () => {
     const why = { sourceArtists: ["A"], genres: ["g"], outsideUsual: "zouk" }
     expect(whyParts(why)).toEqual({ lead: "Outside your usual: ", names: [], genres: ["zouk"], far: true })

@@ -23,6 +23,8 @@ export interface CardWhy {
   genres: string[]
   /** Set only on far-pool (Wander farther) picks: the genre they came from. */
   outsideUsual?: string
+  /** The source artists come from the user's listening history. */
+  played?: true
 }
 
 /**

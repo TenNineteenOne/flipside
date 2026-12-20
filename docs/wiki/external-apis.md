@@ -1,6 +1,6 @@
 ---
 title: External APIs
-updated: 2026-12-18
+updated: 2026-12-20
 related: [[music-providers]], [[spotify-dependency]], [[generation-engine]], [[api-routes]]
 ---
 
@@ -21,12 +21,12 @@ adapter, `lib/lastfm` (`lastfm.*`): key, timeouts, the `runLastfm` gate (12 conc
 | `tag.gettopartists` | top artists per genre tag (seeds, bleed, far pool) | `tagTopArtists` → `engine.ts`, `far-picks.ts` |
 | `artist.getInfo` | doorway name resolve + **genres / listener-count→popularity** | `artistInfo` → `artist-identity/lastfm-lookup.ts`, `history/id-resolver.ts` |
 | `artist.search` | onboarding typeahead | `searchArtists` → `app/api/onboarding/search` |
-| `user.getTopArtists`, `user.getRecentTracks` | listening history (opt-in) **with real play counts** (#215) | `userArtistPlays` → `history/lastfm-syncer.ts` |
+| `user.getTopArtists` (all time + `period=6month`, 500 each), `user.getRecentTracks` (200) | listening history (opt-in) **with real play counts** (#215, #242). Only the all-time list is required; error 6 = no such user, 17 = private | `userArtistPlays` → `history/pull.ts` |
 
 **Play counts (#215).** `listened_artists.play_count` holds the source's real count, so the
 Feed's "played more than 5 times" filter works after one sync. Last.fm: the all-time
-`playcount` of each of the top 200 artists; an artist only in the last 200 recent tracks gets
-the number of those tracks. stats.fm: `streams`, when it is a number. `ingestListens` stores
+`playcount` of each of the top 500 artists; an artist only in the last 200 recent tracks gets
+the number of those tracks. stats.fm: `streams`, when it is a number. `saveListens` stores
 the count on insert and only ever **raises** an existing row to it (guarded `play_count < n`
 UPDATE; the 23505 conflict fallback does the same), so rows that held the old per-sync counts
 correct themselves on the next sync and two sources never lower each other. A source with no
@@ -68,11 +68,13 @@ rolling playlist, as the Flipside-owned account ([[spotify-playlist]]).
 > apps. So `/search` now returns essentially **ID + name + image**. See [[spotify-dependency]].
 
 ## stats.fm — optional history
-Auth: none (public per-username). `GET /api/v1/users/{username}/top/artists?range=lifetime`.
-Items often embed `artist.spotifyIds[]`, so many map to Spotify IDs without a search.
-Each item's `streams` (lifetime plays; null when stats.fm has no imported history for the
-user) is stored as the play count, see Last.fm above.
-8s timeout, no breaker. `lib/history/statsfm-syncer.ts` → `ingestListens`.
+Auth: none (public per-username; the profile must be public). Undocumented: no API terms or rate
+limits were found on stats.fm or its GitHub (checked 2026-12-20; the site's terms cover personal,
+non-commercial use). `GET /api/v1/users/{username}/top/artists?range=lifetime|months&limit=500`
+(`months` = about six). Each item has `streams` (null without imported history), `artist.name`,
+`artist.genres` and `artist.externalIds.spotify`. **The Spotify ids are deliberately not used:** our
+artists are keyed by name, and an id would mint a second row for each (#168). 404 = no such user.
+8s timeout, no breaker. `lib/history/statsfm.ts` → `lib/history/pull.ts`.
 
 ## Researched but NOT integrated (candidates)
 See `docs/_sweeps/research-*.md` and [[spotify-dependency]]:

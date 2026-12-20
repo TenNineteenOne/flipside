@@ -29,10 +29,12 @@ const LOG_PREFIX: Record<ListenSource, string> = {
   statsfm: "[accumulateStatsFmHistory]",
 }
 
-// `.in()` goes in the request URL: 200 uuids (or names) per request stays well
-// under the URL length limit; 500 uuids was ~18 KB (#222).
+// `.in()` goes in the request URL: 200 uuids per request stays well under the
+// URL length limit; 500 uuids was ~18 KB (#222). Names get fewer: percent-encoded,
+// 200 Cyrillic ones were ~21 KB.
 const CHUNK = 200
-// How many play-count writes run at once.
+const NAME_CHUNK = 50
+// How many single-row writes run at once.
 const WRITE_CONCURRENCY = 8
 
 /**
@@ -42,11 +44,10 @@ const WRITE_CONCURRENCY = 8
  *  1. listens WITH a spotifyId → mint/resolve uuids via the identity doorway
  *     (rule 1: by spotify_id) → upsert keyed on `artist_id`;
  *  2. listens WITHOUT one → upsert name-only rows keyed on `lastfm_artist_name`;
- *  3. the resolve pass (`resolveUnresolvedArtistIds`) turns name-only rows into
- *     `artist_id`s. Non-blocking: a failure is logged, never thrown, so a
- *     Last.fm/DB hiccup doesn't break the sync response.
+ *  3. `resolveListens`, separately because it is slow (Last.fm lookups), turns
+ *     name-only rows into `artist_id`s. The Feed already skips name-only rows by name.
  */
-export async function ingestListens(
+export async function saveListens(
   supabase: SupabaseClient,
   userId: string,
   source: ListenSource,
@@ -72,11 +73,14 @@ export async function ingestListens(
     }
   }
   await upsertListened(supabase, userId, source, "lastfm_artist_name", names)
+}
 
+/** A failure is logged, never thrown: the rows left over are picked up by the next pull. */
+export async function resolveListens(supabase: SupabaseClient, userId: string, source: ListenSource): Promise<void> {
   try {
     await resolveUnresolvedArtistIds({ supabase, userId })
   } catch (err) {
-    console.error(`${logPrefix} Resolution pass failed:`, err instanceof Error ? err.message : err)
+    console.error(`${LOG_PREFIX[source]} Resolution pass failed:`, err instanceof Error ? err.message : err)
   }
 }
 
@@ -107,7 +111,7 @@ async function upsertListened(
   const now = new Date().toISOString()
 
   const chunkResults = await Promise.all(
-    chunked(keys).map((chunk) =>
+    chunked(keys, keyColumn === "lastfm_artist_name" ? NAME_CHUNK : CHUNK).map((chunk) =>
       supabase.from("listened_artists").select(`id, ${keyColumn}, play_count`).eq("user_id", userId).in(keyColumn, chunk),
     ),
   )
@@ -164,9 +168,9 @@ async function upsertListened(
         // via the (user_id, artist_id) unique). Retry per-row so one conflict
         // doesn't drop the batch; a per-row 23505 means the row exists → raise
         // it to this source's real count (no count: it was just counted, skip).
-        for (const row of toInsert) {
+        const retry = async (row: (typeof toInsert)[number]) => {
           const { error: rowErr } = await table().insert(row)
-          if (!rowErr) continue
+          if (!rowErr) return
           if (rowErr.code !== "23505") throw new Error(`${logPrefix} Row insert (${label}) error: ${rowErr.message}`)
           const key = (keyColumn === "artist_id" ? row.artist_id : row.lastfm_artist_name) as string
           if (plays.get(key) !== undefined) {
@@ -175,6 +179,7 @@ async function upsertListened(
             )
           }
         }
+        for (const rows of chunked(toInsert, WRITE_CONCURRENCY)) await Promise.all(rows.map(retry))
       } else {
         throw new Error(`${logPrefix} Batch insert (${label}) error: ${insertError.message}`)
       }
@@ -206,8 +211,8 @@ async function upsertListened(
   console.log(`${logPrefix} ${label} batch insert=${toInsert.length} update=${bumpIds.length + seenIds.length}`)
 }
 
-function chunked<T>(items: T[]): T[][] {
+function chunked<T>(items: T[], size = CHUNK): T[][] {
   const out: T[][] = []
-  for (let i = 0; i < items.length; i += CHUNK) out.push(items.slice(i, i + CHUNK))
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
   return out
 }

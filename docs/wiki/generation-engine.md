@@ -1,6 +1,6 @@
 ---
 title: Generation Engine (Feed)
-updated: 2026-12-18
+updated: 2026-12-20
 related: [[music-providers]], [[external-apis]], [[genre-system]], [[data-model]]
 ---
 
@@ -13,13 +13,20 @@ far pool (step 10; always on).
 
 ## Pipeline (in order)
 
-1. **Gather seeds** (`gatherSeedContext`) — three parallel Supabase sources:
+1. **Gather seeds** (`gatherSeedContext`). **Listening history first** (#242): favourites from
+   `users.lastfm_taste` / `statsfm_taste` (`lib/history/taste.ts`) take up to half the seed
+   slots, about a third of them current favourites, drawn at random with square-root-of-plays
+   odds. An artist is a favourite with 100+ lifetime plays, or in the user's top 20 with 25+, or
+   in their six-month top 20 with 10+; a thumbs-down removes it. Favourites also fill slots the rest leave empty, and curated
+   seeds join when all of these lead to fewer than 20 artists. When fewer than 5 genres are picked, the
+   most played ones fill in. Favourites are never recommended back, and a card whose sources are
+   all favourites carries `why.played` ("Because you play X"). Then three parallel Supabase sources:
    `seed_artists`, a stable weekly sample of thumbs-up artists (`sampleLikes`; their names
    are read from `artists` by id, not from `recommendation_cache`, whose old rows the nightly
    cron deletes), and Last.fm `tag.gettopartists` (`lastfm.tagTopArtists`) for **5 of the
    user's `selected_genres`, sampled at random per build** (#216; it was always the first
    five, so a twelve-genre user was seeded from five; still 5 tag lookups). Deduped → `seedNames[]` (capped 10–15): the user's own
-   `seed_artists` always come first (shuffled among themselves), then the likes + genre-tag
+   `seed_artists` come right after the history half (shuffled among themselves), then the likes + genre-tag
    fill (shuffled) — #175 F-A; before it, ~40 genre names in one shuffled pool dropped every
    picked seed from about half of first feeds. Picked seeds are also `knownNames` (never
    recommended back), even past the cap. Each genre requests the default 20 artists (before
@@ -87,7 +94,7 @@ far pool (step 10; always on).
    per-seed (8%) penalties.
 10. **Exploration budget** (`augmentWithAdjacent`) — replace the lowest-scored picks past the
     top few:
-    - **Always on, one mode:** 10 slots from position 3, filled from the **far pool** first,
+    - **Always on, one mode:** 10 slots (5 for a user with history favourites, #242) from position 3, filled from the **far pool** first,
       adjacent bleed covering any shortfall. The far pool (`lib/recommendation/far-picks.ts`)
       is the retired Explore page's Uncharted Territory + Curveballs logic, ported into Feed: 4 anchors the
       user hasn't touched (selected genres / listened genres via `artists`) and 4 leaves

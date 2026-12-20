@@ -10,7 +10,7 @@ afterEach(() => {
 
 describe("patchSettings", () => {
   it("calls PATCH /api/settings with JSON body", async () => {
-    const mockFetch = vi.fn().mockResolvedValue({ ok: true })
+    const mockFetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) })
     vi.stubGlobal("fetch", mockFetch)
 
     await patchSettings({ fameLevel: 3 })
@@ -54,7 +54,7 @@ describe("patchSettings", () => {
   })
 
   it("forwards the abort signal", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({ ok: true })
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) })
     const aborter = new AbortController()
     await patchSettings({ selectedGenres: ["jazz"] }, { signal: aborter.signal, fetchImpl })
     expect((fetchImpl.mock.calls[0][1] as RequestInit).signal).toBe(aborter.signal)

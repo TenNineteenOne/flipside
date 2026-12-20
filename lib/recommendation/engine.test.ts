@@ -7,11 +7,11 @@ import {
   augmentWithAdjacent,
   fetchAdjacentPool,
   runWithSoftening,
-  withinBudget,
   FAR_WAIT_BUDGET_MS,
   type RunPipelineOpts,
   type PipelineRun,
 } from "./engine"
+import { withinBudget } from "@/lib/within-budget"
 import type { ScoredArtist } from "./types"
 import type { Artist, ArtistWithTracks } from "@/lib/music-provider/types"
 import type { SimilarArtistRef } from "@/lib/lastfm"

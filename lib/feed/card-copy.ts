@@ -10,12 +10,12 @@ export interface WhyParts {
   far?: true
 }
 
-type Why = { sourceArtists: readonly string[]; genres: readonly string[]; outsideUsual?: string }
+type Why = { sourceArtists: readonly string[]; genres: readonly string[]; outsideUsual?: string; played?: boolean }
 
 /** The "why" sentence as parts, or null when there is nothing to say. A far pick reads "Outside your usual: <genre>". */
 export function whyParts(why: Why): WhyParts | null {
   if (why.outsideUsual) return { lead: "Outside your usual: ", names: [], genres: [why.outsideUsual], far: true }
-  if (why.sourceArtists.length > 0) return { lead: "Because you like ", names: [...why.sourceArtists], genres: [] }
+  if (why.sourceArtists.length > 0) return { lead: why.played ? "Because you play " : "Because you like ", names: [...why.sourceArtists], genres: [] }
   if (why.genres.length > 0) return { lead: "Because you like ", names: [], genres: [...why.genres] }
   return null
 }

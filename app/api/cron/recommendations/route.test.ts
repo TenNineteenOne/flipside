@@ -5,6 +5,9 @@ let db: ReturnType<typeof createRouteFakeDb>
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => db.client }))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn() }))
 
+const refreshStaleHistories = vi.fn(async (..._args: unknown[]) => 0)
+vi.mock("@/lib/history/pull", () => ({ refreshStaleHistories: (...args: unknown[]) => refreshStaleHistories(...args) }))
+
 import { GET } from "./route"
 
 const DAY = 86_400_000
@@ -43,6 +46,15 @@ describe("GET /api/cron/recommendations (#175 F6b)", () => {
     expect(Object.keys(byId).sort()).toEqual(["live", "old"])
     expect(byId.old).toBe(iso(now - 10 * DAY))
     expect(Date.parse(byId.live)).toBeLessThanOrEqual(Date.now())
+  })
+
+  it("refreshes month-old listening histories, with a time limit (#242)", async () => {
+    db = fakeDb({ recommendation_cache: [] })
+    const start = Date.now()
+    refreshStaleHistories.mockClear()
+    await call()
+    expect(refreshStaleHistories).toHaveBeenCalledOnce()
+    expect(refreshStaleHistories.mock.calls[0][1]).toBeGreaterThan(start)
   })
 
   it("deletes login_attempts rows older than 24 hours and keeps recent ones", async () => {

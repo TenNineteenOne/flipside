@@ -1,5 +1,10 @@
 import { apiError } from "@/lib/errors"
 import { withCronRoute } from "@/lib/api/with-authed-route"
+import { refreshStaleHistories } from "@/lib/history/pull"
+
+export const maxDuration = 300
+/** No history pull starts after this, so the last one fits in what is left of maxDuration. */
+const REFRESH_BUDGET_MS = 180_000
 
 export const GET = withCronRoute("cron", async ({ supabase }) => {
   const now = new Date()
@@ -56,6 +61,10 @@ export const GET = withCronRoute("cron", async ({ supabase }) => {
     console.error("[cron/recommendations] login_attempts delete error:", attemptsErr.message)
     // Don't fail the whole job — the cache cleanup already ran.
   }
+
+  // Step 4: monthly refresh of connected listening histories (#242).
+  const refreshed = await refreshStaleHistories(supabase, now.getTime() + REFRESH_BUDGET_MS)
+  console.log(`[cron/recommendations] refreshed ${refreshed} listening histories`)
 
   const expiredCount = expiredRows?.length ?? 0
   const deletedCount = typeof deleted === "number" ? deleted : 0

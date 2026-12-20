@@ -1033,3 +1033,104 @@ describe("buildRecommendations — re-queued rows are not new (count)", () => {
     expect(new Date(row.created_at).getTime()).toBeGreaterThan(Date.now() - 3 * 24 * 60 * 60 * 1000)
   })
 })
+
+describe("buildRecommendations — listening history (#242)", () => {
+  const fav = (name: string, o: object = {}) => ({ name, plays: 300, recent: 0, allTime: true, genres: [], ...o })
+  const taste = (...liked: object[]) => ({ at: "2026-12-20T00:00:00.000Z", count: liked.length, liked })
+  const user = (o: object) => [{ id: "u1", selected_genres: [], lastfm_taste: null, statsfm_taste: null, ...o }]
+  const similarTo = (seeds: string[], n = 8) => {
+    for (const s of seeds) lf.similars.set(s, similarRefs(Array.from({ length: n }, (_, i) => `${s}-sim${i}`)))
+  }
+  const build = async () => {
+    await (await buildRecommendations(baseInput())).finish()
+    return cacheRows()
+  }
+
+  it("a user with nothing but history gets artists like the ones they play, and the card says so", async () => {
+    seed({ users: user({ statsfm_taste: taste(fav("Fav1"), fav("Fav2")) }) })
+    similarTo(["Fav1", "Fav2"])
+    lf.similars.get("Fav1")!.push({ name: "Fav2", match: 0.5 })
+    const rows = await build()
+    expect(rows.length).toBeGreaterThan(5)
+    for (const r of rows) {
+      expect(r.why.played).toBe(true)
+      expect(["Fav1", "Fav2"]).toContain(r.why.sourceArtists[0])
+      expect(["Fav1", "Fav2"]).not.toContain(r.artist_data.name)
+    }
+  })
+
+  it("history takes half the seeds and the user's own picks keep the rest", async () => {
+    const favs = Array.from({ length: 30 }, (_, i) => `Fav${i}`)
+    const picks = Array.from({ length: 12 }, (_, i) => `Pick${i}`)
+    seed({ users: user({ lastfm_taste: taste(...favs.map((n) => fav(n))) }), seed_artists: picks.map((name) => ({ user_id: "u1", name })) })
+    similarTo([...favs, ...picks], 2)
+    const asked = vi.spyOn(lastfm, "similarArtists")
+    await build()
+    const seeds = new Set(asked.mock.calls.map(([n]) => n).filter((n) => !n.includes("-sim")))
+    expect([...seeds].filter((n) => n.startsWith("Fav"))).toHaveLength(5)
+    expect([...seeds].filter((n) => n.startsWith("Pick"))).toHaveLength(5)
+  })
+
+  it("the history half is mostly lifetime favourites, also when there are plenty of recent ones", async () => {
+    const old = Array.from({ length: 30 }, (_, i) => `Old${i}`)
+    const fresh = Array.from({ length: 20 }, (_, i) => `New${i}`)
+    const picks = Array.from({ length: 12 }, (_, i) => `Pick${i}`)
+    seed({
+      users: user({ lastfm_taste: taste(...old.map((n) => fav(n)), ...fresh.map((n) => fav(n, { recent: 30, allTime: false }))) }),
+      seed_artists: picks.map((name) => ({ user_id: "u1", name })),
+    })
+    similarTo([...old, ...fresh, ...picks], 2)
+    const asked = vi.spyOn(lastfm, "similarArtists")
+    await build()
+    const seeds = new Set(asked.mock.calls.map(([n]) => n).filter((n) => !n.includes("-sim")))
+    expect([...seeds].filter((n) => n.startsWith("Old"))).toHaveLength(3)
+    expect([...seeds].filter((n) => n.startsWith("New"))).toHaveLength(2)
+  })
+
+  it("a favourite under another spelling is not recommended back", async () => {
+    seed({ users: user({ statsfm_taste: taste(fav("Fav1"), fav("Tyler, The Creator")) }) })
+    similarTo(["Fav1"])
+    lf.similars.get("Fav1")!.push({ name: "Tyler the Creator", match: 0.5 })
+    const rows = await build()
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.map((r) => r.artist_data.name)).not.toContain("Tyler the Creator")
+  })
+
+  it.each([[2, 0], [25, 23]])("one niche favourite with %i similar artists, %i of them known, still gets a full feed", async (similar, knownCount) => {
+    seed({
+      users: user({ statsfm_taste: taste(fav("Niche")) }),
+      listened_artists: Array.from({ length: knownCount }, (_, i) => ({ id: `l${i}`, user_id: "u1", artist_id: null, lastfm_artist_name: `Niche-sim${i}`, play_count: 20 })),
+    })
+    similarTo(["Niche"], similar)
+    const known = lf.similars.get("Niche")!
+    vi.spyOn(lastfm, "similarArtists").mockImplementation(async (n) =>
+      n === "Niche" ? known : n.includes("-sim") ? [] : similarRefs(Array.from({ length: 8 }, (_, i) => `${n}-sim${i}`)))
+    const rows = await build()
+    expect(rows.length).toBeGreaterThanOrEqual(20)
+    expect(rows.filter((r) => r.why.played)).toHaveLength(2)
+  })
+
+  it("a thumbs-down outranks any play count", async () => {
+    const id = "00000001-0000-4000-8000-000000000001"
+    seed({
+      users: user({ statsfm_taste: taste(fav("Hated", { plays: 9999 }), fav("Fav1")) }),
+      artists: [artistsRow(id, "hated")],
+      feedback: [{ id: "f1", user_id: "u1", artist_id: id, signal: "thumbs_down", deleted_at: null }],
+    })
+    similarTo(["Hated", "Fav1"])
+    const rows = await build()
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.every((r) => r.why.sourceArtists[0] === "Fav1")).toBe(true)
+  })
+
+  it.each([[true, 5], [false, 10]])("history=%s → at most %i of the feed from outside the user's usual", async (hasHistory, max) => {
+    seed({
+      users: user({ statsfm_taste: hasHistory ? taste(fav("Seed")) : null }),
+      seed_artists: [{ user_id: "u1", name: "Seed" }, { user_id: "u1", name: "Seed2" }, { user_id: "u1", name: "Seed3" }],
+    })
+    similarTo(["Seed", "Seed2", "Seed3"], 14)
+    lf.tags = (tag) => Array.from({ length: 40 }, (_, i) => `${tag}-far${i}`)
+    const rows = await build()
+    expect(rows.filter((r) => r.source === "far_pool")).toHaveLength(max)
+  })
+})

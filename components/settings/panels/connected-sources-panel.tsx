@@ -4,7 +4,23 @@ import { useState, type KeyboardEvent } from "react"
 import { toast } from "sonner"
 import { hexToRgba } from "@/lib/color-utils"
 import { patchSettings } from "@/lib/settings/patch-settings"
+import { sourceErrorText, type SourceStatus } from "@/lib/history/source-status"
 import { MINT, LASTFM_RED, STATSFM_PURPLE } from "@/lib/settings/colors"
+
+/** "connected · @me · 500 artists · updated Dec 20". UTC, so the server and the browser agree. */
+function statusLine(username: string, status: SourceStatus | null): string {
+  const parts = [status?.error && !status.at ? "no history yet" : "connected", `@${username}`]
+  if (status?.at) {
+    parts.push(`${status.count} artists`)
+    parts.push(`updated ${new Date(status.at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`)
+  }
+  return parts.join(" · ")
+}
+
+function SourceProblem({ status, label }: { status: SourceStatus | null; label: string }) {
+  if (!status?.error) return null
+  return <div style={{ fontSize: 11.5, lineHeight: 1.4, marginTop: 4, color: "var(--dislike)" }}>{sourceErrorText(status.error, label)}</div>
+}
 
 /**
  * One source username field: `draft` is the input, `saved` the last value the
@@ -14,21 +30,30 @@ import { MINT, LASTFM_RED, STATSFM_PURPLE } from "@/lib/settings/colors"
  */
 function useSourceUsername(
   initial: string | null,
-  key: "lastfmUsername" | "statsfmUsername",
+  initialStatus: SourceStatus | null,
+  source: "lastfm" | "statsfm",
   label: string,
 ) {
+  const [status, setStatus] = useState(initialStatus)
   const [draft, setDraft] = useState(initial ?? "")
   const [saved, setSaved] = useState(initial ?? "")
+  const [saving, setSaving] = useState(false)
 
   async function onBlur() {
     const trimmed = draft.trim()
-    if (trimmed === saved) return
+    if (saving || trimmed === saved) return
+    setSaving(true)
     try {
-      await patchSettings({ [key]: trimmed })
+      const { history } = await patchSettings({ [`${source}Username`]: trimmed })
+      const pulled = history?.[source] ?? null
       setSaved(trimmed)
-      toast.success(`${label} username saved`)
+      setStatus(pulled)
+      if (pulled?.error) toast.error(sourceErrorText(pulled.error, label))
+      else toast.success(`${label} username saved`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : `Failed to save ${label} username`)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -37,22 +62,27 @@ function useSourceUsername(
     if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur()
   }
 
-  return { draft, setDraft, saved, onBlur, onKeyDown }
+  /** Sync acts on the saved name, so it waits for an edited one to be saved. */
+  const canSync = saved.length > 0 && !saving && draft.trim() === saved
+
+  return { draft, setDraft, saved, saving, canSync, status, setStatus, onBlur, onKeyDown }
 }
 
 interface ConnectedSourcesPanelProps {
   initialLastfmUsername: string | null
   initialStatsfmUsername: string | null
-  initialLastfmArtistCount: number
+  initialLastfmStatus: SourceStatus | null
+  initialStatsfmStatus: SourceStatus | null
 }
 
 export function ConnectedSourcesPanel({
   initialLastfmUsername,
   initialStatsfmUsername,
-  initialLastfmArtistCount,
+  initialLastfmStatus,
+  initialStatsfmStatus,
 }: ConnectedSourcesPanelProps) {
-  const lastfm = useSourceUsername(initialLastfmUsername, "lastfmUsername", "Last.fm")
-  const statsfm = useSourceUsername(initialStatsfmUsername, "statsfmUsername", "stats.fm")
+  const lastfm = useSourceUsername(initialLastfmUsername, initialLastfmStatus, "lastfm", "Last.fm")
+  const statsfm = useSourceUsername(initialStatsfmUsername, initialStatsfmStatus, "statsfm", "stats.fm")
   const [syncingSource, setSyncingSource] = useState<null | "lastfm" | "statsfm">(null)
 
   // Status + Sync reflect what the server has, not an unsaved/rejected draft.
@@ -61,8 +91,7 @@ export function ConnectedSourcesPanel({
 
   async function handleSync(source: "lastfm" | "statsfm") {
     if (syncingSource) return
-    if (source === "lastfm" && !isConnected) return
-    if (source === "statsfm" && !isStatsfmConnected) return
+    if (!(source === "lastfm" ? lastfm : statsfm).canSync) return
     setSyncingSource(source)
     try {
       const res = await fetch("/api/history/accumulate", {
@@ -70,10 +99,9 @@ export function ConnectedSourcesPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ source }),
       })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error((data as { error?: string }).error ?? "Sync failed")
-      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string; history?: SourceStatus }
+      if (data.history) (source === "lastfm" ? lastfm : statsfm).setStatus(data.history)
+      if (!res.ok) throw new Error(data.error ?? "Sync failed")
       toast.success(`${source === "lastfm" ? "Last.fm" : "stats.fm"} sync complete`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Sync failed")
@@ -111,19 +139,21 @@ export function ConnectedSourcesPanel({
               className="mono"
               style={{
                 fontSize: 11,
-                color: isConnected ? MINT : "var(--text-muted)",
+                color: isConnected && !lastfm.status?.error ? MINT : "var(--text-muted)",
               }}
             >
               {isConnected
-                ? `connected · @${lastfm.saved}${lastfm.saved === (initialLastfmUsername ?? "") ? ` · ${initialLastfmArtistCount} artists` : ""}`
+                ? statusLine(lastfm.saved, lastfm.status)
                 : "not connected"}
             </div>
+            <SourceProblem status={lastfm.status} label="Last.fm" />
             <div className="field" style={{ height: 40, marginTop: 8 }}>
               <input
                 type="text"
                 aria-label="Last.fm username"
                 placeholder="your-lastfm-username"
                 value={lastfm.draft}
+                readOnly={lastfm.saving}
                 onChange={(e) => lastfm.setDraft(e.target.value)}
                 onBlur={lastfm.onBlur}
                 onKeyDown={lastfm.onKeyDown}
@@ -133,8 +163,8 @@ export function ConnectedSourcesPanel({
           <button
             className="btn btn-sm"
             onClick={() => handleSync("lastfm")}
-            disabled={syncingSource !== null || !isConnected}
-            style={{ flexShrink: 0, opacity: !isConnected ? 0.4 : 1 }}
+            disabled={syncingSource !== null || !lastfm.canSync}
+            style={{ flexShrink: 0, opacity: lastfm.canSync ? 1 : 0.4 }}
           >
             {syncingSource === "lastfm" ? "Syncing…" : "Sync now"}
           </button>
@@ -166,19 +196,21 @@ export function ConnectedSourcesPanel({
               className="mono"
               style={{
                 fontSize: 11,
-                color: isStatsfmConnected ? MINT : "var(--text-muted)",
+                color: isStatsfmConnected && !statsfm.status?.error ? MINT : "var(--text-muted)",
               }}
             >
               {isStatsfmConnected
-                ? `connected · @${statsfm.saved}`
+                ? statusLine(statsfm.saved, statsfm.status)
                 : "not connected"}
             </div>
+            <SourceProblem status={statsfm.status} label="stats.fm" />
             <div className="field" style={{ height: 40, marginTop: 8 }}>
               <input
                 type="text"
                 aria-label="stats.fm username"
                 placeholder="your-statsfm-username"
                 value={statsfm.draft}
+                readOnly={statsfm.saving}
                 onChange={(e) => statsfm.setDraft(e.target.value)}
                 onBlur={statsfm.onBlur}
                 onKeyDown={statsfm.onKeyDown}
@@ -188,8 +220,8 @@ export function ConnectedSourcesPanel({
           <button
             className="btn btn-sm"
             onClick={() => handleSync("statsfm")}
-            disabled={syncingSource !== null || !isStatsfmConnected}
-            style={{ flexShrink: 0, opacity: !isStatsfmConnected ? 0.4 : 1 }}
+            disabled={syncingSource !== null || !statsfm.canSync}
+            style={{ flexShrink: 0, opacity: statsfm.canSync ? 1 : 0.4 }}
           >
             {syncingSource === "statsfm" ? "Syncing…" : "Sync now"}
           </button>
@@ -199,6 +231,7 @@ export function ConnectedSourcesPanel({
           className="muted"
           style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}
         >
+          We find artists like the ones you play most, and skip the ones you already know. Updated every month.
           Usernames are stored encrypted.
         </div>
       </div>

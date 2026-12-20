@@ -1,12 +1,12 @@
 ---
 title: Data Model (Supabase)
-updated: 2026-12-19
+updated: 2026-12-20
 related: [[auth-and-session]], [[generation-engine]], [[api-routes]]
 ---
 
 # Data Model (Supabase)
 
-Postgres on Supabase, migrations in `supabase/migrations/` (`0001`–`0047`; `0043` and `0045` applied to production 2026-11-29, `0044` on 2026-12-03, by the owner in the Supabase SQL Editor). **All tables
+Postgres on Supabase, migrations in `supabase/migrations/` (`0001`–`0048`; `0043` and `0045` applied to production 2026-11-29, `0044` on 2026-12-03, `0048` on 2026-12-20, by the owner in the Supabase SQL Editor). **All tables
 have RLS enabled.** The service-role key bypasses RLS; most privileged writes go through
 `createServiceClient()` (see [[auth-and-session]]).
 
@@ -43,13 +43,14 @@ Key columns: `id` (uuid PK), `username_hash` (unique HMAC), `spotify_id` (legacy
 `preferred_music_platform` (`spotify`|`apple_music`|`youtube_music`),
 `selected_genres` (text[]), encrypted `lastfm_username`/`statsfm_username`, and cooldown
 timestamps (`last_generated_at`, `last_accumulated_lastfm_at`,
-`last_accumulated_statsfm_at`, `onboarding_completed_at`). See [[settings-and-discovery]].
+`last_accumulated_statsfm_at`, `onboarding_completed_at`). `lastfm_taste` / `statsfm_taste`
+(jsonb, 0048): the last pull's status and the user's favourites, `StoredTaste` in `lib/history/taste.ts`. See [[settings-and-discovery]].
 Retired by 0042 but kept one release for rollback (never read or written by the app):
 `play_threshold` (reset to 5 for all rows), `popularity_curve`, `underground_mode`,
 `deep_discovery`.
 
 ### `listened_artists` — accumulated history
-Written by `lib/history/ingest.ts` (`ingestListens`) from Last.fm and stats.fm. Columns:
+Written by `lib/history/ingest.ts` (`saveListens`) from Last.fm and stats.fm. Columns:
 `user_id`, `artist_id` (uuid FK, nullable until resolved), `lastfm_artist_name` (nullable;
 set on name-only rows), `source` (`lastfm`|`statsfm`; legacy rows may carry
 `spotify_recent`|`spotify_top`), `play_count`, `last_seen_at`, `id_resolution_attempted_at`.

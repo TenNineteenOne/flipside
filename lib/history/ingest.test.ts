@@ -6,7 +6,13 @@ vi.mock("@/lib/lastfm", () => ({
   lastfm: { artistInfo: (...args: unknown[]) => artistInfo(...args) },
 }))
 
-import { ingestListens } from "./ingest"
+import { resolveListens, saveListens } from "./ingest"
+
+/** A whole pull's worth, the way lib/history/pull.ts runs it. */
+const ingestListens = async (...a: Parameters<typeof saveListens>) => {
+  await saveListens(...a)
+  await resolveListens(a[0], a[1], a[2])
+}
 import { createFakeSupabase, type Row, type Tables } from "@/lib/recommendation/__fixtures__/fake-supabase"
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
