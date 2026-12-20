@@ -54,7 +54,7 @@ export async function getHistoryPage(
     return { history: [], hasMore: false }
   }
 
-  const [{ data: feedback }, { data: saves }] = await Promise.all([
+  const [{ data: feedback }, { data: saves }, { data: artists }] = await Promise.all([
     supabase
       .from("feedback")
       .select("artist_id, signal")
@@ -66,12 +66,16 @@ export async function getHistoryPage(
       .select("artist_id")
       .eq("user_id", userId)
       .in("artist_id", seenArtistIds),
+    // The snapshot predates a later-filled picture and colour (#167).
+    supabase.from("artists").select("id, image_url, artist_color").in("id", seenArtistIds),
   ])
 
   const feedbackMap = new Map<string, string>()
   for (const f of feedback ?? []) {
     feedbackMap.set(f.artist_id, f.signal)
   }
+
+  const artistMap = new Map((artists ?? []).map((a) => [a.id as string, a]))
 
   const savedSet = new Set((saves ?? []).map((s) => s.artist_id))
 
@@ -82,14 +86,16 @@ export async function getHistoryPage(
       : rec.skip_at
         ? "dismissed"
         : "skip"
+    const artist = artistMap.get(rec.artist_id as string)
+    const snapshot = pickHistoryArtist(rec.artist_data)
     return {
       artist_id: rec.artist_id,
       // Only the keys HistoryEntry declares: the stored blob (tracks etc.)
       // would otherwise ride along in the RSC payload and /api/history.
-      artist_data: pickHistoryArtist(rec.artist_data),
+      artist_data: snapshot && { ...snapshot, imageUrl: snapshot.imageUrl || artist?.image_url || null },
       score: rec.score,
       why: rec.why,
-      artist_color: liftArtistColor(rec.artist_data),
+      artist_color: artist?.artist_color ?? liftArtistColor(rec.artist_data),
       seen_at: rec.seen_at,
       signal,
       bookmarked: savedSet.has(rec.artist_id),

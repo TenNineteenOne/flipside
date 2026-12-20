@@ -1,3 +1,5 @@
+import { after } from "next/server"
+import { fillArtistPictures } from "@/lib/feed/artist-pictures"
 import { apiError, dbError } from "@/lib/errors"
 import { createServiceClient } from "@/lib/supabase/server"
 import { validateSeedArtists } from "@/lib/seed-artist-validation"
@@ -41,6 +43,8 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }) => {
     console.error("[onboarding/seeds] upsert error:", error.message)
     return apiError("Failed to save seed artists", 500)
   }
+
+  after(() => fillArtistPictures(supabase, rows.map((r) => r.artist_id), { lookUp: true }))
 
   return Response.json({ success: true })
 })

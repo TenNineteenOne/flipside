@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { safeAuth } from "@/lib/auth"
 import { createServiceClient } from "@/lib/supabase/server"
 import { getCachedUser } from "@/lib/user-cache"
+import { readPickedArtists } from "@/lib/feed/artist-pictures"
 import { getPlaylistState } from "@/lib/playlist/state"
 import { SettingsForm } from "@/components/settings/settings-form"
 import { DEFAULT_MUSIC_PLATFORM, isMusicPlatform } from "@/lib/music-links"
@@ -26,11 +27,7 @@ export default async function SettingsPage() {
       .select("lastfm_taste, statsfm_taste")
       .eq("id", userId)
       .maybeSingle(),
-    supabase
-      .from("seed_artists")
-      .select("artist_id, name, image_url")
-      .eq("user_id", userId)
-      .order("added_at", { ascending: true }),
+    readPickedArtists(supabase, userId),
     getPlaylistState(supabase, userId),
   ])
 
@@ -52,10 +49,8 @@ export default async function SettingsPage() {
     t ? { at: t.at, count: t.count, error: t.error } : null
 
   const seedArtists = (seedArtistsData ?? []).map((r) => ({
-    id: r.artist_id,
-    name: r.name,
+    ...r,
     genres: [] as string[],
-    imageUrl: r.image_url,
     popularity: 0,
   }))
 

@@ -7,6 +7,8 @@ let db: ReturnType<typeof createRouteFakeDb>
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => db.client }))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })) }))
 
+vi.mock("next/server", async (orig) => ({ ...(await orig<object>()), after: () => {} }))
+
 import { POST } from "./route"
 
 const artist = (id = randomUUID()) => ({ id, name: `A ${id.slice(0, 4)}`, imageUrl: null })
