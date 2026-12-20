@@ -231,7 +231,7 @@ export function ConnectedSourcesPanel({
           className="muted"
           style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}
         >
-          We find artists like the ones you play most, and skip the ones you already know. Updated every month.
+          We find artists like the ones you played most this past year, and skip the ones you already know. Updated every week.
           Usernames are stored encrypted.
         </div>
       </div>

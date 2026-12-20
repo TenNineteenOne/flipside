@@ -15,12 +15,14 @@ far pool (step 10; always on).
 
 1. **Gather seeds** (`gatherSeedContext`). **Listening history first** (#242): favourites from
    `users.lastfm_taste` / `statsfm_taste` (`lib/history/taste.ts`) take up to half the seed
-   slots, about a third of them current favourites, drawn at random with square-root-of-plays
-   odds. An artist is a favourite with 100+ lifetime plays, or in the user's top 20 with 25+, or
-   in their six-month top 20 with 10+. A thumbs-down (by name key) removes a favourite, a save or a genre's
+   slots, drawn at random with odds in proportion to their score. The score is plays in the past year
+   with the last six months counted three times; the 50 best with 5+ plays are the **current** favourites.
+   Artists with 100+ lifetime plays, or in the lifetime top 20 with 25+, that are not current are **old**
+   favourites (score 0): known, never recommended back, and only used to start a Feed when places stay
+   empty. Lifetime plays used to decide most slots, so people got artists they had stopped playing. A thumbs-down (by name key) removes a favourite, a save or a genre's
    artist from the starting artists. Favourites also fill slots the rest leave empty. Curated
    seeds join when all of these lead to fewer than 20 artists, unresolved names included. When fewer than 5 genres are picked, the
-   most played ones fill in. Favourites are never recommended back, and a card whose sources are
+   genres of their current favourites fill in. Favourites are never recommended back, and a card whose sources are
    all favourites carries `why.played` ("Because you play X"). Then three parallel Supabase sources:
    `seed_artists`, a stable weekly sample of 10 thumbs-up and saved artists (one signal, #245; `sampleLikes`; their names
    are read from `artists` by id, not from `recommendation_cache`, whose old rows the nightly

@@ -21,7 +21,7 @@ import { shareSeedPlaces } from './seed-places'
 import { fetchFarNames, loadListenedGenres, type FarName } from './far-picks'
 import { loadPassCut, withCut, withoutCut, type PassCut } from './pass-cut'
 import { artistNameKey } from '@/lib/artist-identity/name-key'
-import { fillGenres, mergeLiked, sampleHistorySeeds, type LikedArtist, type StoredTaste } from '@/lib/history/taste'
+import { currentFavourites, fillGenres, mergeLiked, sampleHistorySeeds, type LikedArtist, type StoredTaste } from '@/lib/history/taste'
 import { withinBudget } from '@/lib/within-budget'
 
 /** Soft penalty applied to candidates whose popularity > 50. */
@@ -153,7 +153,8 @@ async function gatherSeedContext(
   )
 
   const cap = seedCapFor(userGenres)
-  const history = sampleHistorySeeds(liked, Math.floor(cap / 2))
+  // Old favourites only fill places nothing else wants.
+  const history = sampleHistorySeeds(currentFavourites(liked), Math.floor(cap / 2))
   // Genres filled in from history don't hold the chosen genres' place.
   const genreNames = (chosen: boolean) =>
     shuffle([...new Set(genreBatches.filter((_, i) => chosenGenres.includes(topGenres[i]) === chosen).flat())].filter(allowed))

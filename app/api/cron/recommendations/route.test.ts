@@ -48,7 +48,7 @@ describe("GET /api/cron/recommendations (#175 F6b)", () => {
     expect(Date.parse(byId.live)).toBeLessThanOrEqual(Date.now())
   })
 
-  it("refreshes month-old listening histories, with a time limit (#242)", async () => {
+  it("refreshes week-old listening histories, with a time limit (#242)", async () => {
     db = fakeDb({ recommendation_cache: [] })
     const start = Date.now()
     refreshStaleHistories.mockClear()

@@ -65,7 +65,7 @@ export const GET = withCronRoute("cron", async ({ supabase }) => {
     // Don't fail the whole job — the cache cleanup already ran.
   }
 
-  // Step 4: monthly refresh of connected listening histories (#242).
+  // Step 4: weekly refresh of connected listening histories (#242).
   const refreshed = await refreshStaleHistories(supabase, now.getTime() + REFRESH_BUDGET_MS)
   console.log(`[cron/recommendations] refreshed ${refreshed} listening histories`)
 

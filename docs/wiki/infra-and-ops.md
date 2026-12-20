@@ -29,7 +29,7 @@ Four jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
 `lib/api/with-authed-route.ts`):
 - `GET /api/cron/mb-backfill` at `0 4 * * *` (04:00 UTC): fills missing external ids on
   `artists` (`spotify_id`, `mbid`, `apple_id`, `deezer_id`) from MusicBrainz, up to 120 artists a run.
-- `GET /api/cron/recommendations` at `0 3 * * *` (03:00 UTC): refreshes month-old listening histories (max 10 a night), fills artist pictures and colours (below), expires unseen recs >3 days,
+- `GET /api/cron/recommendations` at `0 3 * * *` (03:00 UTC): refreshes week-old listening histories (max 10 a night), fills artist pictures and colours (below), expires unseen recs >3 days,
   hard-deletes rows expired >30 days via `rpc_prune_recommendation_cache` (migration 0045),
   keeping `skip_at` permanent dismissals and seen rows whose artist the user liked, passed or
   saved (#219, so History keeps them). On a database without 0045 the RPC call fails and the job

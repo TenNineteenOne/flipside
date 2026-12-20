@@ -1,4 +1,4 @@
-/** Pulls a connected source's listening history: at connect, on "Sync now", and monthly from the nightly cron. */
+/** Pulls a connected source's listening history: at connect, on "Sync now", and weekly from the nightly cron. */
 import { claimCooldown } from "@/lib/cooldown"
 import { decryptUsername } from "@/lib/crypto/username"
 import { resolveListens, saveListens, type ListenSource } from "@/lib/history/ingest"
@@ -13,7 +13,7 @@ type SupabaseClient = ReturnType<typeof createServiceClient>
 /** Shortest wait between two pulls of one source. */
 export const PULL_COOLDOWN_MS = 15 * 60_000
 const FAILED_PULL_WAIT_MS = 60_000
-const REFRESH_AFTER_MS = 30 * 86_400_000
+const REFRESH_AFTER_MS = 7 * 86_400_000
 /** Pulls per night; a pull is a few requests plus up to a few hundred cached Last.fm lookups. */
 const REFRESH_PER_NIGHT = 10
 /** Favourites whose genres are looked up when the source gives none. */
@@ -84,7 +84,7 @@ async function finishPull(
 ): Promise<void> {
   try {
     // Genres first: the next Feed uses them, and the ids can take minutes.
-    const missing = taste.liked.filter((a) => a.genres.length === 0).sort((a, b) => b.plays - a.plays).slice(0, GENRE_LOOKUPS)
+    const missing = taste.liked.filter((a) => a.genres.length === 0).sort((a, b) => b.score - a.score || b.plays - a.plays).slice(0, GENRE_LOOKUPS)
     if (missing.length > 0) {
       await Promise.all(missing.map(async (a) => {
         a.genres = pickerTags((await lastfm.artistInfo(a.name).catch(() => null))?.genres ?? [])
@@ -98,7 +98,7 @@ async function finishPull(
   }
 }
 
-/** Nightly: re-pull the sources whose last good pull is over a month old, oldest first. Returns how many ran. */
+/** Nightly: re-pull the sources whose last good pull is over a week old (or has no scores yet), oldest first. Returns how many ran. */
 export async function refreshStaleHistories(supabase: SupabaseClient, stopAt: number): Promise<number> {
   // shortcut: reads every connected user's favourites (PostgREST caps it at 1000 users); move the filter into SQL past a few hundred.
   const { data, error } = await supabase
@@ -117,7 +117,7 @@ export async function refreshStaleHistories(supabase: SupabaseClient, stopAt: nu
       stored: u[`${source}_username`] as string | null,
       taste: u[`${source}_taste`] as StoredTaste | null,
     })))
-    .filter((d) => d.stored && (d.taste?.at ?? "") < cutoff)
+    .filter((d) => d.stored && ((d.taste?.at ?? "") < cutoff || d.taste?.liked?.some((a) => a.score === undefined)))
     // A source that keeps failing goes last, so it can't use up every night's turns.
     .sort((a, b) => Number(!!a.taste?.error) - Number(!!b.taste?.error) || (a.taste?.at ?? "").localeCompare(b.taste?.at ?? ""))
 

@@ -165,7 +165,7 @@ describe("PATCH /api/settings connecting a source (#242)", () => {
     try {
       pullHistory.mockReturnValue(new Promise(() => {}))
       const pending = call({ statsfmUsername: "new" })
-      await vi.advanceTimersByTimeAsync(2100)
+      await vi.advanceTimersByTimeAsync(8100)
       expect(await (await pending).json()).toEqual({ success: true, history: {} })
     } finally {
       vi.useRealTimers()
