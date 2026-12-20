@@ -7,6 +7,9 @@ const TTL_MS = 7 * 24 * 60 * 60 * 1000
 // is rechecked within the day — but long enough that obscure leaf tags don't
 // re-hit Last.fm on every generation. Transient *failures* (timeout / non-2xx) are never cached at all.
 const NEG_TTL_MS = 12 * 60 * 60 * 1000
+// The payload column is NOT NULL, so "not found" needs a value. It must be falsy: a
+// rolled-back build reads any truthy payload as a real artist.
+const NOT_FOUND = false
 
 // Within-request memoization. Clears on every server cold start; the Supabase
 // table is the durable layer. Guards against duplicate Last.fm fetches inside
@@ -46,18 +49,16 @@ async function readCacheRow(kind: Kind, key: string): Promise<CacheRow | null> {
   }
 }
 
+// Throws on a refused write; `writeBehind` logs it.
 async function writeCacheRow(kind: Kind, key: string, payload: unknown): Promise<void> {
-  try {
-    const supabase = createServiceClient()
-    await supabase
-      .from('lastfm_cache')
-      .upsert(
-        { kind, key, payload, fetched_at: new Date().toISOString() },
-        { onConflict: 'kind,key' },
-      )
-  } catch {
-    // Cache writes are best-effort — failure to persist does not affect the call path.
-  }
+  const supabase = createServiceClient()
+  const { error } = await supabase
+    .from('lastfm_cache')
+    .upsert(
+      { kind, key, payload, fetched_at: new Date().toISOString() },
+      { onConflict: 'kind,key' },
+    )
+  if (error) throw new Error(error.message)
 }
 
 /** PostgREST encodes `.in()` into the URL; names are short, but keep chunks modest. */
@@ -227,8 +228,8 @@ export async function cachedSimilarArtistNames(
 
 /**
  * Read-through cache for Last.fm artist.getInfo (enrichment). 7-day TTL for a
- * found artist; 12-hour negative TTL for a genuine "not found" (stored as a
- * null payload). The fetchFn MUST throw on a TRANSIENT failure (non-2xx,
+ * found artist; 12-hour negative TTL for a genuine "not found" (stored as the
+ * NOT_FOUND marker). The fetchFn MUST throw on a TRANSIENT failure (non-2xx,
  * timeout, network, non-"not-found" Last.fm error) so it is never cached —
  * caching a transient blip would suppress a real artist for the negative TTL.
  * A genuine not-found is fetchFn -> null and IS negative-cached.
@@ -244,22 +245,21 @@ export async function cachedArtistEnrichment(
 
   const promise = (async () => {
     const row = await readRow(store, 'getInfo', cacheKey)
+    let cached: ArtistEnrichment | null = null
     if (row) {
-      const isNegative = row.payload === null
-      const ttl = isNegative ? NEG_TTL_MS : TTL_MS
-      if (freshWithin(row, ttl)) {
-        return isNegative ? null : (row.payload as ArtistEnrichment)
-      }
+      const isNegative = row.payload === NOT_FOUND
+      if (!isNegative) cached = row.payload as ArtistEnrichment
+      if (freshWithin(row, isNegative ? NEG_TTL_MS : TTL_MS)) return cached
     }
     let fresh: ArtistEnrichment | null
     try {
       fresh = await fetchFn(name)
     } catch {
       // Transient failure — do NOT cache (would poison a real artist). An expired answer beats none.
-      return (row?.payload ?? null) as ArtistEnrichment | null
+      return cached
     }
-    // Cache both a found artist and a genuine not-found (null payload, short TTL).
-    writeBehind(store, 'getInfo', cacheKey, fresh)
+    // Cache both a found artist and a genuine not-found (marker, short TTL).
+    writeBehind(store, 'getInfo', cacheKey, fresh ?? NOT_FOUND)
     return fresh
   })()
 
