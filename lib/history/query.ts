@@ -54,7 +54,7 @@ export async function getHistoryPage(
     return { history: [], hasMore: false }
   }
 
-  const [{ data: feedback }, { data: saves }] = await Promise.all([
+  const [{ data: feedback, error: feedbackErr }, { data: saves, error: savesErr }] = await Promise.all([
     supabase
       .from("feedback")
       .select("artist_id, signal")
@@ -67,6 +67,10 @@ export async function getHistoryPage(
       .eq("user_id", userId)
       .in("artist_id", seenArtistIds),
   ])
+
+  // Unread ratings would show every liked or passed artist as "Skipped" (#249).
+  if (feedbackErr) throw feedbackErr
+  if (savesErr) throw savesErr
 
   const feedbackMap = new Map<string, string>()
   for (const f of feedback ?? []) {

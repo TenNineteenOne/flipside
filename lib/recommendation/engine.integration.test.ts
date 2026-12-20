@@ -1134,3 +1134,16 @@ describe("buildRecommendations — listening history (#242)", () => {
     expect(rows.filter((r) => r.source === "far_pool")).toHaveLength(max)
   })
 })
+
+describe("buildRecommendations — failed seed reads (#249)", () => {
+  const id = "00000001-0000-4000-8000-000000000001"
+
+  it.each(["seed_artists", "users", "artists", "feedback"])("a %s read error fails the build, not a generic Feed", async (table) => {
+    h.fake = createFakeSupabase(
+      { feedback: [{ id: "f1", user_id: "u1", artist_id: id, signal: "thumbs_up", deleted_at: null }] },
+      { fail: { [table]: "error" } },
+    )
+    await expect(buildRecommendations(baseInput())).rejects.toThrow(`${table} read failed`)
+    expect(cacheRows()).toEqual([])
+  })
+})

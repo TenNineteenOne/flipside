@@ -19,7 +19,7 @@ export default async function SettingsPage() {
   const userId = session.user.id
   const supabase = createServiceClient()
   // Everything below keys off the session id, so all three reads run at once.
-  const [user, { data: taste }, { data: seedArtistsData }, playlist] = await Promise.all([
+  const [user, { data: taste, error: tasteErr }, { data: seedArtistsData, error: seedErr }, playlist] = await Promise.all([
     getCachedUser(userId),
     supabase
       .from("users")
@@ -33,6 +33,10 @@ export default async function SettingsPage() {
       .order("added_at", { ascending: true }),
     getPlaylistState(supabase, userId),
   ])
+
+  // Show the error page, not a Settings that looks emptied (#249).
+  if (tasteErr) throw tasteErr
+  if (seedErr) throw seedErr
 
   let lastfmUsername: string | null = null
   let statsfmUsername: string | null = null

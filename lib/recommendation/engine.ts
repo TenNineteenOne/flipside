@@ -68,6 +68,12 @@ export function tierMultiplier(popularity: number, curveK = 0.95): number {
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
 
+/** A failed read must fail the build, not pass for "no picks" and give a generic Feed (#249). */
+function rowsOrThrow<T>(table: string, { data, error }: { data: T[] | null; error: { message: string } | null }): T[] {
+  if (error) throw new Error(`${table} read failed: ${error.message}`)
+  return data ?? []
+}
+
 async function gatherSeedContext(
   userId: string,
   supabase: SupabaseClient,
@@ -80,13 +86,13 @@ async function gatherSeedContext(
       .from('seed_artists')
       .select('name')
       .eq('user_id', userId)
-      .then(({ data }) => (data ?? []).map((r) => r.name as string).filter(Boolean)),
+      .then((res) => rowsOrThrow('seed_artists', res).map((r) => r.name as string).filter(Boolean)),
 
     // Fetch the full thumbs-up set; sampling is applied below via
     // sampleLikes() so the Feed draws a stable 10 random likes within a
     // cache window. See docs/archive/prd-diversity-overhaul.md (M1).
-    thumbsUp.then(({ data }) =>
-      data.map((r) => r.artist_id).filter(Boolean)
+    thumbsUp.then((res) =>
+      rowsOrThrow('feedback', res).map((r) => r.artist_id).filter(Boolean)
     ),
 
     supabase
@@ -95,7 +101,7 @@ async function gatherSeedContext(
       .eq('id', userId)
       .maybeSingle()
       .then(({ data, error }) => {
-        if (error) console.error(`[engine] user_read_fail userId=${userId} err="${error.message}"`)
+        if (error) throw new Error(`users read failed: ${error.message}`)
         return data
       }),
   ])
@@ -122,7 +128,7 @@ async function gatherSeedContext(
           .from('artists')
           .select('name')
           .in('id', sampledThumbsUp)
-          .then(({ data }) => (data ?? []).map((row) => row.name as string).filter(Boolean)),
+          .then((res) => rowsOrThrow('artists', res).map((row) => row.name as string).filter(Boolean)),
     // Genre seed names from Last.fm tags (each cached).
     topGenres.length === 0
       ? Promise.resolve([] as string[])

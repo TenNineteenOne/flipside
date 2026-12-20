@@ -170,6 +170,16 @@ describe("getHistoryPage — bookmarked flag", () => {
   })
 })
 
+describe("getHistoryPage — failed reads", () => {
+  it.each(["feedback", "saves"])("throws when %s cannot be read, not 'Skipped'", async (broken) => {
+    const supabase = makeSupabase({ cache: [row({})] })
+    const from = supabase.from
+    const failed = { eq: () => failed, is: () => failed, in: async () => ({ data: null, error: { message: "boom" } }) }
+    supabase.from = (table: string) => (table === broken ? { select: () => failed } : from(table))
+    await expect(getHistoryPage(supabase, "user-1", { offset: 0, limit: 5 })).rejects.toMatchObject({ message: "boom" })
+  })
+})
+
 describe("getHistoryPage — empty result", () => {
   it("returns empty history and hasMore=false when nothing seen", async () => {
     const supabase = makeSupabase({ cache: [] })
