@@ -170,7 +170,7 @@ export interface ArtistFeedback {
    *                             dismiss is best-effort like the POST below: the
    *                             verdict is already gone, so client and server
    *                             agree on it; a failure leaves the card out of
-   *                             the queue (History "Skipped")
+   *                             the queue (History "Unrated")
    *   skip   → undecided        DELETE dismiss
    *   skip   → thumbs           DELETE dismiss, then POST thumbs (the row was
    *                             never removed; the POST only restores seen_at,

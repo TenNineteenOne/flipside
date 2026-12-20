@@ -20,9 +20,9 @@ cleanup are in `../SKILL.md`.
 - **feed**: 12 unrated queue cards with real iTunes previews and artwork, in this order: The
   Beatles, The Cure, The Smiths, The Clash, The Kinks, The National, Radiohead, Portishead,
   Massive Attack, Talking Heads, Cocteau Twins, Slowdive. Each reads "Because you like Verify Seed".
-- **history**: Joy Division, New Order (Liked); Pixies, Sonic Youth (Passed); Stereolab, Broadcast
-  (Skipped); Mogwai (Dismissed); Low (Skipped until the saved seed makes it Saved); then
-  `Verify Filler 01` to `55` (Skipped, no artwork), so History has 63 rows and a second page.
+- **history**: Joy Division, New Order (Liked); Pixies, Sonic Youth (Less); Stereolab, Broadcast
+  (Unrated); Mogwai (Dismissed); Low (Unrated until the saved seed makes it Saved); then
+  `Verify Filler 01` to `55` (Unrated, no artwork), so History has 63 rows and a second page.
 - **saved**: Low, Radiohead, Slowdive. Radiohead and Slowdive are also unrated Feed cards.
 
 ## Driving conventions
@@ -57,7 +57,7 @@ sections: `Sub-features`, `How to get to it (user POV)`, `Driving it with Playwr
 
 - [Sign-in and account creation](./sign-in.md): the two modes, the no-recovery checkbox, errors, sign-out.
 - [Onboarding](./onboarding.md): artist search and picks, Get started, Skip, a failed seeds save.
-- [Feed](./feed.md): the queue at phone and desktop widths, More / Less / Skip, Save, preview play state.
+- [Feed](./feed.md): the queue at phone and desktop widths, More / Less / Dismiss, Save, preview play state.
 - [History](./history.md): filter chips, Return to feed, Load more.
 - [Saved](./saved.md): the saved grid and Remove.
 - [Settings](./settings.md): sign out and account deletion's confirm dialog; the other panels are mapped, not yet driven.

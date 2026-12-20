@@ -56,10 +56,11 @@ export function PlatformPicker({ value, onChange }: PlatformPickerProps) {
             onKeyDown={(e) => handleKey(e, idx)}
             style={{
               display: "flex",
+              flexDirection: "column", // icon above the name: "YouTube Music" fits a phone-width third
               alignItems: "center",
               justifyContent: "center",
-              gap: 8,
-              padding: "14px 10px",
+              gap: 6,
+              padding: "12px 4px",
               minHeight: 44,
               borderRadius: 12,
               border: selected
@@ -77,7 +78,7 @@ export function PlatformPicker({ value, onChange }: PlatformPickerProps) {
             }}
           >
             <PlatformIcon platform={platform} size={16} color={meta.brandColor} />
-            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <span style={{ textAlign: "center", overflowWrap: "anywhere" }}>
               {meta.label}
             </span>
           </button>

@@ -50,7 +50,7 @@ describe("FeedSnap server render", () => {
     const order = ["ev-m-art", "ev-m-why", "ev-card-actions", "ev-tracks-empty"].map((c) => card.indexOf(`class="${c}"`))
     expect(order.every((at, i) => at > -1 && (i === 0 || at > order[i - 1]))).toBe(true)
     const actions = card.slice(card.indexOf('class="ev-card-actions"'))
-    for (const [name, label] of [["Less like this", "Less"], ["Skip this artist", "Skip"], ["More like this", "More"], ["Save for later", "Save"], ["Open in Spotify", "Spotify"], ["Share", "Share"]])
+    for (const [name, label] of [["Less like this", "Less"], ["Dismiss this artist", "Dismiss"], ["More like this", "More"], ["Save for later", "Save"], ["Open in Spotify", "Spotify"], ["Share", "Share"]])
       expect(actions).toMatch(new RegExp(`aria-label="${name}"[^>]*>.*?<span>${label}</span>`))
     expect(card).toContain('<p class="ev-tracks-empty">Loading tracks…</p>')
   })

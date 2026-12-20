@@ -42,7 +42,7 @@ async function loadWholeFeed(supabase: ServiceClient, userId: string, generatedA
 }
 
 const FAILURES = {
-  empty_feed: [409, "Your Feed is empty. Load more artists first."],
+  empty_feed: [409, "Your Feed is empty. Regenerate it first."],
   no_matches: [422, "None of these songs were found on Spotify. Try again with new artists."],
   grant: [503, "Spotify playlists are unavailable right now."],
   busy: [503, "Spotify is busy. Try again later."],

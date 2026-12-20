@@ -65,7 +65,6 @@ export default async function SettingsPage() {
 
   return (
     <SettingsForm
-      userSeed={userId}
       playlist={playlist}
       initialFameLevel={isFameLevel(user?.fame_level) ? user.fame_level : DEFAULT_FAME_LEVEL}
       initialLastfmUsername={lastfmUsername}

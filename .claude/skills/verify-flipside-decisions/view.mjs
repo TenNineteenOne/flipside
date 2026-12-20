@@ -1,7 +1,7 @@
 // The reader's words for the Decisions model (used when a result is read as a
 // path through states). Depends only on its arguments.
-const VERDICT = { up: "Liked", down: "Passed", skip: "Dismissed", dismissed: "Dismissed", U: "no verdict" }
-const HISTORY = { up: "Liked", down: "Passed", dismissed: "Dismissed", skip: "Skipped" }
+const VERDICT = { up: "Liked", down: "Less", skip: "Dismissed", dismissed: "Dismissed", U: "no verdict" }
+const HISTORY = { up: "Liked", down: "Less", dismissed: "Dismissed", skip: "Unrated" }
 
 const len = (seq) => Object.keys(seq ?? {}).length
 const tabsOf = (v) => Object.keys(v.tab).sort()
