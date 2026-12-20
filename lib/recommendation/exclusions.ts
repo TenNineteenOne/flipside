@@ -195,7 +195,7 @@ export async function readNameKeys(supabase: Pick<SupabaseClient, "from">, ids: 
  * Start every policy-independent read once (listened, thumbs-down, the cooldown
  * rows as of `now`, thumbs-up, saves), to share across several
  * `loadExclusions` calls via `preloaded` — e.g. the Feed's softening reruns,
- * which differ only in play threshold — and with the seed gather (thumbs-up).
+ * which differ only in play threshold — and with the seed gather (thumbs-up, thumbs-down, saves).
  */
 export function preloadExclusionRows(
   supabase: Pick<SupabaseClient, "from">,

@@ -17,12 +17,12 @@ far pool (step 10; always on).
    `users.lastfm_taste` / `statsfm_taste` (`lib/history/taste.ts`) take up to half the seed
    slots, about a third of them current favourites, drawn at random with square-root-of-plays
    odds. An artist is a favourite with 100+ lifetime plays, or in the user's top 20 with 25+, or
-   in their six-month top 20 with 10+; a thumbs-down removes it. Favourites also fill slots the rest leave empty. Curated
-   seeds join when all of these lead to fewer than 20 artists and the user has history or no picks. When fewer than 5 genres are picked, the
+   in their six-month top 20 with 10+. A thumbs-down (by name key) removes a favourite, a save or a genre's
+   artist from the starting artists. Favourites also fill slots the rest leave empty. Curated
+   seeds join when all of these lead to fewer than 20 artists, unresolved names included. When fewer than 5 genres are picked, the
    most played ones fill in. Favourites are never recommended back, and a card whose sources are
    all favourites carries `why.played` ("Because you play X"). Then three parallel Supabase sources:
-   `seed_artists`, a stable weekly sample of 10 thumbs-up and saved artists (one signal, #245; a
-   thumbs-down outranks a save; `sampleLikes`; their names
+   `seed_artists`, a stable weekly sample of 10 thumbs-up and saved artists (one signal, #245; `sampleLikes`; their names
    are read from `artists` by id, not from `recommendation_cache`, whose old rows the nightly
    cron deletes), and Last.fm `tag.gettopartists` (`lastfm.tagTopArtists`) for **5 of the
    user's `selected_genres`, sampled at random per build** (#216; it was always the first
@@ -37,7 +37,8 @@ far pool (step 10; always on).
    | 15, no history | – | 8 | 6 | 1 |
 
    A place a group can't fill goes to picks and likes, then chosen genres, then genres filled in from
-   history, then more favourites. The genre place is only held for genres the user chose. Picked seeds are also `knownNames` (never
+   history, then more favourites. Someone with likes or saves but no picks or history also gets the 5
+   curated artists in places still empty, so one save can't narrow the whole Feed. The genre place is only held for genres the user chose. Picked seeds are also `knownNames` (never
    recommended back), even past the cap. Each genre requests the default 20 artists (before
    #175 F15 a `.map(getTagArtistNames)` quirk passed the array index, 0..4, as the limit).
 2. **Soften gate** (`runWithSoftening`) — if the run returns `count=0`, retry with
@@ -92,7 +93,7 @@ far pool (step 10; always on).
    Exclusions start loading before the seed gather: every exclusion read (listened,
    thumbs-down, cooldown seen/skipped, thumbs-up, saves) runs once per build
    (`preloadExclusionRows`) and is shared by every soften run; the gather reuses the same
-   thumbs-up read.
+   thumbs-up, thumbs-down and saves reads.
    Then **rehydrate** from `artist_tracks_cache` via `PreviewStore`.
 8. **Score** (`scoreCandidate` / `tierMultiplier`) —
    `k^popularity × 0.8 + seedRelevance × 0.2 − adventurousPenalty` (0.08 for every candidate

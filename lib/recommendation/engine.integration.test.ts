@@ -1141,9 +1141,9 @@ describe("buildRecommendations — likes, saves and genres as starting artists (
   const save = (n: number) => ({ id: `s${n}`, user_id: "u1", artist_id: id(n) })
   const rate = (n: number, signal: string) => ({ id: `f${n}`, user_id: "u1", artist_id: id(n), signal, deleted_at: null })
   /** The starting artists one build asked Last.fm about. */
-  const seedsOf = async (tables: Tables) => {
+  const seedsOf = async (tables: Tables, similar = 4) => {
     seed(tables)
-    const asked = vi.spyOn(lastfm, "similarArtists").mockImplementation(async (n) => (n.includes("-sim") ? [] : similarRefs([0, 1, 2, 3].map((i) => `${n}-sim${i}`))))
+    const asked = vi.spyOn(lastfm, "similarArtists").mockImplementation(async (n) => (n.includes("-sim") ? [] : similarRefs(Array.from({ length: similar }, (_, i) => `${n}-sim${i}`))))
     await (await buildRecommendations(baseInput())).finish()
     return [...new Set(asked.mock.calls.map(([n]) => n).filter((n) => !n.includes("-sim")))]
   }
@@ -1185,9 +1185,23 @@ describe("buildRecommendations — likes, saves and genres as starting artists (
     expect(seeds.filter((n) => n.startsWith("Filled"))).toEqual([])
   })
 
-  it("someone with one save and nothing else still gets a wide Feed", async () => {
-    const seeds = await seedsOf({ artists: [artistsRow(id(1), "SavedOne")], saves: [save(1)] })
+  it("a thumbs-down also blocks a save or genre artist stored under another id", async () => {
+    tagArtists.set("techno", ["Dup", "Genre0"])
+    const seeds = await seedsOf({
+      users: [{ id: "u1", selected_genres: ["techno"] }],
+      seed_artists: picks(3),
+      artists: [artistsRow(id(1), "Dup"), artistsRow(id(2), "Dup")],
+      feedback: [rate(2, "thumbs_down")],
+      saves: [save(1)],
+    })
+    expect(seeds).toContain("Genre0")
+    expect(seeds).not.toContain("Dup")
+  })
+
+  // 50 is what Last.fm returns: one well-known save fills the candidate pool on its own.
+  it.each([4, 50])("one save with %i similar artists and nothing else still starts from curated artists too", async (similar) => {
+    const seeds = await seedsOf({ artists: [artistsRow(id(1), "SavedOne")], saves: [save(1)] }, similar)
     expect(seeds[0]).toBe("SavedOne")
-    expect(seeds.length).toBeGreaterThan(1) // curated artists top it up
+    expect(seeds).toHaveLength(6)
   })
 })
