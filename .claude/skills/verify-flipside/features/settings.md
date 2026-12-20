@@ -11,7 +11,7 @@ panels: Profile, Where do you listen?, Connected sources (Last.fm, stats.fm), Se
 - `set-delete-dismiss` dismissing the dialog keeps the account and sends no request.
 - `set-delete-accept` accepting deletes the `users` row and everything under it, signs out and goes to `/`.
 - `set-platform` the `Preferred music platform` radio group saves the platform. Mapped, not yet driven.
-- `set-sources` Last.fm / stats.fm usernames and `Sync now`. Mapped, not yet driven.
+- `set-sources` Last.fm / stats.fm usernames and `Sync now`. stats.fm driven by hand 2026-12-20 (#242), no scripted journey yet.
 - `set-seeds`, `set-fame` the seed artist / genre editor and the `How famous?` slider. Mapped, not yet driven.
 
 ## How to get to it (user POV)
@@ -33,7 +33,7 @@ Preconditions:
 - **Sign out.** `p.get_by_role("button", name="Sign out").click()`, `p.wait_for_url("https://localhost:3947/")`. Covered by `journeys.py signin`.
 - **Platform (not yet driven).** `p.get_by_role("radiogroup", name="Preferred music platform")` holds `radio` items with `aria-checked`; the saved value is `users.preferred_music_platform`.
 - **Fame (not yet driven).** `p.get_by_label("How famous?")`; saves 400ms after the last change to `users.fame_level` (0 to 4). Keyboard focus shows a 2px outline.
-- **Sources (not yet driven).** `p.get_by_role("textbox", name="Last.fm username")` and `name="stats.fm username"`. A changed value saves on blur or on Enter (Enter blurs the field): one `PATCH /api/settings`, then the status line reads `connected · @<name>`.
+- **Sources (no scripted journey yet).** `p.get_by_role("textbox", name="Last.fm username")` and `name="stats.fm username"`. A changed value saves on blur or on Enter (Enter blurs the field): one `PATCH /api/settings`, which waits up to 2 s for the history, then the status line reads `connected · @<name> · <n> artists · updated <date>`. A failed first pull reads `no history yet · @<name>` with the reason under it. `Sync now` is disabled while the field differs from the saved name. A second name saved within 15 s is pulled after that gap. The favourites are in `users.<source>_taste`, the known artists in `listened_artists`.
 - **Seeds (not yet driven).** `Artists` and `Genres` are collapsed buttons (`aria-expanded`). Adds and removes of one artist reach the server in tap order; a failed genre save puts the selection back to the last saved list.
 - **Proof.** Screenshots of Settings, after the dismiss, and the landing page after deletion; `console.log` has both dialog lines; `result.txt` has the row counts.
 
