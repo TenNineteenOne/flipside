@@ -7,10 +7,26 @@ import { feedHasNew, playlistUrl } from "@/lib/playlist/state"
 import { loadFeed, type Feed } from "@/lib/recommendation/feed-list"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 
-export const maxDuration = 120
+export const maxDuration = 180 // up to 60 s behind another run, 40 s for the Feed, 45 s of searching
+/** A lock older than this is not a running update: Spotify asked us to back off, or the run was killed. */
+const RUN_MS = maxDuration * 1000
+/** A second press (after a reload, or on another device) waits this long for the one that is running. */
+const JOIN_MS = 60_000
 
 /** One update at a time per user: released when it ends, and longer than any run in case it never does. */
 const LOCK_MS = 10 * 60_000
+
+/** Claim the lock, waiting for a running update to finish. The caller then finds the playlist up to date and returns it. */
+async function claimTurn(supabase: ServiceClient, userId: string): Promise<boolean> {
+  const until = Date.now() + JOIN_MS
+  for (;;) {
+    if ((await claimCooldown(supabase, userId, "playlist_requested_at", LOCK_MS)) === "claimed") return true
+    const { data, error } = await supabase.from("users").select("playlist_requested_at").eq("id", userId).maybeSingle()
+    const started = data?.playlist_requested_at ? Date.parse(data.playlist_requested_at) : Date.now() // null: just released
+    if (error || !data || Date.now() - started > RUN_MS || Date.now() >= until) return false
+    await new Promise((r) => setTimeout(r, 1500))
+  }
+}
 
 /** A build shows its first cards at once and adds the rest in the background; measured at 18 s on the live site. */
 const BUILD_MS = 40_000
@@ -35,10 +51,10 @@ const FAILURES = {
 
 export const POST = withAuthedCsrfRoute(async ({ userId, supabase }) => {
   if (!isPlaylistConfigured()) return apiError("Spotify playlists are not set up", 503)
-  if ((await claimCooldown(supabase, userId, "playlist_requested_at", LOCK_MS)) === "cooling") {
+  if (!(await claimTurn(supabase, userId))) {
     return apiError("Your playlist can't update right now. Try again in a few minutes.", 429)
   }
-  let keepLock = false
+  let backOff = false
   try {
     const { data: user, error } = await supabase
       .from("users")
@@ -63,7 +79,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, supabase }) => {
 
     const result = await assemblePlaylist(supabase, userId, feed)
     if (!result.ok) {
-      keepLock = result.reason === "busy" // Spotify asked us to back off
+      backOff = result.reason === "busy"
       const [status, message] = FAILURES[result.reason]
       return apiError(message, status)
     }
@@ -77,9 +93,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, supabase }) => {
     console.error(`[playlist/send] failed err="${err instanceof Error ? err.message : err}"`)
     return apiError(FAILURES.failed[1], FAILURES.failed[0])
   } finally {
-    if (!keepLock) {
-      const { error } = await supabase.from("users").update({ playlist_requested_at: null }).eq("id", userId)
-      if (error) console.error(`[playlist/send] lock release failed err="${error.message}"`)
-    }
+    // Spotify asked us to back off: keep the lock for the rest of LOCK_MS, dated so that nobody waits for it.
+    const stamp = backOff ? new Date(Date.now() - RUN_MS - 1000).toISOString() : null
+    const { error } = await supabase.from("users").update({ playlist_requested_at: stamp }).eq("id", userId)
+    if (error) console.error(`[playlist/send] lock release failed err="${error.message}"`)
   }
 })
