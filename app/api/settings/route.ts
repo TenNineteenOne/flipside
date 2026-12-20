@@ -21,8 +21,8 @@ export const maxDuration = 300
 const CONNECT_COOLDOWN_MS = 15_000
 /** The slow half of a pull shares the Last.fm limit with the first Feed, which is being built right now. */
 const FINISH_DELAY_MS = 20_000
-/** How long saving a username waits for its history, so the first Feed (requested right after) can use it. */
-const PULL_WAIT_MS = 2000
+/** How long saving a username waits for its history, so the first Feed (requested right after) can use it. Usually about a second. */
+const PULL_WAIT_MS = 8000
 
 /**
  * Retired settings (#205 fame_level replaced the first four; Wander farther is
