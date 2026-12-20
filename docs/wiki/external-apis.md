@@ -38,6 +38,9 @@ request (#222).
 > Last.fm **artist images are dead** (placeholder star since years ago; confirmed still
 > true 2026) and its license excludes images — images come from Spotify today.
 
+## Deezer — preview audio (fallback, #280)
+Auth: **none** (keyless public API). `GET api.deezer.com/search/artist` + `/artist/{id}/top` (`lib/music-provider/deezer.ts`), `/track/{id}` for a fresh link (`app/api/preview/deezer/[id]`). Errors arrive as HTTP 200 with a JSON `error` object. Preview links expire after about 15 minutes, so only the same-origin proxy URL is stored. Terms limit use to private, non-commercial purposes. Limit unmeasured. The nightly `preview-warm` cron pre-fills the cache.
+
 ## iTunes / Apple — preview audio (primary)
 Auth: **none** (free, keyless). All HTTP via `itunesFetch`; gated by the iTunes limiter + `itunesBreaker` (the `/api/open` link resolver passes `gateOnly`: limiter only, no breaker, no call counter).
 

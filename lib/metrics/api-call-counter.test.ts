@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest"
 import {
   incItunes,
   incSpotify,
+  incDeezer,
   incLastfmSimilar,
   incLastfmGetInfo,
   incLastfmTag,
@@ -20,7 +21,7 @@ describe("api-call-counter", () => {
   })
 
   it("starts at zero after reset", () => {
-    expect(snapshotCalls()).toEqual({ itunes: 0, spotify: 0, lastfm: ZERO_LASTFM })
+    expect(snapshotCalls()).toEqual({ itunes: 0, spotify: 0, deezer: 0, lastfm: ZERO_LASTFM })
   })
 
   it("resetCalls zeroes every counter", () => {
@@ -32,20 +33,25 @@ describe("api-call-counter", () => {
     incLastfmSearch()
     incLastfmUser()
     resetCalls()
-    expect(snapshotCalls()).toEqual({ itunes: 0, spotify: 0, lastfm: ZERO_LASTFM })
+    expect(snapshotCalls()).toEqual({ itunes: 0, spotify: 0, deezer: 0, lastfm: ZERO_LASTFM })
   })
 
   it("incItunes increments only the iTunes counter", () => {
     incItunes()
     incItunes()
-    expect(snapshotCalls()).toEqual({ itunes: 2, spotify: 0, lastfm: ZERO_LASTFM })
+    expect(snapshotCalls()).toEqual({ itunes: 2, spotify: 0, deezer: 0, lastfm: ZERO_LASTFM })
+  })
+
+  it("incDeezer increments only the Deezer counter", () => {
+    incDeezer()
+    expect(snapshotCalls()).toEqual({ itunes: 0, spotify: 0, deezer: 1, lastfm: ZERO_LASTFM })
   })
 
   it("incSpotify increments only the Spotify counter", () => {
     incSpotify()
     incSpotify()
     incSpotify()
-    expect(snapshotCalls()).toEqual({ itunes: 0, spotify: 3, lastfm: ZERO_LASTFM })
+    expect(snapshotCalls()).toEqual({ itunes: 0, spotify: 3, deezer: 0, lastfm: ZERO_LASTFM })
   })
 
   it("incItunes and incSpotify increment independently", () => {
@@ -54,7 +60,7 @@ describe("api-call-counter", () => {
     incSpotify()
     incItunes()
     incItunes()
-    expect(snapshotCalls()).toEqual({ itunes: 3, spotify: 2, lastfm: ZERO_LASTFM })
+    expect(snapshotCalls()).toEqual({ itunes: 3, spotify: 2, deezer: 0, lastfm: ZERO_LASTFM })
   })
 
   it("each Last.fm endpoint increments only its own counter", () => {
@@ -96,6 +102,7 @@ describe("api-call-counter", () => {
     expect(snapshotCalls()).toEqual({
       itunes: 1,
       spotify: 1,
+      deezer: 0,
       lastfm: { similar: 1, getInfo: 0, tag: 0, search: 0, user: 0, total: 1 },
     })
   })
@@ -105,10 +112,11 @@ describe("api-call-counter", () => {
     const snap1 = snapshotCalls()
     incLastfmTag()
     const snap2 = snapshotCalls()
-    expect(snap1).toEqual({ itunes: 1, spotify: 0, lastfm: ZERO_LASTFM })
+    expect(snap1).toEqual({ itunes: 1, spotify: 0, deezer: 0, lastfm: ZERO_LASTFM })
     expect(snap2).toEqual({
       itunes: 1,
       spotify: 0,
+      deezer: 0,
       lastfm: { similar: 0, getInfo: 0, tag: 1, search: 0, user: 0, total: 1 },
     })
   })

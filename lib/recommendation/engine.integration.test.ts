@@ -50,6 +50,9 @@ vi.mock("@/lib/music-provider/itunes", () => ({
   },
 }))
 
+// Deezer is the preview fallback (#280); keep it off the network and answering "failed".
+vi.mock("@/lib/music-provider/deezer", () => ({ searchDeezerTracksByArtist: async () => null }))
+
 const lf = lastfm as FakeLastfm
 /** tag → Last.fm tag.gettopartists names (default: none). */
 const tagArtists = new Map<string, string[]>()

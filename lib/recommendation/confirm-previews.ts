@@ -37,11 +37,11 @@ export interface ConfirmOutcome {
   /** True only for the confirmed-no-preview negative case (iTunes real-[] + no spotifyId). */
   definitiveEmpty: boolean
   /** Which source produced the tracks. Negative rows persist as source 'none'. */
-  source: 'itunes' | 'spotify'
+  source: 'itunes' | 'spotify' | 'deezer'
 }
 
 export interface ConfirmPreviewDeps {
-  /** iTunes search by artist name. Returns tracks, [] for no match, or null on failure. */
+  /** Preview search by artist name (iTunes, Deezer fallback; see `searchPreviews`). Returns tracks, [] for no match, or null on failure. */
   searchItunes: (name: string) => Promise<Track[] | null>
   /**
    * Optional persistence hook (#162). Called ONCE per live confirm — see the
@@ -169,7 +169,7 @@ export async function confirmPlayableTracks(
   const it = await deps.searchItunes(artist.name).catch(() => null)
   const p = playableTracks(it ?? [])
   if (p.length > 0) {
-    deps.onConfirmOutcome?.({ artistId: artist.id, name: artist.name, tracks: p, definitiveEmpty: false, source: 'itunes' })
+    deps.onConfirmOutcome?.({ artistId: artist.id, name: artist.name, tracks: p, definitiveEmpty: false, source: p[0].source === 'deezer' ? 'deezer' : 'itunes' })
     return p
   }
 

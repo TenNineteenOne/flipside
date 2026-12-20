@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server"
 import { apiError } from "@/lib/errors"
 import { withAuthedRoute } from "@/lib/api/with-authed-route"
 import { isValidArtistId } from "@/lib/spotify-ids"
-import { searchTracksByArtist } from "@/lib/music-provider/itunes"
+import { searchPreviews } from "@/lib/music-provider/previews"
 import { PreviewStore } from "@/lib/recommendation/preview-store"
 import { createWindowLimiter } from "@/lib/rate-limiter"
 
@@ -35,7 +35,7 @@ export const GET = withAuthedRoute(async (
   const result = await new PreviewStore(supabase).serveTracks(
     artistId,
     artistName,
-    (name) => searchTracksByArtist(name, "US", 5),
+    (name) => searchPreviews(name, 5),
   )
   if (!result) return apiError("Failed to load tracks", 500)
   if (result.cacheMiss) return Response.json({ tracks: [], cache_miss: true })

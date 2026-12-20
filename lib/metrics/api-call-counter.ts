@@ -19,6 +19,7 @@
 
 let itunesCount = 0
 let spotifyCount = 0
+let deezerCount = 0
 let lastfmSimilarCount = 0
 let lastfmGetInfoCount = 0
 let lastfmTagCount = 0
@@ -28,6 +29,11 @@ let lastfmUserCount = 0
 /** Increment the iTunes outbound-request counter by 1. */
 export function incItunes(): void {
   itunesCount++
+}
+
+/** Increment the Deezer outbound-request counter by 1. */
+export function incDeezer(): void {
+  deezerCount++
 }
 
 /** Increment the Spotify outbound-request counter by 1. */
@@ -63,6 +69,7 @@ export function incLastfmUser(): void {
 export interface CallSnapshot {
   itunes: number
   spotify: number
+  deezer: number
   lastfm: {
     similar: number
     getInfo: number
@@ -78,6 +85,7 @@ export function snapshotCalls(): CallSnapshot {
   return {
     itunes: itunesCount,
     spotify: spotifyCount,
+    deezer: deezerCount,
     lastfm: {
       similar: lastfmSimilarCount,
       getInfo: lastfmGetInfoCount,
@@ -93,6 +101,7 @@ export function snapshotCalls(): CallSnapshot {
 export function resetCalls(): void {
   itunesCount = 0
   spotifyCount = 0
+  deezerCount = 0
   lastfmSimilarCount = 0
   lastfmGetInfoCount = 0
   lastfmTagCount = 0

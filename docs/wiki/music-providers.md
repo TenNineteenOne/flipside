@@ -74,9 +74,13 @@ word (common-word names such as Low or Cake, where the top 25 are songs titled t
 retries once with `limit=200&attribute=artistTerm`. Multi-word names are never retried: no
 match is the normal answer for an artist iTunes lacks.
 
+## Deezer fallback (#280) — `lib/music-provider/deezer.ts`, `previews.ts`
+
+`searchPreviews(name, limit)` is the one preview lookup: iTunes first, Deezer when iTunes returned `null` (failure, breaker open) or `[]`. iTunes tracks without a preview URL do not count as a hit. Playable Deezer tracks win; `[]` needs iTunes to have answered (iTunes `null` with Deezer `[]` is `null`, so no negative is cached while iTunes fails). Deezer's code 800 (no data) is a miss, not a breaker failure; only quota (code 4) and HTTP/network/parse failures trip it, and the playback route bypasses the breaker. `searchDeezerTracksByArtist` searches `/search/artist`, takes the artist whose name equals the input (NFC, lowercase, trim; never result[0]), then `/artist/{id}/top`. Deezer reports errors as HTTP 200 plus a JSON `error` object (quota is code 4): all count as `null`. Deezer preview links carry a token that expires after about 15 minutes, so stored tracks hold the stable proxy URL `/api/preview/deezer/<trackId>`; that session-gated route fetches a fresh link and answers 302 (only to `https://*.dzcdn.net`). Deezer's terms limit use to private, non-commercial purposes: revisit before any commercial launch.
+
 ### Key types (`lib/music-provider/types.ts`)
 - `Artist.id` is the internal **uuid** (`artists.id`); `spotifyId` is an optional attribute.
-- `Track.source` is `'itunes' | 'spotify' | 'deezer'` — `deezer` is forward-declared only.
+- `Track.source` is `'itunes' | 'spotify' | 'deezer'`. `deezer` tracks come from the #280 fallback.
 - `Artist.topTracks`: `undefined` = unconfirmed, `[]` = negative cache, `[…]` = confirmed.
 
 ## Circuit breakers & limiters
@@ -86,9 +90,10 @@ match is the normal answer for an artist iTunes lacks.
 | `itunesBreaker` | instance in `itunes.ts` | threshold 5, 60s; trips on 403/429/timeout; returns `null` so callers fall back to Spotify. |
 | `createLimiter` | `lib/limiter.ts` | the generic gate (token bucket / min interval / concurrency) behind both limiters below. |
 | iTunes gate | `itunes-limit.ts` | max 5 concurrent, 50ms min spacing. |
+| Deezer breaker + gate | `deezer.ts`, `deezer-limit.ts` | own breaker (5 failures, 60s), max 4 concurrent, 100ms spacing; counted as `deezerCalls` in `[gen-timing]`. |
 | `runLastfm` | `lib/lastfm/limit.ts` | ~20 req/s bucket (200 burst — one cold generation's blocking window; 50 throttled every cold build, 2026-11-12), max 12 concurrent. The Feed's blocking resolves add no per-worker delay on top. |
 | MusicBrainz limiter | `lib/artist-identity/musicbrainz.ts` (`createMbLimiter`) | 1 req/s for the #159 backfill. |
-| `api-call-counter.ts` | `lib/metrics/` | measurement only (iTunes / Spotify / Last.fm per endpoint), not a throttle. |
+| `api-call-counter.ts` | `lib/metrics/` | measurement only (iTunes / Spotify / Deezer / Last.fm per endpoint), not a throttle. |
 | `rate-limiter.ts` | — | **login** IP rate-limit (unrelated to music APIs). |
 | onboarding search limiter | `app/api/onboarding/search` | in-memory 120/min per user (per serverless instance). |
 

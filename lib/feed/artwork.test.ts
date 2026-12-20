@@ -64,6 +64,15 @@ describe("letterFor", () => {
   })
 })
 
+describe("artworkAt (Deezer)", () => {
+  const dz = "https://cdn-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg"
+  it("asks for a small size for thumbnails and leaves other shapes alone", () => {
+    expect(artworkAt(dz, 48)).toBe(dz.replace("1000x1000", "144x144"))
+    expect(artworkAt(dz, 600)).toBe(dz)
+    expect(artworkAt("https://cdn-images.dzcdn.net/odd.jpg", 48)).toBe("https://cdn-images.dzcdn.net/odd.jpg")
+  })
+})
+
 describe("artworkAt", () => {
   const apple = "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/33/c6/9c/33c69c01/7640159732259_cover.jpg/600x600bb.jpg"
 
