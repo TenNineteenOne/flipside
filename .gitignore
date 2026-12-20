@@ -57,3 +57,4 @@ data/*.backup*
 next-env.d.ts
 .claude/worktrees/
 .env.smoke
+__pycache__/

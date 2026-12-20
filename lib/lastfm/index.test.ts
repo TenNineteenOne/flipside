@@ -339,6 +339,16 @@ describe("userArtistPlays: six months, hidden and unknown users (#242)", () => {
     expect(await make(retried.fn).lf.userArtistPlays("u")).toContainEqual({ name: "New", plays: 40, year: 40, recent: 40 })
   })
 
+  it("reads the all-time list on past the first 500 while artists still count as known", async () => {
+    const full = { artist: Array.from({ length: 500 }, (_, i) => ({ name: `A${i}`, playcount: "20" })) }
+    const { fn, calls } = fakeFetch(json({ topartists: full }), json({ recenttracks: { track: [] } }), json({}), json({}), json({ topartists: { artist: [{ name: "Deep", playcount: "9" }] } }), json({}), json({}), json({}))
+    const plays = await make(fn).lf.userArtistPlays("u")
+    expect(plays).toHaveLength(501)
+    expect(plays).toContainEqual({ name: "Deep", plays: 9 })
+    expect(calls[0].url).toContain("page=1")
+    expect(calls[4].url).toContain("page=2")
+  })
+
   it("one of the two recent lists is enough; without both it says so, with the all-time list", async () => {
     const list = () => json({ topartists: { artist: [{ name: "New", playcount: "40" }] } })
     const tracks = () => json({ recenttracks: { track: [] } })

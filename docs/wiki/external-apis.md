@@ -21,7 +21,7 @@ adapter, `lib/lastfm` (`lastfm.*`): key, timeouts, the `runLastfm` gate (12 conc
 | `tag.gettopartists` | top artists per genre tag (seeds, bleed, far pool) | `tagTopArtists` → `engine.ts`, `far-picks.ts` |
 | `artist.getInfo` | doorway name resolve + **genres / listener-count→popularity** | `artistInfo` → `artist-identity/lastfm-lookup.ts`, `history/id-resolver.ts` |
 | `artist.search` | onboarding typeahead | `searchArtists` → `app/api/onboarding/search` |
-| `user.getTopArtists` (all time, `period=12month`, `period=6month`, 500 each), `user.getRecentTracks` (200) | listening history (opt-in) **with real play counts** (#215, #242). The all-time list and either the year or six-month list are required; error 6 = no such user, 17 = private | `userArtistPlays` → `history/pull.ts` |
+| `user.getTopArtists` (all time, page by page down to 5 plays; `period=12month` and `period=6month`, 500 each), `user.getRecentTracks` (200) | listening history (opt-in) **with real play counts** (#215, #242). The all-time list and either the year or six-month list are required; error 6 = no such user, 17 = private | `userArtistPlays` → `history/pull.ts` |
 
 **Play counts (#215).** `listened_artists.play_count` holds the source's real count, so the
 Feed's "played more than 5 times" filter works after one sync. Last.fm: the all-time
@@ -70,10 +70,12 @@ rolling playlist, as the Flipside-owned account ([[spotify-playlist]]).
 ## stats.fm — optional history
 Auth: none (public per-username; the profile must be public). Undocumented: no API terms or rate
 limits were found on stats.fm or its GitHub (checked 2026-12-20; the site's terms cover personal,
-non-commercial use). `GET /api/v1/users/{username}/top/artists?range=lifetime|months&limit=500`
+non-commercial use). `GET /api/v1/users/{username}/top/artists?range=lifetime|months&limit=500&orderBy=COUNT`
+(without `orderBy` it sorts by listening time)
 (`months` = about six), and the same with `after=<ms>` for any start date (used for the past year; about 0.5 s,
 checked live 2026-12-20 on one public Plus profile, so not known for free accounts). Each item has `streams` (null without imported history), `artist.name`,
-`artist.genres` and `artist.externalIds.spotify`. **The Spotify ids are deliberately not used:** our
+`artist.genres` and `artist.externalIds.spotify`. The lifetime list is read
+page by page (`offset`) until plays drop to 5, the Feed's limit for a known artist (`lib/history/pages.ts`, the same for Last.fm). **The Spotify ids are deliberately not used:** our
 artists are keyed by name, and an id would mint a second row for each (#168). 404 = no such user.
 8s timeout, no breaker. `lib/history/statsfm.ts` → `lib/history/pull.ts`.
 

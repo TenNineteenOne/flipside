@@ -34,7 +34,7 @@ const LOG_PREFIX: Record<ListenSource, string> = {
 // 200 Cyrillic ones were ~21 KB.
 const CHUNK = 200
 const NAME_CHUNK = 50
-// How many single-row writes run at once.
+// How many reads or single-row writes run at once.
 const WRITE_CONCURRENCY = 8
 
 /**
@@ -110,11 +110,12 @@ async function upsertListened(
   const label = keyColumn === "artist_id" ? "resolved" : "names"
   const now = new Date().toISOString()
 
-  const chunkResults = await Promise.all(
-    chunked(keys, keyColumn === "lastfm_artist_name" ? NAME_CHUNK : CHUNK).map((chunk) =>
-      supabase.from("listened_artists").select(`id, ${keyColumn}, play_count`).eq("user_id", userId).in(keyColumn, chunk),
-    ),
-  )
+  const readExisting = (chunk: string[]) =>
+    supabase.from("listened_artists").select(`id, ${keyColumn}, play_count`).eq("user_id", userId).in(keyColumn, chunk)
+  const chunkResults: Array<Awaited<ReturnType<typeof readExisting>>> = []
+  for (const group of chunked(chunked(keys, keyColumn === "lastfm_artist_name" ? NAME_CHUNK : CHUNK), WRITE_CONCURRENCY)) {
+    chunkResults.push(...(await Promise.all(group.map(readExisting))))
+  }
 
   const existingMap = new Map<string, { id: string; playCount: number }>()
   for (const { data, error } of chunkResults) {
