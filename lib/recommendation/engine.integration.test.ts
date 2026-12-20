@@ -262,6 +262,66 @@ describe("buildRecommendations — listened + feedback filtering", () => {
   })
 })
 
+// ── 4a. "Less like this": similar artists rank lower (#247) ──────────────────
+describe("buildRecommendations — similar to a passed artist", () => {
+  const passedId = "dddddddd-0000-4000-8000-000000000001"
+  /** The share of the Feed's best 20 that resembles the passed artist. */
+  async function similarInTop20(deleted_at: string | null) {
+    lf.reset()
+    const near = Array.from({ length: 15 }, (_, i) => `Near${i}`)
+    const other = Array.from({ length: 21 }, (_, i) => `Other${i}`)
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: [artistsRow(passedId, "Passed")],
+      feedback: [{ id: "f1", user_id: "u1", artist_id: passedId, signal: "thumbs_down", deleted_at }],
+      recommendation_cache: [{ id: "r1", user_id: "u1", artist_id: passedId, seen_at: new Date().toISOString(), skip_at: null }],
+    })
+    // Own genres, so neither the diversity picks nor the 25% cap decide.
+    for (const n of [...near, ...other]) lf.enrichment.set(n.toLowerCase(), { genres: [n], popularity: n.startsWith("Near") ? 29 : 30 })
+    lf.similars.set("SeedA", similarRefs([...near, ...other]))
+    lf.similars.set("Passed", similarRefs(near))
+    await (await buildRecommendations(baseInput())).finish()
+    const rows = await getUnseenRecommendations(h.fake.client, "u1", 20)
+    expect(rows).toHaveLength(20)
+    return rows.filter((r) => (r.artist_data as { name: string }).name.startsWith("Near")).length
+  }
+
+  it("shows fewer of them, and as many as before once the pass is undone", async () => {
+    expect(await similarInTop20(new Date().toISOString())).toBe(15)
+    expect(await similarInTop20(null)).toBe(0)
+  })
+
+  it("prefers other artists for the 'outside your usual' picks too", async () => {
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: [artistsRow(passedId, "Passed")],
+      feedback: [{ id: "f1", user_id: "u1", artist_id: passedId, signal: "thumbs_down", deleted_at: null }],
+      recommendation_cache: [{ id: "r1", user_id: "u1", artist_id: passedId, seen_at: new Date().toISOString(), skip_at: null }],
+    })
+    const far = Array.from({ length: 40 }, (_, i) => `Far${i}`) // the far pool takes a tag's artists from the 10th on
+    lf.tags = () => far
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 30 }, (_, i) => `Cand${i}`)))
+    lf.similars.set("Passed", similarRefs(far.slice(10, 15)))
+    await (await buildRecommendations(baseInput())).finish()
+    const picks = cacheRows().filter((r) => r.source === "far_pool").map((r) => Number(r.artist_data.name.slice(3)))
+    expect(picks).toHaveLength(10)
+    expect(picks.filter((i) => i >= 10 && i < 15)).toEqual([])
+  })
+
+  it("still fills the Feed with them when nothing else is available", async () => {
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: [artistsRow(passedId, "Passed")],
+      feedback: [{ id: "f1", user_id: "u1", artist_id: passedId, signal: "thumbs_down", deleted_at: null }],
+      recommendation_cache: [{ id: "r1", user_id: "u1", artist_id: passedId, seen_at: new Date().toISOString(), skip_at: null }],
+    })
+    lf.similars.set("SeedA", similarRefs(["Near0", "Near1", "Near2"]))
+    lf.similars.set("Passed", similarRefs(["Near0", "Near1", "Near2"]))
+    await (await buildRecommendations(baseInput())).finish()
+    expect(await getUnseenRecommendations(h.fake.client, "u1", 20)).toHaveLength(3)
+  })
+})
+
 // ── 4b. Cooldown / dismissed applied BEFORE confirm (#175 D3) ────────────────
 describe("buildRecommendations — cooldown excluded before confirm", () => {
   it("never spends an iTunes call on a seen-in-7-days or dismissed artist", async () => {
