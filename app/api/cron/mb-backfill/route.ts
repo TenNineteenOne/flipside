@@ -30,12 +30,9 @@ import type { createServiceClient } from "@/lib/supabase/server"
 // allow the full Hobby/Fluid 300s function budget for a single daily run.
 export const maxDuration = 300
 
-// Per-run cap. The MB limiter is 1 req/s and each artist costs up to 2 MB calls
-// (search + resolve), so ~120 artists ≈ ~240s of MB work — inside the 300s
-// maxDuration with margin. At once/day this clears a sizeable backlog in one run
-// while staying well under the Hobby compute budget (the time is mostly waiting
-// on MB, not active CPU).
-const BATCH_LIMIT = 120
+// Per-run cap. An artist costs 1 or 2 MB calls at 1 req/s (search, then resolve if found), so
+// START_BUDGET_MS is usually what ends a run; this is the most it could get through.
+const BATCH_LIMIT = 240
 /** No artist is started after this: a slow MusicBrainz costs about 20s for one, inside maxDuration. */
 const START_BUDGET_MS = 240_000
 /** An `.in()` list goes in the URL, and Supabase refuses one over 16 KB (about 400 uuids). */

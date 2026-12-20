@@ -107,15 +107,15 @@ describe("GET /api/cron/mb-backfill (#250)", () => {
     expect(mb.searched).toEqual(["listed", "unseen", "saved", "liked", "never", "retry-old", "retry-new", "unliked"])
   })
 
-  it("caps a run at 120, visible artists included", async () => {
+  it("caps a run at 240, visible artists included", async () => {
     db = createRouteFakeDb({
-      artists: Array.from({ length: 130 }, (_, i) => row(`a${i}`, `a${i}`)),
-      saves: [{ id: "s", artist_id: "a129" }],
+      artists: Array.from({ length: 250 }, (_, i) => row(`a${i}`, `a${i}`)),
+      saves: [{ id: "s", artist_id: "a249" }],
     })
 
-    expect((await (await call()).json()).scanned).toBe(120)
-    expect(mb.searched[0]).toBe("a129")
-    expect(new Set(mb.searched).size).toBe(120)
+    expect((await (await call()).json()).scanned).toBe(240)
+    expect(mb.searched[0]).toBe("a249")
+    expect(new Set(mb.searched).size).toBe(240)
   })
 
   it("orders a tier across its URL-sized chunks", async () => {
@@ -125,7 +125,7 @@ describe("GET /api/cron/mb-backfill (#250)", () => {
     await call()
 
     expect(mb.searched[0]).toBe("a449")
-    expect(mb.searched).toHaveLength(120)
+    expect(mb.searched).toHaveLength(240)
   })
 
   it("starts no artist once the time budget is spent", async () => {

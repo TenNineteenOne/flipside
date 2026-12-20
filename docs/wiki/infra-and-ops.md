@@ -28,7 +28,7 @@ protected pages → `/sign-in?from=<path>` (401 for APIs). `/api/cron/*` and `/a
 Four jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
 `lib/api/with-authed-route.ts`):
 - `GET /api/cron/mb-backfill` at `0 4 * * *` (04:00 UTC): fills missing external ids on
-  `artists` (`spotify_id`, `mbid`) from MusicBrainz, up to 120 artists a run, starting none after 240 s.
+  `artists` (`spotify_id`, `mbid`) from MusicBrainz, up to 240 artists a run, starting none after 240 s.
   Order (#250): artists on a Feed list or unseen in the cache, then saved or liked, then never tried, then
   the oldest retries. A miss waits 14 days.
 - `GET /api/cron/recommendations` at `0 3 * * *` (03:00 UTC): refreshes week-old listening histories (max 10 a night), fills artist pictures and colours (below), expires unseen recs >3 days,
