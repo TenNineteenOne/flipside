@@ -160,8 +160,8 @@ export interface Lastfm {
    * Unique artists from user.getTopArtists (500 each: all time, a year and six months) + user.getRecentTracks (200),
    * each with a real play count: the all-time `playcount` from top artists, or
    * (for an artist outside that list) their plays in the past year or scrobbles among the recent tracks.
-   * `year` and `recent` = plays in a year and in six months. The all-time list and one of those two are required;
-   * the recent tracks degrade to nothing (a user can hide them).
+   * `year` and `recent` = plays in a year and in six months. Only the all-time list is required:
+   * the rest degrade to nothing (a user can hide their recent tracks).
    * Uncached. THROWS on missing key, non-2xx or a Last.fm error body (`SourceError` for an unknown or private user).
    */
   userArtistPlays(username: string): Promise<Array<{ name: string; plays: number; year?: number; recent?: number }>>
@@ -374,8 +374,6 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
         topSince("6month"),
         topSince("12month"),
       ])
-      // One of the two is enough to tell what they play now. Without either, keep the last good favourites.
-      if (!half && !year) throw new Error("Last.fm gave no recent plays")
 
       const trimmed = (name: unknown) => (typeof name === "string" ? name.trim() : "")
       // Trimmed: "Radiohead " would otherwise mint a second artists row beside "Radiohead".

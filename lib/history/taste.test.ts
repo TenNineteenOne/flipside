@@ -98,8 +98,9 @@ describe("genres", () => {
     expect(fillGenres(["a", "b", "c"], liked, 3)).toEqual(["a", "b", "c"])
     expect(fillGenres(["jazz"], [], 3)).toEqual(["jazz"])
   })
-  it("fills from what they play now when there is any", () => {
+  it("fills from what they play now first, then from old favourites", () => {
     const liked = [artist("Old", { plays: 9000, genres: ["x"] }), artist("Now", { score: 10, genres: ["y"] })]
-    expect(fillGenres([], liked, 3)).toEqual(["y"])
+    expect(fillGenres([], liked, 3)).toEqual(["y", "x"])
+    expect(fillGenres([], liked, 1)).toEqual(["y"])
   })
 })

@@ -166,7 +166,8 @@ async function gatherSeedContext(
     picks: shuffle([...dbSeeds]),
     likes,
     genres: genreNames(true),
-    filler: [...genreNames(false), ...sampleHistorySeeds(liked.filter((a) => !history.includes(a.name)), cap), ...curated],
+    // Their own artists, old favourites too, before a genre's most famous ones.
+    filler: [...sampleHistorySeeds(liked.filter((a) => !history.includes(a.name)), cap), ...genreNames(false), ...curated],
   })
   return { seedNames, pinnedSeeds: dbSeeds, userGenres, liked }
 }

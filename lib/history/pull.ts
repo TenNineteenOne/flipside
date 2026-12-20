@@ -13,7 +13,7 @@ type SupabaseClient = ReturnType<typeof createServiceClient>
 /** Shortest wait between two pulls of one source. */
 export const PULL_COOLDOWN_MS = 15 * 60_000
 const FAILED_PULL_WAIT_MS = 60_000
-const REFRESH_AFTER_MS = 7 * 86_400_000
+const REFRESH_AFTER_MS = 6.5 * 86_400_000 // half a day short, so it is due on the seventh night
 /** Pulls per night; a pull is a few requests plus up to a few hundred cached Last.fm lookups. */
 const REFRESH_PER_NIGHT = 10
 /** Favourites whose genres are looked up when the source gives none. */
@@ -51,6 +51,12 @@ export async function pullHistory(
     const plays = source === "lastfm" ? await lastfm.userArtistPlays(username) : await fetchStatsFmPlays(username)
     if (plays.length === 0) throw new SourceError("empty", "no plays")
     const taste: StoredTaste = { at: new Date().toISOString(), count: plays.length, liked: likedArtists(plays) }
+    // No plays in the past year, or both recent lists failed: what they last played beats lifetime favourites.
+    if (!plays.some((a) => a.year !== undefined || a.recent !== undefined)) {
+      const { data } = await supabase.from("users").select(column).eq("id", userId).maybeSingle()
+      const before = (data as Record<string, StoredTaste | null> | null)?.[column]?.liked ?? []
+      if (before.some((a) => a.score > 0)) taste.liked = before
+    }
     if (!(await save({ [column]: taste }))) {
       console.log(`[history] pull dropped, username changed source=${source} userId=${userId}`)
       return { at: null, count: 0, finish: async () => {} }

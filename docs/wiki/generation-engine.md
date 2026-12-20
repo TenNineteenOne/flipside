@@ -38,8 +38,8 @@ far pool (step 10; always on).
    | 15, with history | 7 | 4 | 3 | 1 |
    | 15, no history | – | 8 | 6 | 1 |
 
-   A place a group can't fill goes to picks and likes, then chosen genres, then genres filled in from
-   history, then more favourites. Someone with likes or saves but no picks or history also gets the 5
+   A place a group can't fill goes to picks and likes, then chosen genres, then more favourites (current, then
+   old), then genres filled in from history. Someone with likes or saves but no picks or history also gets the 5
    curated artists in places still empty, so one save can't narrow the whole Feed. The genre place is only held for genres the user chose. Picked seeds are also `knownNames` (never
    recommended back), even past the cap. Each genre requests the default 20 artists (before
    #175 F15 a `.map(getTagArtistNames)` quirk passed the array index, 0..4, as the limit).

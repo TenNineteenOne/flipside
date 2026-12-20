@@ -36,11 +36,10 @@ export async function fetchStatsFmPlays(username: string): Promise<SourcePlays[]
   const twice = (window: string) => topArtists(username, window).catch(() => topArtists(username, window)).catch(() => null)
   const [lifetime, year, months] = await Promise.all([
     topArtists(username, "range=lifetime"),
+    // Either of these two is enough to tell what they play now (`pullHistory` handles neither).
     twice(`after=${Date.now() - YEAR_MS}`),
     twice("range=months"),
   ])
-  // One of the two is enough to tell what they play now. Without either, keep the last good favourites.
-  if (!year && !months) throw new Error("stats.fm gave no recent plays")
   const byName = new Map<string, SourcePlays>()
   const note = (items: typeof lifetime, key: "plays" | "year" | "recent") => {
     for (const item of items) {

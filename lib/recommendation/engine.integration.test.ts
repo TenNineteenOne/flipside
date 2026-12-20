@@ -1151,6 +1151,18 @@ describe("buildRecommendations — listening history (#242)", () => {
     expect([...seeds].filter((n) => n.startsWith("New"))).toHaveLength(5)
   })
 
+  it("someone who plays nothing now starts from their old favourites, not from genre charts", async () => {
+    const old = Array.from({ length: 12 }, (_, i) => `Old${i}`)
+    seed({ users: user({ lastfm_taste: taste(...old.map((n) => fav(n, { score: 0, genres: ["jazz"] }))) }) })
+    lf.tags = () => Array.from({ length: 20 }, (_, i) => `Chart${i}`)
+    similarTo(old, 2)
+    const asked = vi.spyOn(lastfm, "similarArtists")
+    await build()
+    const seeds = new Set(asked.mock.calls.map(([n]) => n).filter((n) => !n.includes("-sim")))
+    expect([...seeds].filter((n) => n.startsWith("Old"))).toHaveLength(10)
+    expect([...seeds].filter((n) => n.startsWith("Chart"))).toEqual([])
+  })
+
   it("a favourite under another spelling is not recommended back", async () => {
     seed({ users: user({ statsfm_taste: taste(fav("Fav1"), fav("Tyler, The Creator")) }) })
     similarTo(["Fav1"])

@@ -81,12 +81,20 @@ describe("pullHistory", () => {
     expect(user().statsfm_taste.liked[0].score).toBe(score)
   })
 
-  it("without both recent lists the last good favourites stay, not lifetime ones", async () => {
-    const old = { at: "2026-12-01T00:00:00.000Z", count: 9, liked: [{ name: "Kept" }] }
-    user().statsfm_taste = old
+  it("without both recent lists, what they last played stays; known artists are still saved", async () => {
+    const now = { name: "Now", plays: 40, score: 40, genres: ["jazz"] }
+    user().statsfm_taste = { at: "2026-12-01T00:00:00.000Z", count: 9, liked: [now] }
     statsfm(200, [item("Fav", 400)], 500, 500)
-    expect((await pull()).error).toBe("unavailable")
-    expect(user().statsfm_taste.liked).toEqual(old.liked)
+    expect((await pull()).error).toBeUndefined()
+    expect(user().statsfm_taste.liked).toEqual([now])
+    expect(saveListens).toHaveBeenCalledOnce()
+  })
+
+  it("a first pull without both recent lists keeps the lifetime favourites as old ones", async () => {
+    statsfm(200, [item("Fav", 400, ["jazz"])], 500, 500)
+    await pull()
+    expect(user().statsfm_taste.liked).toMatchObject([{ name: "Fav", score: 0 }])
+    expect(saveListens).toHaveBeenCalledOnce()
   })
 
   it("Last.fm gives no genres: finish() looks them up", async () => {

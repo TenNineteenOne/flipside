@@ -110,14 +110,16 @@ export function sampleHistorySeeds(liked: LikedArtist[], n: number): string[] {
   return [...draw(currentFavourites(liked), (a) => a.score), ...draw(old, (a) => a.plays)].slice(0, n).map((a) => a.name)
 }
 
-/** The user's picked genres, topped up to `min` from what they play. Picked ones are never dropped. */
+/** The user's picked genres, topped up to `min` from what they play now, then from old favourites. Picked ones are never dropped. */
 export function fillGenres(selected: string[], liked: LikedArtist[], min: number): string[] {
   if (selected.length >= min) return selected
-  const weight = new Map<string, number>()
-  const current = currentFavourites(liked)
-  for (const a of current.length > 0 ? current : liked)
-    for (const g of a.genres) weight.set(g, (weight.get(g) ?? 0) + Math.sqrt(a.score || a.plays))
+  const ranked = (artists: LikedArtist[], count: (a: LikedArtist) => number) => {
+    const weight = new Map<string, number>()
+    for (const a of artists) for (const g of a.genres) weight.set(g, (weight.get(g) ?? 0) + Math.sqrt(count(a)))
+    return [...weight].sort((a, b) => b[1] - a[1]).map(([g]) => g)
+  }
   const have = new Set(selected.map(normalizeGenre))
-  const extra = [...weight].filter(([g]) => !have.has(normalizeGenre(g))).sort((a, b) => b[1] - a[1]).map(([g]) => g)
+  const played = [...new Set([...ranked(currentFavourites(liked), (a) => a.score), ...ranked(liked, (a) => a.plays)])]
+  const extra = played.filter((g) => !have.has(normalizeGenre(g)))
   return [...selected, ...extra.slice(0, min - selected.length)]
 }
