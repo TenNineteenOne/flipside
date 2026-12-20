@@ -21,6 +21,7 @@ const pullHistory = vi.fn()
 vi.mock("@/lib/history/pull", () => ({ pullHistory: (...a: unknown[]) => pullHistory(...a) }))
 
 import { PATCH } from "./route"
+import { onTasteChanged } from "@/lib/taste-change"
 
 const call = (body: unknown) =>
   PATCH(new Request("https://flipside.test/api/settings", {
@@ -91,6 +92,19 @@ describe("PATCH /api/settings selectedGenres", () => {
 
   it("a NUL character → 400, not a database 500", async () => {
     expect((await call({ selectedGenres: ["ro\u0000ck"] })).status).toBe(400)
+  })
+})
+
+describe("PATCH /api/settings Feed wipe (#243)", () => {
+  it.each([
+    ["dropping a retired genre", ["rock", "jazz"], false],
+    ["re-sending the list reordered", ["jazz", "retired-tag", "rock"], false],
+    ["removing a current genre", ["rock"], true],
+  ])("%s", async (_name, next, wipes) => {
+    db = createRouteFakeDb({ users: [{ id: "u1", selected_genres: ["rock", "retired-tag", "jazz"] }] })
+    vi.mocked(onTasteChanged).mockClear()
+    await call({ selectedGenres: next })
+    expect(vi.mocked(onTasteChanged).mock.calls[0][2]).toEqual({ kind: "settings", fields: wipes ? ["selectedGenres"] : [] })
   })
 })
 
