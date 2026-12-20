@@ -4,7 +4,7 @@ import { decryptUsername } from "@/lib/crypto/username"
 import { resolveListens, saveListens, type ListenSource } from "@/lib/history/ingest"
 import { fetchStatsFmPlays } from "@/lib/history/statsfm"
 import { likedArtists, pickerTags, type StoredTaste } from "@/lib/history/taste"
-import { SourceError, type SourceErrorCode, type SourceStatus } from "@/lib/history/source-status"
+import { RecentPlaysError, SourceError, type SourceErrorCode, type SourceStatus } from "@/lib/history/source-status"
 import { lastfm } from "@/lib/lastfm"
 import type { createServiceClient } from "@/lib/supabase/server"
 
@@ -51,12 +51,6 @@ export async function pullHistory(
     const plays = source === "lastfm" ? await lastfm.userArtistPlays(username) : await fetchStatsFmPlays(username)
     if (plays.length === 0) throw new SourceError("empty", "no plays")
     const taste: StoredTaste = { at: new Date().toISOString(), count: plays.length, liked: likedArtists(plays) }
-    // No plays in the past year, or both recent lists failed: what they last played beats lifetime favourites.
-    if (!plays.some((a) => a.year !== undefined || a.recent !== undefined)) {
-      const { data } = await supabase.from("users").select(column).eq("id", userId).maybeSingle()
-      const before = (data as Record<string, StoredTaste | null> | null)?.[column]?.liked ?? []
-      if (before.some((a) => a.score > 0)) taste.liked = before
-    }
     if (!(await save({ [column]: taste }))) {
       console.log(`[history] pull dropped, username changed source=${source} userId=${userId}`)
       return { at: null, count: 0, finish: async () => {} }
@@ -71,12 +65,22 @@ export async function pullHistory(
     // Favourites in, known artists not: no date, so the nightly refresh tries again.
     const { data, error: readError } = await supabase.from("users").select(column).eq("id", userId).maybeSingle()
     const old = (data as Record<string, StoredTaste | null> | null)?.[column]
-    const taste: StoredTaste = { at: (!tasteSaved && old?.at) || null, count: old?.count ?? 0, liked: old?.liked ?? [], error }
-    await save({
+    // Lifetime favourites are a stand-in until a pull says what they play now; known artists count either way.
+    const partial = err instanceof RecentPlaysError ? err.plays : []
+    const liked = old?.liked?.length ? old.liked : likedArtists(partial)
+    const taste: StoredTaste = { at: (!tasteSaved && old?.at) || null, count: old?.count || partial.length, liked, error }
+    const current = await save({
       // Unread favourites must not be overwritten with none.
       ...(readError ? {} : { [column]: taste }),
       [`last_accumulated_${source}_at`]: new Date(Date.now() - PULL_COOLDOWN_MS + FAILED_PULL_WAIT_MS).toISOString(),
-    }).catch((e: Error) => console.error(`[history] status save failed source=${source} err="${e.message}"`))
+    }).catch((e: Error) => {
+      console.error(`[history] status save failed source=${source} err="${e.message}"`)
+      return false
+    })
+    if (current && partial.length > 0) {
+      await saveListens(supabase, userId, source, partial)
+        .catch((e: Error) => console.error(`[history] known artists save failed source=${source} err="${e.message}"`))
+    }
     return { at: taste.at, count: taste.count, error, finish: async () => {} }
   }
 }

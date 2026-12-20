@@ -12,7 +12,7 @@
  * autocorrect, encoding, timeouts). Counters tick once per LIVE request, at
  * dispatch inside the gate; cache hits never reach the network or a counter.
  */
-import { SourceError } from "@/lib/history/source-status"
+import { RecentPlaysError, SourceError } from "@/lib/history/source-status"
 import type { Limiter } from "@/lib/limiter"
 import {
   incLastfmGetInfo,
@@ -160,9 +160,10 @@ export interface Lastfm {
    * Unique artists from user.getTopArtists (500 each: all time, a year and six months) + user.getRecentTracks (200),
    * each with a real play count: the all-time `playcount` from top artists, or
    * (for an artist outside that list) their plays in the past year or scrobbles among the recent tracks.
-   * `year` and `recent` = plays in a year and in six months. Only the all-time list is required:
-   * the rest degrade to nothing (a user can hide their recent tracks).
-   * Uncached. THROWS on missing key, non-2xx or a Last.fm error body (`SourceError` for an unknown or private user).
+   * `year` and `recent` = plays in a year and in six months. Either of those two may fail, and so may the
+   * recent tracks (a user can hide them).
+   * Uncached. THROWS on missing key, non-2xx or a Last.fm error body (`SourceError` for an unknown or private user,
+   * `RecentPlaysError` when the year and six-month lists both fail).
    */
   userArtistPlays(username: string): Promise<Array<{ name: string; plays: number; year?: number; recent?: number }>>
 }
@@ -399,6 +400,7 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
       const halfYear = countsOf(half)
       const wholeYear = countsOf(year)
       for (const m of [recentPlays, halfYear, wholeYear]) for (const [name, n] of m) plays.set(name, Math.max(plays.get(name) ?? 0, n))
+      if (!half && !year) throw new RecentPlaysError([...plays].map(([name, n]) => ({ name, plays: n })))
       return [...plays].map(([name, n]) => ({
         name,
         plays: n,

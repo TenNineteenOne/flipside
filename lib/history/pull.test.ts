@@ -81,20 +81,30 @@ describe("pullHistory", () => {
     expect(user().statsfm_taste.liked[0].score).toBe(score)
   })
 
-  it("without both recent lists, what they last played stays; known artists are still saved", async () => {
-    const now = { name: "Now", plays: 40, score: 40, genres: ["jazz"] }
-    user().statsfm_taste = { at: "2026-12-01T00:00:00.000Z", count: 9, liked: [now] }
+  it.each([
+    ["a scored row", { name: "Now", plays: 40, score: 40, genres: ["jazz"] }],
+    ["a row from before scores", { name: "Now", plays: 40, recent: 40, allTime: false, genres: ["jazz"] }],
+  ])("both recent lists failing keeps %s and saves known artists; the pull stays due", async (_n, now) => {
+    const old = { at: "2026-12-01T00:00:00.000Z", count: 9, liked: [now] }
+    user().statsfm_taste = old
     statsfm(200, [item("Fav", 400)], 500, 500)
-    expect((await pull()).error).toBeUndefined()
-    expect(user().statsfm_taste.liked).toEqual([now])
+    expect(await pull()).toMatchObject({ at: old.at, error: "unavailable" })
+    expect(user().statsfm_taste).toEqual({ ...old, error: "unavailable" })
     expect(saveListens).toHaveBeenCalledOnce()
   })
 
-  it("a first pull without both recent lists keeps the lifetime favourites as old ones", async () => {
+  it("the same on a first pull stores lifetime favourites as old ones, still due", async () => {
     statsfm(200, [item("Fav", 400, ["jazz"])], 500, 500)
     await pull()
-    expect(user().statsfm_taste.liked).toMatchObject([{ name: "Fav", score: 0 }])
+    expect(user().statsfm_taste).toMatchObject({ at: null, error: "unavailable", liked: [{ name: "Fav", score: 0 }] })
     expect(saveListens).toHaveBeenCalledOnce()
+  })
+
+  it("no plays this year is an answer: what they played before is no longer current", async () => {
+    user().statsfm_taste = { at: "2026-12-01T00:00:00.000Z", count: 9, liked: [{ name: "Now", plays: 200, score: 40, genres: [] }] }
+    statsfm(200, [item("Now", 200)])
+    expect((await pull()).error).toBeUndefined()
+    expect(user().statsfm_taste.liked).toMatchObject([{ name: "Now", score: 0 }])
   })
 
   it("Last.fm gives no genres: finish() looks them up", async () => {

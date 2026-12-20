@@ -1,4 +1,4 @@
-import { SourceError } from "@/lib/history/source-status"
+import { RecentPlaysError, SourceError } from "@/lib/history/source-status"
 import type { SourcePlays } from "@/lib/history/taste"
 
 interface TopArtists {
@@ -36,7 +36,7 @@ export async function fetchStatsFmPlays(username: string): Promise<SourcePlays[]
   const twice = (window: string) => topArtists(username, window).catch(() => topArtists(username, window)).catch(() => null)
   const [lifetime, year, months] = await Promise.all([
     topArtists(username, "range=lifetime"),
-    // Either of these two is enough to tell what they play now (`pullHistory` handles neither).
+    // Either of these two is enough to tell what they play now.
     twice(`after=${Date.now() - YEAR_MS}`),
     twice("range=months"),
   ])
@@ -55,8 +55,10 @@ export async function fetchStatsFmPlays(username: string): Promise<SourcePlays[]
   note(year ?? [], "year")
   note(months ?? [], "recent")
   // Someone past the lifetime list's 500 can still be a current favourite.
-  return [...byName.values()].map((a) => {
+  const all = [...byName.values()].map((a) => {
     const now = Math.max(a.year ?? 0, a.recent ?? 0)
     return a.plays === undefined && now > 0 ? { ...a, plays: now } : a
   })
+  if (!year && !months) throw new RecentPlaysError(all)
+  return all
 }
