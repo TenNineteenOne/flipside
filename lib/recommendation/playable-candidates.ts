@@ -21,7 +21,7 @@ import { resolveArtistsByName, type ResolveDeps, type ResolveResult } from "./re
 import { confirmPlayableTracks, confirmToTarget, type ConfirmPreviewDeps } from "./confirm-previews"
 import { PreviewStore, type ConfirmCollector } from "./preview-store"
 import { lastfmResolve } from "@/lib/artist-identity/lastfm-lookup"
-import { searchTracksByArtist } from "@/lib/music-provider/itunes"
+import { searchPreviews } from "@/lib/music-provider/previews"
 import { snapshotCalls } from "@/lib/metrics/api-call-counter"
 import { lastfm } from "@/lib/lastfm"
 
@@ -37,7 +37,7 @@ export interface PlayablePorts {
 
 /**
  * The live ports: Last.fm getInfo as the doorway lookup (it already carries
- * genres + popularity, so no separate enrichment), iTunes-first previews (free, no auth, near-universal 30s
+ * genres + popularity, so no separate enrichment), iTunes-first previews with a Deezer fallback (#280; free, no auth, near-universal 30s
  * clips).
  */
 export function livePlayablePorts(): PlayablePorts {
@@ -46,7 +46,7 @@ export function livePlayablePorts(): PlayablePorts {
     prefetch: (names) => lastfm.prefetch("getInfo", names),
     // The lookup is Last.fm getInfo; its counter ticks only on live calls.
     liveCalls: () => snapshotCalls().lastfm.getInfo,
-    searchItunes: (name) => searchTracksByArtist(name, "US", 5),
+    searchItunes: (name) => searchPreviews(name, 5),
   }
 }
 

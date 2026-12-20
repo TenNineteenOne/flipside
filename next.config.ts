@@ -19,8 +19,8 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.scdn.co https://*.mzstatic.com",
-  "media-src 'self' https://*.scdn.co https://*.mzstatic.com https://audio-ssl.itunes.apple.com",
+  "img-src 'self' data: blob: https://*.scdn.co https://*.mzstatic.com https://*.dzcdn.net",
+  "media-src 'self' https://*.scdn.co https://*.mzstatic.com https://audio-ssl.itunes.apple.com https://*.dzcdn.net",
   "font-src 'self'",
   `connect-src 'self'${isProd ? "" : " ws: wss:"}`,
   "object-src 'none'",
@@ -60,6 +60,7 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "i.scdn.co" },
       { protocol: "https", hostname: "mosaic.scdn.co" },
       { protocol: "https", hostname: "*.mzstatic.com" },
+      { protocol: "https", hostname: "*.dzcdn.net" },
     ],
   },
   experimental: {

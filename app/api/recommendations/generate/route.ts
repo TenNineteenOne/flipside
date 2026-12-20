@@ -127,6 +127,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       rateLimited: metrics.rateLimited,
       itunesCalls: apiCalls.itunes,
       spotifyCalls: apiCalls.spotify,
+      deezerCalls: apiCalls.deezer,
       lastfmCalls: apiCalls.lastfm,
     }))
 
@@ -154,7 +155,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       // log above snapshots only the blocking window; this exposes the true
       // per-gen iTunes/Spotify totals for the #162 measurement gate.
       const bgCalls = snapshotCalls()
-      console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} spotifyCalls=${bgCalls.spotify} lastfmCalls=${bgCalls.lastfm.total}`)
+      console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} spotifyCalls=${bgCalls.spotify} deezerCalls=${bgCalls.deezer} lastfmCalls=${bgCalls.lastfm.total}`)
 
       await runColorPass(supabase, user.id)
     })
