@@ -1,5 +1,3 @@
-import { after } from "next/server"
-import { fillArtistPictures, readPickedArtists } from "@/lib/feed/artist-pictures"
 import { apiError, dbError } from "@/lib/errors"
 import { createServiceClient } from "@/lib/supabase/server"
 import { isValidArtistId } from "@/lib/spotify-ids"
@@ -10,10 +8,19 @@ import { MAX_SEED_ARTISTS, seedCapDbError, seedCapError } from "@/lib/api/seed-c
 
 export const GET = withAuthedRoute(async ({ userId }) => {
   const supabase = createServiceClient()
-  const { data: artists, error } = await readPickedArtists(supabase, userId)
+  const { data, error } = await supabase
+    .from("seed_artists")
+    .select("artist_id, name, image_url")
+    .eq("user_id", userId)
+    .order("added_at", { ascending: true })
 
   if (error) return dbError(error, "settings/seed-artists/list")
 
+  const artists = (data ?? []).map((r) => ({
+    id: r.artist_id,
+    name: r.name,
+    imageUrl: r.image_url,
+  }))
   return Response.json({ artists })
 })
 
@@ -48,8 +55,6 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }) => {
     .upsert(rows, { onConflict: "user_id,artist_id" })
 
   if (error) return seedCapDbError(error) ?? dbError(error, "settings/seed-artists/upsert")
-
-  after(() => fillArtistPictures(supabase, rows.map((r) => r.artist_id), { lookUp: true }))
 
   await onTasteChanged(supabase, userId, { kind: "seeds" })
 

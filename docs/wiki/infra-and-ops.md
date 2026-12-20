@@ -48,11 +48,10 @@ See [[api-routes]].
 
 ## Artist pictures — `lib/feed/artist-pictures.ts`
 Last.fm has no artist images, so an artist without one gets the album cover of a confirmed
-preview, written to `artists.image_url` only while it is null. Three writers: the post-generation
-colour pass (live queue), an `after()` on the seed-artist POSTs, and the last step of the 03:00
-`/api/cron/recommendations` run, which fills the stored backlog and up to 300 missing colours.
-The last two also search iTunes (max 20 a run) for picked artists with no cached previews.
-History and the picked-artist list read the `artists` row over their own older copy.
+preview, written to `artists.image_url` only while it is null. Two writers: the post-generation
+colour pass (live queue) and the last step of the 03:00 `/api/cron/recommendations` run, which
+fills the stored backlog and up to 300 missing colours. History reads the `artists` row over the
+card's older copy; Saved and artist search read it directly.
 
 ## Color extraction — `lib/colour-extraction.ts`
 Server-only. Fetches artist image from an allowlisted CDN set (`i.scdn.co`,
