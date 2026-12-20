@@ -7,7 +7,7 @@ export const maxDuration = 300
 /** No history pull starts after this, so the last one fits in what is left of maxDuration. */
 const REFRESH_BUDGET_MS = 180_000
 /** Likewise for artist pictures, which go last. */
-const PICTURES_BUDGET_MS = 260_000
+const PICTURES_BUDGET_MS = 220_000
 
 export const GET = withCronRoute("cron", async ({ supabase }) => {
   const now = new Date()

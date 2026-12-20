@@ -10,8 +10,8 @@ import { readAllRows } from "@/lib/recommendation/exclusions"
 
 type Client = Pick<SupabaseClient, "from">
 
-/** `.in()` lists go in the URL. */
-const CHUNK = 500
+/** `.in()` lists go in the URL: 200 uuids is about 8 KB. */
+const CHUNK = 200
 const PARALLEL = 5
 /** iTunes searches per run, for picked artists that never had previews fetched. */
 const MAX_LOOKUPS = 20
@@ -50,7 +50,7 @@ export async function fillArtistPictures(
       const tracks = await store.readForDisplay(bare.map((a) => a.id))
       await inBatches(bare, async ({ id, name }) => {
         let found = tracks.get(id)
-        if (!found && lookups > 0) {
+        if (!found?.length && lookups > 0) {
           lookups--
           found = (await store.serveTracks(id, name, (n) => searchTracksByArtist(n, "US", 5)))?.tracks
         }
@@ -95,8 +95,11 @@ export async function backfillArtistPictures(supabase: Client, deadline: number)
       .limit(MAX_COLOURS)
     await inBatches(
       plain ?? [],
-      async (a) =>
-        supabase.from("artists").update({ artist_color: await extractArtistColor(a.image_url) }).eq("id", a.id),
+      async (a) => {
+        const color = await extractArtistColor(a.image_url)
+        // The fallback means the download or read failed: leave it null so a later night retries.
+        if (color !== "#8b5cf6") await supabase.from("artists").update({ artist_color: color }).eq("id", a.id)
+      },
       deadline,
     )
     console.log(`[artist-pictures] imageless=${bare.data.length} filled=${filled}`)
