@@ -1,8 +1,6 @@
 import { describe, it, expect } from "vitest"
 import {
   parseSpotifyArtistId,
-  parseAppleArtistId,
-  parseDeezerArtistId,
   extractExternalIds,
   createMbLimiter,
   searchArtistMbid,
@@ -39,39 +37,10 @@ describe("parseSpotifyArtistId", () => {
   })
 })
 
-describe("parseAppleArtistId", () => {
-  it("extracts the numeric id with a locale segment", () => {
-    expect(parseAppleArtistId("https://music.apple.com/gb/artist/657515")).toBe("657515")
-  })
-  it("extracts the id past a name slug", () => {
-    expect(parseAppleArtistId("https://music.apple.com/us/artist/radiohead/657515")).toBe("657515")
-  })
-  it("handles the id-prefixed form", () => {
-    expect(parseAppleArtistId("https://music.apple.com/us/artist/radiohead/id657515")).toBe("657515")
-  })
-  it("returns null for non-apple urls", () => {
-    expect(parseAppleArtistId("https://example.com/artist/657515")).toBeNull()
-  })
-})
-
-describe("parseDeezerArtistId", () => {
-  it("extracts a numeric id", () => {
-    expect(parseDeezerArtistId("https://www.deezer.com/artist/323887691")).toBe("323887691")
-  })
-  it("handles a locale segment", () => {
-    expect(parseDeezerArtistId("https://www.deezer.com/en/artist/399")).toBe("399")
-  })
-  it("returns null for non-deezer urls", () => {
-    expect(parseDeezerArtistId("https://example.com/artist/399")).toBeNull()
-  })
-})
-
 describe("extractExternalIds", () => {
-  it("extracts spotify/apple/deezer ids from a real url-rels response", () => {
+  it("extracts the spotify id from a real url-rels response", () => {
     expect(extractExternalIds(RADIOHEAD_RELATIONS)).toEqual({
       spotifyId: "4Z8W4fKeB5YxbusRsdQVPb",
-      appleId: "657515",
-      deezerId: "323887691", // first deezer relation wins
     })
   })
 
@@ -79,17 +48,15 @@ describe("extractExternalIds", () => {
     const noSpotify = RADIOHEAD_RELATIONS.filter((r) => !r.url.resource.includes("spotify"))
     const out = extractExternalIds(noSpotify)
     expect(out.spotifyId).toBeNull()
-    expect(out.appleId).toBe("657515") // others still resolve
-    expect(out.deezerId).toBe("323887691")
   })
 
-  it("returns all-null for empty / missing / malformed relations", () => {
-    expect(extractExternalIds([])).toEqual({ spotifyId: null, appleId: null, deezerId: null })
-    expect(extractExternalIds(undefined)).toEqual({ spotifyId: null, appleId: null, deezerId: null })
-    expect(extractExternalIds(null)).toEqual({ spotifyId: null, appleId: null, deezerId: null })
+  it("returns null for empty / missing / malformed relations", () => {
+    expect(extractExternalIds([])).toEqual({ spotifyId: null })
+    expect(extractExternalIds(undefined)).toEqual({ spotifyId: null })
+    expect(extractExternalIds(null)).toEqual({ spotifyId: null })
     expect(
       extractExternalIds([{ type: "x" }, { type: "y", url: {} }, { url: { resource: "" } }]),
-    ).toEqual({ spotifyId: null, appleId: null, deezerId: null })
+    ).toEqual({ spotifyId: null })
   })
 
   it("ignores non-music relations (wikidata, homepage)", () => {
@@ -97,7 +64,7 @@ describe("extractExternalIds", () => {
       { type: "wikidata", url: { resource: "https://www.wikidata.org/wiki/Q42305" } },
       { type: "official homepage", url: { resource: "https://www.radiohead.com" } },
     ])
-    expect(out).toEqual({ spotifyId: null, appleId: null, deezerId: null })
+    expect(out).toEqual({ spotifyId: null })
   })
 })
 
@@ -203,7 +170,7 @@ describe("searchArtistMbid", () => {
     expect(await lookupArtistExternalIds("m", opts(async () => jsonResponse({}, false, 503)))).toEqual(TRANSIENT)
     expect(await lookupArtistExternalIds("m", opts(async () => jsonResponse({ relations: RADIOHEAD_RELATIONS })))).toEqual({
       ok: true,
-      value: { spotifyId: "4Z8W4fKeB5YxbusRsdQVPb", appleId: "657515", deezerId: "323887691" },
+      value: { spotifyId: "4Z8W4fKeB5YxbusRsdQVPb" },
     })
   })
 })
@@ -260,7 +227,7 @@ describe("lookupArtistExternalIds status classification", () => {
   it("treats 404/400 (deleted or merged mbid) as a definitive empty result", async () => {
     for (const status of [404, 400]) {
       const r = await lookupArtistExternalIds("gone", { fetchImpl: respond(status), limiter })
-      expect(r).toEqual({ ok: true, value: { spotifyId: null, appleId: null, deezerId: null } })
+      expect(r).toEqual({ ok: true, value: { spotifyId: null } })
     }
   })
 

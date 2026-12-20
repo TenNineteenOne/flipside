@@ -21,7 +21,7 @@ have RLS enabled.** The service-role key bypasses RLS; most privileged writes go
 One row per artist; the only table holding artist metadata. Columns: `id` (uuid PK,
 `gen_random_uuid()`), `spotify_id` (text, **unique**, nullable — an attribute),
 `mbid` (text, **unique**, nullable — validated-MusicBrainz only, never Last.fm's),
-`apple_id`, `deezer_id`, `name`, `name_lower` (**non-unique** — homonyms coexist; always
+`apple_id`, `deezer_id` (neither read nor written since #250), `name`, `name_lower` (**non-unique** — homonyms coexist; always
 exactly `lower(name)`), `genres` (text[]), `popularity` (int, nullable), `image_url`,
 `artist_color` (lazy-null), `mbid_attempted_at` (0038, the backfill queue),
 `created_at`/`updated_at`. Indexes: btree + trigram GIN on `name_lower`; partial
