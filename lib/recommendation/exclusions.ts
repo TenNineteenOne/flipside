@@ -195,13 +195,13 @@ export async function readNameKeys(supabase: Pick<SupabaseClient, "from">, ids: 
  * Start every policy-independent read once (listened, thumbs-down, the cooldown
  * rows as of `now`, thumbs-up, saves), to share across several
  * `loadExclusions` calls via `preloaded` — e.g. the Feed's softening reruns,
- * which differ only in play threshold — and with the seed gather (thumbs-up).
+ * which differ only in play threshold — and with the seed gather (thumbs-up, thumbs-down, saves).
  */
 export function preloadExclusionRows(
   supabase: Pick<SupabaseClient, "from">,
   userId: string,
   now: Date = new Date(),
-): Required<PreloadedRows> & { thumbsUp: ReturnType<typeof readFeedbackIds> } {
+): Required<PreloadedRows> & { thumbsUp: ReturnType<typeof readFeedbackIds>; saved: ReturnType<typeof readSaved> } {
   return {
     listened: readListened(supabase, userId),
     thumbsDown: readFeedbackIds(supabase, userId, "thumbs_down"),
@@ -230,7 +230,7 @@ function readSkipped(supabase: Pick<SupabaseClient, "from">, userId: string) {
   )
 }
 
-function readSaved(supabase: Pick<SupabaseClient, "from">, userId: string) {
+export function readSaved(supabase: Pick<SupabaseClient, "from">, userId: string) {
   return readAllRows<{ id: string; artist_id: string }>(() =>
     supabase.from("saves").select("id, artist_id").eq("user_id", userId),
   )

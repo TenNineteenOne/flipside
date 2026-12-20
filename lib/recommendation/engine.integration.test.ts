@@ -1138,12 +1138,83 @@ describe("buildRecommendations — listening history (#242)", () => {
 describe("buildRecommendations — failed seed reads (#249)", () => {
   const id = "00000001-0000-4000-8000-000000000001"
 
-  it.each(["seed_artists", "users", "artists", "feedback"])("a %s read error fails the build, not a generic Feed", async (table) => {
+  it.each(["seed_artists", "users", "artists", "feedback", "saves"])("a %s read error fails the build, not a generic Feed", async (table) => {
     h.fake = createFakeSupabase(
       { feedback: [{ id: "f1", user_id: "u1", artist_id: id, signal: "thumbs_up", deleted_at: null }] },
       { fail: { [table]: "error" } },
     )
     await expect(buildRecommendations(baseInput())).rejects.toThrow(`${table} read failed`)
     expect(cacheRows()).toEqual([])
+  })
+})
+
+describe("buildRecommendations — likes, saves and genres as starting artists (#245, #246)", () => {
+  const id = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000001`
+  const picks = (n: number) => Array.from({ length: n }, (_, i) => ({ user_id: "u1", name: `Pick${i}` }))
+  const save = (n: number) => ({ id: `s${n}`, user_id: "u1", artist_id: id(n) })
+  const rate = (n: number, signal: string) => ({ id: `f${n}`, user_id: "u1", artist_id: id(n), signal, deleted_at: null })
+  /** The starting artists one build asked Last.fm about. */
+  const seedsOf = async (tables: Tables, similar = 4) => {
+    seed(tables)
+    const asked = vi.spyOn(lastfm, "similarArtists").mockImplementation(async (n) => (n.includes("-sim") ? [] : similarRefs(Array.from({ length: similar }, (_, i) => `${n}-sim${i}`))))
+    await (await buildRecommendations(baseInput())).finish()
+    return [...new Set(asked.mock.calls.map(([n]) => n).filter((n) => !n.includes("-sim")))]
+  }
+
+  it("with plenty of picks, a like, a save and a chosen genre each still start the Feed", async () => {
+    tagArtists.set("techno", ["Genre0", "Genre1", "Genre2"])
+    const seeds = await seedsOf({
+      users: [{ id: "u1", selected_genres: ["techno"] }],
+      seed_artists: picks(30),
+      artists: [artistsRow(id(1), "LikedOne"), artistsRow(id(2), "SavedOne")],
+      feedback: [rate(1, "thumbs_up")],
+      saves: [save(2)],
+    })
+    expect(seeds).toHaveLength(10)
+    expect(seeds).toEqual(expect.arrayContaining(["LikedOne", "SavedOne"]))
+    expect(seeds.filter((n) => n.startsWith("Genre"))).toHaveLength(1)
+  })
+
+  it("a saved artist that was passed on does not start the Feed", async () => {
+    const seeds = await seedsOf({
+      seed_artists: picks(3),
+      artists: [artistsRow(id(1), "Regretted")],
+      feedback: [rate(1, "thumbs_down")],
+      saves: [save(1)],
+    })
+    expect(seeds).toEqual(expect.arrayContaining(["Pick0", "Pick1", "Pick2"]))
+    expect(seeds).not.toContain("Regretted")
+  })
+
+  it("the genre place goes to a chosen genre, not one filled in from history", async () => {
+    tagArtists.set("techno", ["Chosen0"])
+    tagArtists.set("jazz", Array.from({ length: 20 }, (_, i) => `Filled${i}`))
+    const liked = Array.from({ length: 10 }, (_, i) => ({ name: `Fav${i}`, plays: 300, recent: 0, allTime: true, genres: ["jazz"] }))
+    const seeds = await seedsOf({
+      users: [{ id: "u1", selected_genres: ["techno"], lastfm_taste: { at: "2026-12-20T00:00:00.000Z", count: 10, liked } }],
+      seed_artists: picks(30),
+    })
+    expect(seeds).toContain("Chosen0")
+    expect(seeds.filter((n) => n.startsWith("Filled"))).toEqual([])
+  })
+
+  it("a thumbs-down also blocks a save or genre artist stored under another id", async () => {
+    tagArtists.set("techno", ["Dup", "Genre0"])
+    const seeds = await seedsOf({
+      users: [{ id: "u1", selected_genres: ["techno"] }],
+      seed_artists: picks(3),
+      artists: [artistsRow(id(1), "Dup"), artistsRow(id(2), "Dup")],
+      feedback: [rate(2, "thumbs_down")],
+      saves: [save(1)],
+    })
+    expect(seeds).toContain("Genre0")
+    expect(seeds).not.toContain("Dup")
+  })
+
+  // 50 is what Last.fm returns: one well-known save fills the candidate pool on its own.
+  it.each([4, 50])("one save with %i similar artists and nothing else still starts from curated artists too", async (similar) => {
+    const seeds = await seedsOf({ artists: [artistsRow(id(1), "SavedOne")], saves: [save(1)] }, similar)
+    expect(seeds[0]).toBe("SavedOne")
+    expect(seeds).toHaveLength(6)
   })
 })
