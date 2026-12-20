@@ -95,9 +95,9 @@ far pool (step 10; always on).
    It also applies to the far and adjacent picks (step 10). Genre plays no part, and nothing is blocked:
    with few other candidates, similar artists still show. A pass counts fully for 30 days, half until
    day 90, then not at all; its date is `recommendation_cache.seen_at` (`feedback.created_at` keeps the
-   first verdict's date). The cut is halved for an artist also similar to a liked one. Only the 20 newest
-   passes and 20 newest likes are looked up, through the 7-day `lastfm_cache`; without passes nothing is
-   read. Tier 1 waits at most `FAR_WAIT_BUDGET_MS` for it. Undoing a pass takes effect in the next build;
+   first verdict's date, so it is only used when there is no such row). The cut is halved for an artist also similar to a liked one. Only the 20 newest
+   passes and 10 newest likes are looked up, through the 7-day `lastfm_cache`; without passes nothing is
+   read. The lookups start after the similarity hops; a list slower than 1.5 s is left out of that build. Undoing a pass takes effect in the next build;
    queued cards keep their score. Dismiss (`skip`) has no such effect.
 9. **Greedy diversity** (`greedyPickTop`) — top 40 → pick 20 with soft per-genre (10%) and
    per-seed (8%) penalties.

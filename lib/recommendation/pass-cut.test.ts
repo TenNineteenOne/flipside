@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createFakeSupabase } from "./__fixtures__/fake-supabase"
 import type { FakeLastfm } from "./__fixtures__/fake-lastfm"
 
@@ -8,7 +8,7 @@ vi.mock("@/lib/lastfm", async () => ({
 
 import { lastfm } from "@/lib/lastfm"
 import { preloadExclusionRows } from "./exclusions"
-import { cutFor, loadPassCut, withCut } from "./pass-cut"
+import { cutFor, loadPassCut, withCut, withoutCut } from "./pass-cut"
 
 const lf = lastfm as FakeLastfm
 const NOW = new Date("2026-12-20T12:00:00Z")
@@ -27,6 +27,7 @@ function load(verdicts: [string, "thumbs_down" | "thumbs_up", number, string[]][
 }
 
 beforeEach(() => lf.reset())
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
 
 describe("loadPassCut", () => {
   it("cuts 30%, 50%, then 65% at most, by how many passed artists someone resembles", async () => {
@@ -59,6 +60,28 @@ describe("loadPassCut", () => {
     expect(lf.calls.similar).toHaveLength(20)
   })
 
+  it("leaves out a list Last.fm is slow to answer and keeps the others", async () => {
+    const answer = lf.similarArtists
+    vi.useFakeTimers()
+    vi.spyOn(lf, "similarArtists").mockImplementation((n) => n === "Slow" ? new Promise(() => {}) : answer(n))
+    const loading = load([["Slow", "thumbs_down", 1, ["X"]], ["A", "thumbs_down", 1, ["Y"]]])
+    await vi.advanceTimersByTimeAsync(2000)
+    const cut = await loading
+    expect([cut("X"), cut("Y")]).toEqual([0, 0.3])
+  })
+
+  it("dates a verdict without a Feed row by its feedback row", async () => {
+    lf.similars.set("New", [{ name: "X", match: 1 }])
+    lf.similars.set("Old", [{ name: "Y", match: 1 }])
+    const { client } = createFakeSupabase({
+      artists: [{ id: "New", name: "New" }, { id: "Old", name: "Old" }],
+      feedback: [["New", 2], ["Old", 200]].map(([id, d]) => ({ id, user_id: "u1", artist_id: id, signal: "thumbs_down", deleted_at: null, created_at: daysAgo(d as number) })),
+      recommendation_cache: [],
+    })
+    const cut = await loadPassCut(client, "u1", preloadExclusionRows(client, "u1", NOW), NOW)
+    expect([cut("X"), cut("Y")]).toEqual([0.3, 0])
+  })
+
   it("asks Last.fm nothing without passes, and cuts nothing when a read fails", async () => {
     await load([["L", "thumbs_up", 1, ["X"]]])
     expect(lf.calls.similar).toEqual([])
@@ -73,4 +96,5 @@ it("cutFor steps halfway for a faded pass", () => {
 it("withCut lowers a score below zero too", () => {
   expect(withCut(0.5, 0.3)).toBeCloseTo(0.35)
   expect(withCut(-0.1, 0.3)).toBeCloseTo(-0.13)
+  for (const s of [0.5, 0, -0.1]) expect(withoutCut(withCut(s, 0.65), 0.65)).toBeCloseTo(s)
 })

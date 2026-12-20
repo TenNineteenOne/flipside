@@ -18,7 +18,7 @@ import { sampleLikes, LIKE_SAMPLE_SIZE } from './window'
 import { applyClusterCap } from './cluster-cap'
 import { splitResolvePools } from './resolve-pools'
 import { fetchFarNames, loadListenedGenres, type FarName } from './far-picks'
-import { loadPassCut, withCut, type PassCut } from './pass-cut'
+import { loadPassCut, withCut, withoutCut, type PassCut } from './pass-cut'
 import { artistNameKey } from '@/lib/artist-identity/name-key'
 import { fillGenres, mergeLiked, sampleHistorySeeds, type LikedArtist, type StoredTaste } from '@/lib/history/taste'
 import { withinBudget } from '@/lib/within-budget'
@@ -514,7 +514,9 @@ export async function augmentWithAdjacent(
   for (let i = 0; i < base.length; i++) {
     if (toReplace.has(i) && pickIdx < picks.length) {
       const prev = out.length > 0 ? out[out.length - 1].score : Infinity
-      const cap = Math.min(base[i].score, protectedMin, prev - 1e-9)
+      // A pick must not inherit the cut of the passed look-alike it replaces (#247).
+      const replaced = withoutCut(base[i].score, opts.passCut?.(base[i].artist.name))
+      const cap = Math.min(replaced, protectedMin, prev - 1e-9)
       const pick = picks[pickIdx++]
       out.push(pick.score < cap ? pick : { ...pick, score: cap })
     } else {
@@ -558,8 +560,8 @@ export interface RunPipelineOpts {
    * reruns differ only in play threshold, applied when deriving).
    */
   preloadedRows?: PreloadedRows
-  /** "Less like this" (#247): read once per build, shared by soften runs. Never rejects. */
-  passCut?: Promise<PassCut>
+  /** "Less like this" (#247): starts on the first call, shared by soften runs. Never rejects. */
+  passCut?: () => Promise<PassCut>
 }
 
 /**
@@ -646,6 +648,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   }
   const lfmRefResults = await similarOf(capSeedNames)
   const similarMs = Date.now() - similarStart
+  // After the hops, so its lookups don't take their places in the Last.fm gate.
+  const passCutPromise = o.passCut?.()
 
   const namesOf = (results: typeof lfmRefResults) => results.map(({ seed, items }) => ({
     seed,
@@ -793,9 +797,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   }
   const filteredCandidates = [...candidateMap.values()]
 
-  // Like the far pool, a slow lookup doesn't hold up tier 1; arriving late, it still applies to the secondary pool.
-  let passCut: PassCut | undefined
-  if (o.passCut) await withinBudget(o.passCut.then((cut) => { passCut = cut }), FAR_WAIT_BUDGET_MS)
+  const passCut = await passCutPromise
 
   // Local scorer — shared by the primary pool, the backfill reserve and the
   // secondary pass so all three are ranked on the same scale.
@@ -1304,7 +1306,8 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
   const identity = new ArtistIdentity(supabase)
   const farStartedAt = Date.now()
   const farNames = startFarFetch(supabase, userId, userGenres)
-  const passCut = loadPassCut(supabase, userId, preloadedRows)
+  let passCutOnce: Promise<PassCut> | undefined
+  const passCut = () => (passCutOnce ??= loadPassCut(supabase, userId, preloadedRows))
 
   const makeBaseOpts = (overrides: Partial<RunPipelineOpts>): RunPipelineOpts => ({
     seedNames,

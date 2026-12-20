@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { artistNameKey } from "@/lib/artist-identity/name-key"
 import { lastfm } from "@/lib/lastfm"
+import { withinBudget } from "@/lib/within-budget"
 import { readAllRows, type PreloadedRows } from "./exclusions"
 
 /** Artist name → the share of its score to take off, 0 to 0.65. */
@@ -13,8 +14,11 @@ export type PassCut = (name: string) => number
 const DAY_MS = 24 * 60 * 60 * 1000
 const FULL_DAYS = 30
 const FADE_DAYS = 90
-/** Bounds the Last.fm lookups: this many passes, and this many likes. */
-const MAX_ARTISTS = 20
+/** Newest passes and likes looked up: bounds the Last.fm calls. */
+const MAX_PASSED = 20
+const MAX_LIKED = 10
+/** Lists that take longer are left out of this build; the answer is cached for the next one. */
+const LOOKUP_BUDGET_MS = 1500
 /** Cut for resembling 0, 1, 2, and 3 or more passed artists. */
 const CUTS = [0, 0.3, 0.5, 0.65]
 
@@ -28,6 +32,9 @@ export function cutFor(weight: number): number {
 /** Always lowers: scores of famous artists can be below zero, where a plain multiply would raise them. */
 export const withCut = (score: number, cut = 0): number => score - Math.abs(score) * cut
 
+/** The score before `withCut`. */
+export const withoutCut = (score: number, cut = 0): number => score / (score > 0 ? 1 - cut : 1 + cut)
+
 /** Never rejects: without its data the Feed is built as if nothing was passed. */
 export async function loadPassCut(
   supabase: Pick<SupabaseClient, "from">,
@@ -36,11 +43,12 @@ export async function loadPassCut(
   now: Date = new Date(),
 ): Promise<PassCut> {
   try {
-    const passedIds = ((await rows.thumbsDown)?.data ?? []).map((r) => r.artist_id)
-    if (passedIds.length === 0) return () => 0
+    const passes = (await rows.thumbsDown)?.data ?? []
+    if (passes.length === 0) return () => 0
+    const likes = (await rows.thumbsUp)?.data ?? []
 
     // When each verdict was given: `seen_at`, as on History. `feedback.created_at` keeps the date of the
-    // first verdict ever, also after an Undo or a Like turned into a pass.
+    // first verdict ever, also after an Undo or a Like turned into a pass, so it only fills in for a missing row.
     const { data: seen } = await readAllRows<{ id: string; artist_id: string; seen_at: string }>(() =>
       supabase
         .from("recommendation_cache")
@@ -48,12 +56,15 @@ export async function loadPassCut(
         .eq("user_id", userId)
         .gte("seen_at", new Date(now.getTime() - FADE_DAYS * DAY_MS).toISOString()),
     )
-    const at = new Map(seen.map((r) => [r.artist_id, new Date(r.seen_at).getTime()]))
+    const at = new Map<string, number>()
+    for (const r of [...passes, ...likes]) at.set(r.artist_id, r.created_at ? new Date(r.created_at).getTime() : 0)
+    for (const r of seen) at.set(r.artist_id, new Date(r.seen_at).getTime())
+    const ageDays = (id: string) => (now.getTime() - (at.get(id) ?? 0)) / DAY_MS
     const newestFirst = (a: string, b: string) => (at.get(b) ?? 0) - (at.get(a) ?? 0)
 
-    const passed = passedIds.filter((id) => at.has(id)).sort(newestFirst).slice(0, MAX_ARTISTS)
+    const passed = passes.map((r) => r.artist_id).filter((id) => ageDays(id) <= FADE_DAYS).sort(newestFirst).slice(0, MAX_PASSED)
     if (passed.length === 0) return () => 0
-    const liked = ((await rows.thumbsUp)?.data ?? []).map((r) => r.artist_id).sort(newestFirst).slice(0, MAX_ARTISTS)
+    const liked = likes.map((r) => r.artist_id).sort(newestFirst).slice(0, MAX_LIKED)
 
     const { data: artists, error } = await supabase.from("artists").select("id, name").in("id", [...passed, ...liked])
     if (error) throw new Error(error.message)
@@ -61,7 +72,8 @@ export async function loadPassCut(
     await lastfm.prefetch("similar", [...names.values()])
     const similarKeys = async (id: string) => {
       const name = names.get(id)
-      return new Set(name ? (await lastfm.similarArtists(name)).map((s) => artistNameKey(s.name)) : [])
+      const similar = name ? await withinBudget(lastfm.similarArtists(name), LOOKUP_BUDGET_MS) : []
+      return new Set((similar ?? []).map((s) => artistNameKey(s.name)))
     }
     const [passedLists, likedLists] = await Promise.all([
       Promise.all(passed.map(similarKeys)),
@@ -70,7 +82,7 @@ export async function loadPassCut(
 
     const weights = new Map<string, number>()
     passedLists.forEach((keys, i) => {
-      const weight = now.getTime() - at.get(passed[i])! <= FULL_DAYS * DAY_MS ? 1 : 0.5
+      const weight = ageDays(passed[i]) <= FULL_DAYS ? 1 : 0.5
       for (const key of keys) weights.set(key, (weights.get(key) ?? 0) + weight)
     })
     const nearLiked = new Set(likedLists.flatMap((keys) => [...keys]))
