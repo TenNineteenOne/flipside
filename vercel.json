@@ -1,6 +1,7 @@
 {
   "crons": [
     { "path": "/api/cron/recommendations", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/preview-warm", "schedule": "17 2 * * *" },
     { "path": "/api/cron/mb-backfill", "schedule": "0 4 * * *" },
     { "path": "/api/cron/weekly-feed", "schedule": "0 6 * * 3" },
     { "path": "/api/cron/weekly-feed", "schedule": "0 7 * * 3" },

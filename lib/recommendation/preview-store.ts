@@ -111,6 +111,17 @@ export class PreviewStore {
     }
   }
 
+  /** Of `ids`, those with NO cache row at all (any age, positive or negative). Throws on a read error. */
+  async withoutRow(ids: string[]): Promise<string[]> {
+    const have = new Set<string>()
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const { data, error } = await this.client.from(TABLE).select("artist_id").in("artist_id", ids.slice(i, i + CHUNK))
+      if (error) throw new Error(error.message)
+      for (const row of data ?? []) have.add(row.artist_id as string)
+    }
+    return ids.filter((id) => !have.has(id))
+  }
+
   /**
    * Read-for-display: artist_id → stored tracks (no TTL). An id ABSENT from
    * the map has no row; a present `[]` (or all-unplayable list) is a negative.
@@ -137,7 +148,7 @@ export class PreviewStore {
    * (so never writes a negative); a negative is emitted only when iTunes
    * definitively returned nothing playable AND there's no Spotify id.
    */
-  collector(): ConfirmCollector {
+  collector(guard = false): ConfirmCollector {
     const outcomes = new Map<string, ConfirmOutcome>()
     return {
       onConfirmOutcome(o) {
@@ -169,7 +180,7 @@ export class PreviewStore {
           // `name_lower` is always `name.toLowerCase()`, `sameName` holds. If a
           // writer ever confirms artists NOT from PlayableCandidates.resolve, or a
           // Spotify-id lookup returns to generation, pass `guard: true`.
-          const { written, error } = await this.upsertGuarded(rows, "persist-confirms", false)
+          const { written, error } = await this.upsertGuarded(rows, "persist-confirms", guard)
           const neg = written.filter((r) => r.source === "none").length
           const pos = written.length - neg
           if (error) {
@@ -218,7 +229,7 @@ export class PreviewStore {
         const liveTracks = await searchItunes(name)
         if (liveTracks && liveTracks.length > 0) {
           await this.upsertGuarded(
-            [{ artist_id: artistId, tracks: liveTracks, source: "itunes", fetched_at: new Date().toISOString(), name }],
+            [{ artist_id: artistId, tracks: liveTracks, source: liveTracks[0].source, fetched_at: new Date().toISOString(), name }],
             "tracks",
           )
           return { tracks: liveTracks }
