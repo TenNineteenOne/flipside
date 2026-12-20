@@ -2,6 +2,7 @@ import NextAuth, { CredentialsSignin } from "next-auth"
 import Credentials from "next-auth/providers/credentials"
 import { createHmac } from "crypto"
 import { cookies } from "next/headers"
+import { SIGNED_OUT_COOKIE, signedOutSince } from "@/lib/auth-sign-out"
 import { createServiceClient } from "@/lib/supabase/server"
 import { isNewAccountLimited, isRateLimited } from "@/lib/rate-limiter"
 import {
@@ -91,8 +92,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     async jwt({ token, user }) {
       // On first sign-in, user object is present — store the UUID
-      if (user?.id) token.sub = user.id
-      return token
+      if (user?.id) {
+        token.sub = user.id
+        token.signedInAt = Date.now()
+        return token
+      }
+      // A copy of the cookie put back by an answer that arrived after sign-out (#272): null clears it.
+      let marker: string | undefined
+      try {
+        marker = (await cookies()).get(SIGNED_OUT_COOKIE)?.value
+      } catch {
+        // No request here (a build): nothing to check.
+      }
+      return signedOutSince(token.signedInAt, marker) ? null : token
     },
     async session({ session, token }) {
       session.user.id = token.sub as string

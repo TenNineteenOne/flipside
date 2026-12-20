@@ -1,4 +1,5 @@
 import { signOut } from "@/lib/auth"
+import { signedOutCookie } from "@/lib/auth-sign-out"
 import { createServiceClient } from "@/lib/supabase/server"
 import { apiError } from "@/lib/errors"
 import { clearPlaylist } from "@/lib/playlist/assemble"
@@ -24,5 +25,5 @@ export const DELETE = withAuthedCsrfRoute(async ({ userId }): Promise<Response> 
 
   // No redirect: fetch would replay the DELETE against "/" (405). The client navigates; this only clears the cookie.
   await signOut({ redirect: false })
-  return Response.json({ success: true })
+  return Response.json({ success: true }, { headers: { "set-cookie": signedOutCookie() } })
 })
