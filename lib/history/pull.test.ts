@@ -109,11 +109,14 @@ describe("pullHistory", () => {
 
   it("reads stats.fm's lifetime list past the first 500, and saves those artists as known", async () => {
     const first = Array.from({ length: 500 }, (_, i) => item(`A${i}`, 20))
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify({
-      items: !url.includes("range=lifetime") ? [] : url.includes("offset=500") ? [item("Deep", 9)] : first,
-    }))))
+    const fetch = vi.fn(async (url: string) => new Response(JSON.stringify({
+      items: !url.includes("range=lifetime") ? [] : url.includes("offset=0&") ? first : url.includes("offset=500&") ? [item("Deep", 9)] : [],
+    })))
+    vi.stubGlobal("fetch", fetch)
     expect((await pull()).count).toBe(501)
     expect(saveListens.mock.calls[0][3]).toContainEqual(expect.objectContaining({ name: "Deep", plays: 9 }))
+    // Without it stats.fm sorts by listening time, and reading would stop too early.
+    expect(fetch.mock.calls.every(([url]) => url.includes("orderBy=COUNT"))).toBe(true)
   })
 
   it("Last.fm gives no genres: finish() looks them up", async () => {
