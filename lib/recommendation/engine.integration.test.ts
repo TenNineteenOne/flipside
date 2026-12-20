@@ -291,6 +291,23 @@ describe("buildRecommendations — similar to a passed artist", () => {
     expect(await similarInTop20(null)).toBe(0)
   })
 
+  it("prefers other artists for the 'outside your usual' picks too", async () => {
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: [artistsRow(passedId, "Passed")],
+      feedback: [{ id: "f1", user_id: "u1", artist_id: passedId, signal: "thumbs_down", deleted_at: null }],
+      recommendation_cache: [{ id: "r1", user_id: "u1", artist_id: passedId, seen_at: new Date().toISOString(), skip_at: null }],
+    })
+    const far = Array.from({ length: 40 }, (_, i) => `Far${i}`) // the far pool takes a tag's artists from the 10th on
+    lf.tags = () => far
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 30 }, (_, i) => `Cand${i}`)))
+    lf.similars.set("Passed", similarRefs(far.slice(10, 15)))
+    await (await buildRecommendations(baseInput())).finish()
+    const picks = cacheRows().filter((r) => r.source === "far_pool").map((r) => Number(r.artist_data.name.slice(3)))
+    expect(picks).toHaveLength(10)
+    expect(picks.filter((i) => i >= 10 && i < 15)).toEqual([])
+  })
+
   it("still fills the Feed with them when nothing else is available", async () => {
     seed({
       seed_artists: [{ user_id: "u1", name: "SeedA" }],

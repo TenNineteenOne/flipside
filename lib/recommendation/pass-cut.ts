@@ -17,7 +17,7 @@ const FADE_DAYS = 90
 /** Newest passes and likes looked up: bounds the Last.fm calls. */
 const MAX_PASSED = 20
 const MAX_LIKED = 10
-/** Lists that take longer are left out of this build; the answer is cached for the next one. */
+/** Lists that take longer are left out of this build. */
 const LOOKUP_BUDGET_MS = 1500
 /** Cut for resembling 0, 1, 2, and 3 or more passed artists. */
 const CUTS = [0, 0.3, 0.5, 0.65]
