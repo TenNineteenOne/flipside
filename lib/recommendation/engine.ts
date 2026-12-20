@@ -18,6 +18,7 @@ import { sampleLikes, LIKE_SAMPLE_SIZE } from './window'
 import { applyClusterCap } from './cluster-cap'
 import { splitResolvePools } from './resolve-pools'
 import { fetchFarNames, loadListenedGenres, type FarName } from './far-picks'
+import { loadPassCut, withCut, type PassCut } from './pass-cut'
 import { artistNameKey } from '@/lib/artist-identity/name-key'
 import { fillGenres, mergeLiked, sampleHistorySeeds, type LikedArtist, type StoredTaste } from '@/lib/history/taste'
 import { withinBudget } from '@/lib/within-budget'
@@ -358,6 +359,8 @@ export interface AugmentAdjacentOpts {
    * already in flight, wrapped in its wait budget; omitted = no adjacent bleed.
    */
   adjacentPool?: () => Promise<AdjacentPool | null>
+  /** Score cut for artists similar to ones the user passed on (#247); omitted = none. */
+  passCut?: PassCut
 }
 
 /** Same formula for far and adjacent picks: main-pool scoring at a fixed relevance, plus the bleed bonus. */
@@ -366,7 +369,7 @@ function bleedScore(artist: Artist, opts: AugmentAdjacentOpts): number {
   const discoveryPenalty = opts.undergroundMode ? Math.pow((100 - artist.popularity) / 100, 2) : 1
   const baseScore = tier * POPULARITY_WEIGHT + 0.3 * RELEVANCE_WEIGHT
   const mainstreamPenalty = artist.popularity > 50 ? ADVENTUROUS_MAINSTREAM_PENALTY : 0
-  return baseScore * discoveryPenalty + ADJACENT_BLEED_BONUS - mainstreamPenalty
+  return withCut(baseScore * discoveryPenalty + ADJACENT_BLEED_BONUS - mainstreamPenalty, opts.passCut?.(artist.name))
 }
 
 /** The bleed's candidates: resolved artists keyed by input name, plus each name's first tag. */
@@ -555,6 +558,8 @@ export interface RunPipelineOpts {
    * reruns differ only in play threshold, applied when deriving).
    */
   preloadedRows?: PreloadedRows
+  /** "Less like this" (#247): read once per build, shared by soften runs. Never rejects. */
+  passCut?: Promise<PassCut>
 }
 
 /**
@@ -788,6 +793,10 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   }
   const filteredCandidates = [...candidateMap.values()]
 
+  // Like the far pool, a slow lookup doesn't hold up tier 1; arriving late, it still applies to the secondary pool.
+  let passCut: PassCut | undefined
+  if (o.passCut) await withinBudget(o.passCut.then((cut) => { passCut = cut }), FAR_WAIT_BUDGET_MS)
+
   // Local scorer — shared by the primary pool, the backfill reserve and the
   // secondary pass so all three are ranked on the same scale.
   const scoreCandidate = (artist: Artist, seedArtists: string[], src: string): ScoredArtist => {
@@ -798,7 +807,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
       : 1
     const baseScore = tier * POPULARITY_WEIGHT + seedRelevance * RELEVANCE_WEIGHT
     const mainstreamPenalty = artist.popularity > 50 ? ADVENTUROUS_MAINSTREAM_PENALTY : 0
-    const score = baseScore * discoveryPenalty - mainstreamPenalty
+    const score = withCut(baseScore * discoveryPenalty - mainstreamPenalty, passCut?.(artist.name))
     const sourceArtists = seedArtists.slice(0, 2)
     return {
       artist: { ...artist, topTracks: artist.topTracks ?? [] },
@@ -873,6 +882,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
       userGenres,
       popularityCurve,
       undergroundMode,
+      passCut,
       slots: playedNames.length > 0 ? EXPLORE_SLOTS_WITH_HISTORY : EXPLORE_SLOTS,
       // Started alongside the primary resolve (above); null when there are no
       // user genres. Read only when the far pool leaves slots open; together the
@@ -1294,6 +1304,7 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
   const identity = new ArtistIdentity(supabase)
   const farStartedAt = Date.now()
   const farNames = startFarFetch(supabase, userId, userGenres)
+  const passCut = loadPassCut(supabase, userId, preloadedRows)
 
   const makeBaseOpts = (overrides: Partial<RunPipelineOpts>): RunPipelineOpts => ({
     seedNames,
@@ -1311,6 +1322,7 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
     farNames,
     farStartedAt,
     preloadedRows,
+    passCut,
     ...overrides,
   })
 

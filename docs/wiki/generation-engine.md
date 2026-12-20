@@ -90,6 +90,15 @@ far pool (step 10; always on).
    with popularity > 50), where `k` comes from
    `users.fame_level` via `fameToEngine` (`lib/settings/fame.ts`). One scorer ranks the primary
    pool, the backfill reserve and the secondary pass. See [[settings-and-discovery]].
+   **"Less like this"** (`pass-cut.ts`, #247) then lowers the score of artists on the Last.fm similar
+   list of someone the user passed on: 30% for one such artist, 50% for two, 65% for three or more.
+   It also applies to the far and adjacent picks (step 10). Genre plays no part, and nothing is blocked:
+   with few other candidates, similar artists still show. A pass counts fully for 30 days, half until
+   day 90, then not at all; its date is `recommendation_cache.seen_at` (`feedback.created_at` keeps the
+   first verdict's date). The cut is halved for an artist also similar to a liked one. Only the 20 newest
+   passes and 20 newest likes are looked up, through the 7-day `lastfm_cache`; without passes nothing is
+   read. Tier 1 waits at most `FAR_WAIT_BUDGET_MS` for it. Undoing a pass takes effect in the next build;
+   queued cards keep their score. Dismiss (`skip`) has no such effect.
 9. **Greedy diversity** (`greedyPickTop`) — top 40 → pick 20 with soft per-genre (10%) and
    per-seed (8%) penalties.
 10. **Exploration budget** (`augmentWithAdjacent`) — replace the lowest-scored picks past the
@@ -169,6 +178,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `engine.ts` | the orchestrator above (seeds, fan-out, scoring, bleed, tiers, `finish()`) |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
 | `exclusions.ts` | the one "never show this artist" policy (`loadExclusions(supabase, userId, { playThreshold, nameFallback, liked? }, now?)`). Every read is keyset-paged on `id` (`readAllRows`, #175 R8); a mid-read page error keeps the rows read so far (logged) |
+| `pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247) |
 | `preview-store.ts` | `PreviewStore`: the ONLY code touching `artist_tracks_cache` — confirm read (`rehydrate`), display read, outcome collector, tracks-route read/refresh/write; one 24h TTL; poisoning guard on tracks-route writes (collector writes satisfy it by construction, #175 E4a) |
 | `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157), 429 backoff |
 | `resolve-pools.ts` | blocking (36) / secondary (54) split; latency knobs |
