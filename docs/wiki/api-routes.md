@@ -50,7 +50,7 @@ All three authed wrappers turn a handler's 5xx (or throw) into 401 when the sign
 
 Which caches each taste change invalidates is decided in one place: `lib/taste-change.ts`
 (`onTasteChanged` / `invalidationFor`). Today only a settings change to `selectedGenres`
-wipes anything (the user's unseen Feed rows); `fameLevel`, thumbs, saves, undismiss and seed
+(a different set of current genres) wipes anything (the user's unseen Feed rows); `fameLevel`, thumbs, saves, undismiss and seed
 changes reach the next batch through the engine's normal reads. A `skip` is not a taste change.
 The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205).
 
@@ -70,7 +70,7 @@ The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205
 | `/api/onboarding/search` | GET | prefix match on the `artists` table (`name_lower` ILIKE, up to 10); with fewer than 5 hits, tops up from Last.fm `artist.search` (those carry an `lf:` id and `needsResolve: true`, resolved by `/api/onboarding/resolve` on selection). No Spotify call. Queries under 2 characters return an empty list; 120/min per user (in-memory), 429 over that |
 | `/api/onboarding/resolve` | POST | resolves a Last.fm-sourced onboarding suggestion to the internal artist uuid: `artists`-table exact-name doorway lookup first, MusicBrainz mbid url-rels fallback → mint under MB's canonical name (client name must match it at ≥0.8 similarity after folding diacritics, else 404; the check is skipped when exactly one name has Latin letters, e.g. "BTS" vs "방탄소년단"); 404 when unresolvable; 30/min per-user in-memory rate limit |
 | `/api/onboarding/seeds` | POST | upsert `seed_artists` (3–200 per request; existing + new ≤ 200 total, same check as settings; a repeated id counts once, and the 3 minimum is counted after that) |
-| `/api/settings` | PATCH | validate + encrypt usernames + update `users` (401 if no row was updated: deleted account); a Last.fm / stats.fm username drops that source's old favourites and starts a pull, which the answer waits for at most 2 s (`history.<source>` in the body when it made it); `selectedGenres` is stored without empty strings or duplicates (a NUL character → 400) and a change → unseen-feed wipe; `fameLevel` → nothing (next batch only); `adventurous` → 400 (`"adventurous is no longer a setting"`, retired) |
+| `/api/settings` | PATCH | validate + encrypt usernames + update `users` (401 if no row was updated: deleted account); a Last.fm / stats.fm username drops that source's old favourites and starts a pull, which the answer waits for at most 2 s (`history.<source>` in the body when it made it); `selectedGenres` is stored without empty strings or duplicates (a NUL character → 400) and a change to the set of current genres (order and retired tags ignored) → unseen-feed wipe; `fameLevel` → nothing (next batch only); `adventurous` → 400 (`"adventurous is no longer a setting"`, retired) |
 | `/api/settings/seed-artists` | GET/POST/DELETE | manage seeds |
 | `/api/account` | DELETE | delete user (cascade) + sign out; answers 200 `{ success: true }` with the cleared session cookie, no redirect (the client navigates) |
 | `/api/playlist/send` | POST | put the current Feed's songs in the user's Spotify playlist; `{ playlistUrl, trackCount, missingArtists, artistIds, updatesLeft }`; one run at a time (a second press waits up to 60 s for the first, then 429) and 5 a day (429) ([[spotify-playlist]]) |
