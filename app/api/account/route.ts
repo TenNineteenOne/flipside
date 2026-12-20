@@ -6,7 +6,7 @@ import { clearPlaylist } from "@/lib/playlist/assemble"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 
-export const DELETE = withAuthedCsrfRoute(async ({ userId }): Promise<Response> => {
+export const DELETE = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
   const supabase = createServiceClient()
 
   if (isPlaylistConfigured()) await clearPlaylist(supabase, userId) // needs the row we are about to delete
@@ -25,5 +25,5 @@ export const DELETE = withAuthedCsrfRoute(async ({ userId }): Promise<Response> 
 
   // No redirect: fetch would replay the DELETE against "/" (405). The client navigates; this only clears the cookie.
   await signOut({ redirect: false })
-  return Response.json({ success: true }, { headers: { "set-cookie": signedOutCookie() } })
+  return Response.json({ success: true }, { headers: { "set-cookie": signedOutCookie(request.url) } })
 })
