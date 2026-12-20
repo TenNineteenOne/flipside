@@ -29,7 +29,7 @@ Four jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
 `lib/api/with-authed-route.ts`):
 - `GET /api/cron/mb-backfill` at `0 4 * * *` (04:00 UTC): fills missing external ids on
   `artists` (`spotify_id`, `mbid`, `apple_id`, `deezer_id`) from MusicBrainz, up to 120 artists a run.
-- `GET /api/cron/recommendations` at `0 3 * * *` (03:00 UTC): refreshes month-old listening histories (max 10 a night), expires unseen recs >3 days,
+- `GET /api/cron/recommendations` at `0 3 * * *` (03:00 UTC): refreshes month-old listening histories (max 10 a night), fills artist pictures and colours (below), expires unseen recs >3 days,
   hard-deletes rows expired >30 days via `rpc_prune_recommendation_cache` (migration 0045),
   keeping `skip_at` permanent dismissals and seen rows whose artist the user liked, passed or
   saved (#219, so History keeps them). On a database without 0045 the RPC call fails and the job
@@ -45,6 +45,13 @@ Four jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
   The last hour of each is repeated as `LAST_HOUR` in its route.
 
 See [[api-routes]].
+
+## Artist pictures — `lib/feed/artist-pictures.ts`
+Last.fm has no artist images, so an artist without one gets the album cover of a confirmed
+preview, written to `artists.image_url` only while it is null. Two writers: the post-generation
+colour pass (live queue) and the last step of the 03:00 `/api/cron/recommendations` run, which
+fills the stored backlog and up to 300 missing colours. History reads the `artists` row over the
+card's older copy; Saved and artist search read it directly.
 
 ## Color extraction — `lib/colour-extraction.ts`
 Server-only. Fetches artist image from an allowlisted CDN set (`i.scdn.co`,
