@@ -70,7 +70,8 @@ rolling playlist, as the Flipside-owned account ([[spotify-playlist]]).
 ## stats.fm — optional history
 Auth: none (public per-username; the profile must be public). Undocumented: no API terms or rate
 limits were found on stats.fm or its GitHub (checked 2026-12-20; the site's terms cover personal,
-non-commercial use). `GET /api/v1/users/{username}/top/artists?range=lifetime|months&limit=500`
+non-commercial use). `GET /api/v1/users/{username}/top/artists?range=lifetime|months&limit=500&orderBy=COUNT`
+(without `orderBy` it sorts by listening time)
 (`months` = about six), and the same with `after=<ms>` for any start date (used for the past year; about 0.5 s,
 checked live 2026-12-20 on one public Plus profile, so not known for free accounts). Each item has `streams` (null without imported history), `artist.name`,
 `artist.genres` and `artist.externalIds.spotify`. The lifetime list is read

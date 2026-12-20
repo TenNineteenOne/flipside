@@ -1,38 +1,41 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { PAGE_SIZE, knownArtistPages } from "./pages"
 
-/** Full pages whose last artist has `last` plays. */
-const list = (...last: number[]) => last.map((n) => Array.from({ length: PAGE_SIZE }, () => n))
+/** A full page whose artists all have `n` plays. */
+const full = (n: number) => Array.from({ length: PAGE_SIZE }, () => n)
 const self = (n: number) => n
+beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}))
 afterEach(() => vi.restoreAllMocks())
 
 describe("knownArtistPages", () => {
-  it("reads on while the last artist of a full page still counts as known", async () => {
-    const pages = list(15, 6, 5, 3)
-    const read = vi.fn(async (n: number) => pages[n])
-    expect(await knownArtistPages(read, self)).toHaveLength(3 * PAGE_SIZE)
-    expect(read).toHaveBeenCalledTimes(3)
+  it("reads on, four pages at a time, while every page ends above 5 plays", async () => {
+    const read = vi.fn(async (n: number) => full(n < 6 ? 20 : 5))
+    expect((await knownArtistPages(read, self)).filter((n) => n > 5)).toHaveLength(6 * PAGE_SIZE)
+    expect(read.mock.calls.map(([n]) => n)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
   })
-  it("stops at a short page, and never reads past 20", async () => {
-    const short = vi.fn(async () => [90, 80])
-    expect(await knownArtistPages(short, self)).toEqual([90, 80])
-    expect(short).toHaveBeenCalledOnce()
-    const endless = vi.fn(async () => list(50)[0])
-    await knownArtistPages(endless, self)
-    expect(endless).toHaveBeenCalledTimes(20)
+  it("one page is enough when it is short or ends at 5 plays", async () => {
+    for (const only of [[90, 80], full(5)]) {
+      const read = vi.fn(async () => only)
+      expect(await knownArtistPages(read, self)).toEqual(only)
+      expect(read).toHaveBeenCalledOnce()
+    }
   })
-  it("a failed first page fails the pull; a later one is tried twice, then keeps what loaded", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {})
+  it("never reads past 21 pages", async () => {
+    const read = vi.fn(async () => full(50))
+    await knownArtistPages(read, self)
+    expect(read).toHaveBeenCalledTimes(21)
+  })
+  it("a failed first page fails the pull; a later one ends the list and keeps the rest", async () => {
     await expect(knownArtistPages(async () => { throw new Error("down") }, self)).rejects.toThrow("down")
-    const read = vi.fn(async (n: number) => { if (n > 0) throw new Error("down"); return list(50)[0] })
-    expect(await knownArtistPages(read, self)).toHaveLength(PAGE_SIZE)
-    expect(read).toHaveBeenCalledTimes(3)
+    const read = vi.fn(async (n: number) => { if (n === 2) throw new Error("down"); return full(50) })
+    expect(await knownArtistPages(read, self)).toHaveLength(4 * PAGE_SIZE)
+    expect(read).toHaveBeenCalledTimes(5)
   })
-  it("starts no page after 15 seconds", async () => {
+  it("starts no batch after 4 seconds", async () => {
     let now = 0
     vi.spyOn(Date, "now").mockImplementation(() => now)
-    const read = vi.fn(async () => { now += 8_000; return list(50)[0] })
+    const read = vi.fn(async () => { now += 5_000; return full(50) })
     await knownArtistPages(read, self)
-    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenCalledOnce()
   })
 })

@@ -13,10 +13,10 @@ interface TopArtists {
 const TIMEOUT_MS = 8000
 const YEAR_MS = 365 * 86_400_000
 
-/** `range=lifetime`, `range=months` (about the last six), or `after=<ms>`. */
+/** Most played first: without `orderBy` stats.fm sorts by listening time. `range=lifetime`, `range=months` (about the last six), or `after=<ms>`. */
 async function topArtists(username: string, window: string, page = 0): Promise<NonNullable<TopArtists["items"]>> {
   const res = await fetch(
-    `https://api.stats.fm/api/v1/users/${encodeURIComponent(username)}/top/artists?${window}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`,
+    `https://api.stats.fm/api/v1/users/${encodeURIComponent(username)}/top/artists?${window}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}&orderBy=COUNT`,
     { signal: AbortSignal.timeout(TIMEOUT_MS) },
   )
   if (res.status === 404) throw new SourceError("not_found", "stats.fm user not found")
