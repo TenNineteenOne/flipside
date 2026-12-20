@@ -84,10 +84,10 @@ describe("pullHistory", () => {
   it.each([
     ["a scored row", { name: "Now", plays: 40, score: 40, genres: ["jazz"] }],
     ["a row from before scores", { name: "Now", plays: 40, recent: 40, allTime: false, genres: ["jazz"] }],
-  ])("both recent lists failing keeps %s and saves known artists; the pull stays due", async (_n, now) => {
+  ].flatMap(([n, a]) => [[n, a, 500], [n, a, []]] as const))("no year list keeps %s and saves known artists; the pull stays due", async (_n, now, months) => {
     const old = { at: "2026-12-01T00:00:00.000Z", count: 9, liked: [now] }
     user().statsfm_taste = old
-    statsfm(200, [item("Fav", 400)], 500, 500)
+    statsfm(200, [item("Fav", 400)], months as number | unknown[], 500)
     expect(await pull()).toMatchObject({ at: old.at, error: "unavailable" })
     expect(user().statsfm_taste).toEqual({ ...old, error: "unavailable" })
     expect(saveListens).toHaveBeenCalledOnce()

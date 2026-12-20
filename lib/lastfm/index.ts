@@ -400,7 +400,8 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
       const halfYear = countsOf(half)
       const wholeYear = countsOf(year)
       for (const m of [recentPlays, halfYear, wholeYear]) for (const [name, n] of m) plays.set(name, Math.max(plays.get(name) ?? 0, n))
-      if (!half && !year) throw new RecentPlaysError([...plays].map(([name, n]) => ({ name, plays: n })))
+      // An empty six months says nothing about the months before them.
+      if (!year && halfYear.size === 0) throw new RecentPlaysError([...plays].map(([name, n]) => ({ name, plays: n })))
       return [...plays].map(([name, n]) => ({
         name,
         plays: n,

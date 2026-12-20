@@ -346,6 +346,8 @@ describe("userArtistPlays: six months, hidden and unknown users (#242)", () => {
     expect(await make(one.fn).lf.userArtistPlays("u")).toContainEqual({ name: "New", plays: 40, year: 40 })
     const none = fakeFetch(top(), tracks(), json({}, 500), json({}, 500), json({}, 500), json({}, 500))
     await expect(make(none.fn).lf.userArtistPlays("u")).rejects.toMatchObject({ plays: [{ name: "Old", plays: 500 }] })
+    const emptyHalf = fakeFetch(top(), tracks(), json({ topartists: { artist: [] } }), json({}, 500), json({}, 500))
+    await expect(make(emptyHalf.fn).lf.userArtistPlays("u")).rejects.toMatchObject({ plays: [{ name: "Old", plays: 500 }] })
   })
 
   it("adds the six-month plays, also for an artist missing from the all-time list", async () => {

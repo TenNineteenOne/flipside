@@ -59,6 +59,7 @@ export async function fetchStatsFmPlays(username: string): Promise<SourcePlays[]
     const now = Math.max(a.year ?? 0, a.recent ?? 0)
     return a.plays === undefined && now > 0 ? { ...a, plays: now } : a
   })
-  if (!year && !months) throw new RecentPlaysError(all)
+  // An empty six months says nothing about the months before them.
+  if (!year && !months?.length) throw new RecentPlaysError(all)
   return all
 }
