@@ -152,7 +152,7 @@ async function gatherSeedContext(
     shuffle([...new Set(genreBatches.filter((_, i) => chosenGenres.includes(topGenres[i]) === chosen).flat())].filter(allowed))
   const likes = shuffle(likeNames.filter(allowed))
   // One save must not narrow a whole Feed to its neighbours: without picks or history, curated artists join it.
-  const curated = likes.length > 0 && dbSeeds.length === 0 && liked.length === 0 ? sampleColdStartSeeds() : []
+  const curated = likes.length > 0 && dbSeeds.length === 0 && liked.length === 0 ? sampleColdStartSeeds().filter(allowed) : []
   const seedNames = shareSeedPlaces(cap, {
     history,
     picks: shuffle([...dbSeeds]),
