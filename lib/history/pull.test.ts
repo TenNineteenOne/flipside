@@ -107,6 +107,15 @@ describe("pullHistory", () => {
     expect(user().statsfm_taste.liked).toMatchObject([{ name: "Now", score: 0 }])
   })
 
+  it("reads stats.fm's lifetime list past the first 500, and saves those artists as known", async () => {
+    const first = Array.from({ length: 500 }, (_, i) => item(`A${i}`, 20))
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify({
+      items: !url.includes("range=lifetime") ? [] : url.includes("offset=500") ? [item("Deep", 9)] : first,
+    }))))
+    expect((await pull()).count).toBe(501)
+    expect(saveListens.mock.calls[0][3]).toContainEqual(expect.objectContaining({ name: "Deep", plays: 9 }))
+  })
+
   it("Last.fm gives no genres: finish() looks them up", async () => {
     Object.assign(user(), { lastfm_username: "enc:me" })
     userArtistPlays.mockResolvedValue([{ name: "Fav", plays: 400 }])

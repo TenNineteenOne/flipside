@@ -138,7 +138,6 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
             return this
           },
           or() {
-            // terminal for the unresolved fetch
             const data = listened.filter(
               (r) =>
                 r.user_id === this._userId &&
@@ -146,10 +145,17 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
                 r.lastfm_artist_name !== null &&
                 r.spotify_artist_id === null
             )
-            return Promise.resolve({
-              data: data.map((r) => ({ id: r.id, lastfm_artist_name: r.lastfm_artist_name })),
-              error: null,
-            })
+            return {
+              order: (col: "play_count", o: { ascending: boolean }) => ({
+                limit: async (n: number) => ({
+                  data: [...data]
+                    .sort((x, y) => (o.ascending ? x[col] - y[col] : y[col] - x[col]))
+                    .slice(0, n)
+                    .map((r) => ({ id: r.id, lastfm_artist_name: r.lastfm_artist_name })),
+                  error: null,
+                }),
+              }),
+            }
           },
           async maybeSingle() {
             const found = listened.find(
@@ -237,6 +243,13 @@ describe("resolveUnresolvedArtistIds — tight unresolved filter", () => {
     const supabase = makeSupabase(listened, [])
     await resolveUnresolvedArtistIds({ supabase, userId: "user-1" })
     expect(artistInfo).not.toHaveBeenCalled()
+  })
+
+  it("looks up the 500 most played; the rest wait for the next pull", async () => {
+    artistInfo.mockResolvedValue(null)
+    const listened = Array.from({ length: 501 }, (_, i) => baseRow({ id: `row-${i}`, lastfm_artist_name: `A${i}`, play_count: i }))
+    await resolveUnresolvedArtistIds({ supabase: makeSupabase(listened, []), userId: "user-1" })
+    expect(listened.filter((r) => r.id_resolution_attempted_at === null).map((r) => r.id)).toEqual(["row-0"])
   })
 })
 

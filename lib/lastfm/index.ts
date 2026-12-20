@@ -12,6 +12,7 @@
  * autocorrect, encoding, timeouts). Counters tick once per LIVE request, at
  * dispatch inside the gate; cache hits never reach the network or a counter.
  */
+import { PAGE_SIZE, knownArtistPages } from "@/lib/history/pages"
 import { RecentPlaysError, SourceError } from "@/lib/history/source-status"
 import type { Limiter } from "@/lib/limiter"
 import {
@@ -157,7 +158,7 @@ export interface Lastfm {
   /** artist.search candidates, cached (7d; empties 12h). Blank query → []. Transient failure → []. */
   searchArtists(query: string, limit?: number): Promise<LastfmArtistCandidate[]>
   /**
-   * Unique artists from user.getTopArtists (500 each: all time, a year and six months) + user.getRecentTracks (200),
+   * Unique artists from user.getTopArtists (all time down to 5 plays; the top 500 of a year and of six months) + user.getRecentTracks (200),
    * each with a real play count: the all-time `playcount` from top artists, or
    * (for an artist outside that list) their plays in the past year or scrobbles among the recent tracks.
    * `year` and `recent` = plays in a year and in six months. Either of those two may fail, and so may the
@@ -366,11 +367,14 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
         return body
       }
       const topSince = (period: string) => {
-        const query = `method=user.getTopArtists&period=${period}&limit=500`
+        const query = `method=user.getTopArtists&period=${period}&limit=${PAGE_SIZE}`
         return read(query).catch(() => read(query)).catch(() => null)
       }
       const [top, recent, half, year] = await Promise.all([
-        read("method=user.getTopArtists&limit=500"),
+        knownArtistPages(
+          async (page) => asArray((await read(`method=user.getTopArtists&limit=${PAGE_SIZE}&page=${page + 1}`)).topartists?.artist),
+          (a) => parseInt(a?.playcount ?? "", 10) || 1,
+        ),
         read("method=user.getRecentTracks&limit=200").catch(() => null),
         topSince("6month"),
         topSince("12month"),
@@ -384,7 +388,7 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
         if (name) recentPlays.set(name, (recentPlays.get(name) ?? 0) + 1)
       }
       const plays = new Map<string, number>()
-      for (const a of asArray(top.topartists?.artist)) {
+      for (const a of top) {
         const name = trimmed(a?.name)
         // A missing/garbled playcount still means "seen at least once".
         if (name) plays.set(name, Math.max(plays.get(name) ?? 0, parseInt(a.playcount ?? "", 10) || 1))

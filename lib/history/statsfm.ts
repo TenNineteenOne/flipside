@@ -1,3 +1,4 @@
+import { PAGE_SIZE, knownArtistPages } from "@/lib/history/pages"
 import { RecentPlaysError, SourceError } from "@/lib/history/source-status"
 import type { SourcePlays } from "@/lib/history/taste"
 
@@ -10,14 +11,12 @@ interface TopArtists {
 }
 
 const TIMEOUT_MS = 8000
-/** The most one request returns. */
-const LIMIT = 500
 const YEAR_MS = 365 * 86_400_000
 
 /** `range=lifetime`, `range=months` (about the last six), or `after=<ms>`. */
-async function topArtists(username: string, window: string): Promise<NonNullable<TopArtists["items"]>> {
+async function topArtists(username: string, window: string, page = 0): Promise<NonNullable<TopArtists["items"]>> {
   const res = await fetch(
-    `https://api.stats.fm/api/v1/users/${encodeURIComponent(username)}/top/artists?${window}&limit=${LIMIT}`,
+    `https://api.stats.fm/api/v1/users/${encodeURIComponent(username)}/top/artists?${window}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`,
     { signal: AbortSignal.timeout(TIMEOUT_MS) },
   )
   if (res.status === 404) throw new SourceError("not_found", "stats.fm user not found")
@@ -35,7 +34,7 @@ async function topArtists(username: string, window: string): Promise<NonNullable
 export async function fetchStatsFmPlays(username: string): Promise<SourcePlays[]> {
   const twice = (window: string) => topArtists(username, window).catch(() => topArtists(username, window)).catch(() => null)
   const [lifetime, year, months] = await Promise.all([
-    topArtists(username, "range=lifetime"),
+    knownArtistPages((page) => topArtists(username, "range=lifetime", page), (item) => item?.streams ?? 0),
     // Either of these two is enough to tell what they play now.
     twice(`after=${Date.now() - YEAR_MS}`),
     twice("range=months"),
@@ -54,7 +53,7 @@ export async function fetchStatsFmPlays(username: string): Promise<SourcePlays[]
   note(lifetime, "plays")
   note(year ?? [], "year")
   note(months ?? [], "recent")
-  // Someone past the lifetime list's 500 can still be a current favourite.
+  // Someone past the end of the lifetime list can still be a current favourite.
   const all = [...byName.values()].map((a) => {
     const now = Math.max(a.year ?? 0, a.recent ?? 0)
     return a.plays === undefined && now > 0 ? { ...a, plays: now } : a
