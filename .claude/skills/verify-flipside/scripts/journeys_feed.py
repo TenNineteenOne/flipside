@@ -708,7 +708,7 @@ def feed_keys():
 
 
 def feed_offline():
-    """Feed without a network: a rating, a save, an Undo and a Regenerate that fail put things back and say so; then a failed read after Regenerate (features/feed.md)."""
+    """Feed without a network: a rating, a save, an Undo and a Regenerate that fail put things back and say so; then a failed read after Regenerate keeps the old cards (features/feed.md)."""
     with F(f"feed-offline-{STAMP}") as r:
         p = r.page
         loading = set()
@@ -787,17 +787,22 @@ def feed_offline():
         r.until(liked, [], "taking the like back works again")
         r.until(r.db, {"The Smiths": "seen"}, "DB: the like is gone")
 
-        # V9: Regenerate works but reading the new list fails: with nothing rated, the Feed is empty and says "You've heard all 0."
+        # V9 (#327): Regenerate works but reading the new list fails, with nothing rated: the old cards stay until the new ones arrive.
         r.until(lambda: len(r.polls(opened)), 3, "the first poll has given up")
         p.unroute("**/api/recommendations", broken)
         cut = lambda route: route.abort("internetdisconnected") if route.request.method == "GET" else route.fallback()
         p.route("**/api/recommendations", cut)
         head.click()
 
-        def empty():
-            r.until(lambda: pane.get_by_role("heading", level=2).inner_text(), "You’ve heard all 0.", "V9: after a failed read the Feed claims there was nothing", timeout=40)
+        def kept():
+            since = time.monotonic()
+            r.until(lambda: len(r.polls(since)), lambda n: n >= 2, "V9: Regenerate's own read of the new list fails, and so does the next poll", timeout=40)
+            r.expect(rows() == FEED, f"V9: every old card is still there: {rows()}")
+            heading = pane.get_by_role("heading", level=2).inner_text()
+            r.expect(heading in FEED, f"V9: the pane still shows an old artist: {heading!r}")
+            r.shot("v9-kept")
             p.unroute("**/api/recommendations", cut)
-        r.rebuild(FEED, rows, 12, between=empty)
+        r.rebuild(FEED, rows, 12, between=kept)
         r.until(lambda: pane.get_by_role("heading", level=2).inner_text(), rows()[0], "then the poll brings the new cards, the first one selected")
         failed = ["POST feedback The Beatles thumbs_up", "POST feedback The Cure skip", "POST saves The Smiths", GENERATE]
         return r.done([*failed, "POST feedback The Smiths thumbs_up", "DELETE feedback/The Smiths", "DELETE feedback/The Smiths", GENERATE], allow=(OFFLINE, POLL_500))
