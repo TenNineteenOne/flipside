@@ -4,11 +4,12 @@
  *
  * Names: a key "pick one" is the artist `<tag>-pick one`; in a credit each artist is marked with "~", so
  * "~pick one & ~guest" is `<tag>-pick one & <tag>-guest`. "pick two#2" is a second roster record named "pick two".
- * Records drop the tag, so they hold nothing random.
+ * "=Grouper" is that very name: only the curated starting artists need it. Records drop the tag, so they hold nothing random.
  */
 import { randomUUID } from "node:crypto"
 import { expect, vi } from "vitest"
-import { admin, kit, newUser, recorded, resnapBystander, seedRows, type U } from "@/lib/feed-queue/check-kit"
+import { admin, cleanup, kit, newUser, recorded, resnapBystander, seedRows, type U } from "@/lib/feed-queue/check-kit"
+import coldStart from "@/data/cold-start-seeds.json"
 import { buildRecommendations } from "@/lib/recommendation/engine"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 
@@ -19,6 +20,7 @@ export const ago = (days: number) => new Date(Date.now() - days * DAY).toISOStri
 export const rec = (name: string, actual: unknown) => recorded("../../taste-signals/recorded/taste-signals", name, actual)
 
 export const nameOf = (u: U, key: string) => {
+  if (key.startsWith("=")) return key.slice(1)
   const k = key.split("#")[0]
   return k.includes("~") ? k.replaceAll("~", `${u.tag}-`) : `${u.tag}-${k}`
 }
@@ -115,6 +117,28 @@ export async function world(t: Taste = {}, fields: Record<string, unknown> = {})
   return u
 }
 
+// ── The curated starting artists ─────────────────────────────────────────────
+
+export const CURATED = coldStart.seeds.map((s) => `=${s.name}`)
+
+/** The five a build draws while Math.random is fixed. */
+export async function curatedFive(): Promise<string[]> {
+  await build(await world())
+  const five = [...new Set(kit.lastfm.calls.similar)].slice(0, 5).map((n) => `=${n}`)
+  await cleanup()
+  return five
+}
+
+/** Their records have real names, so cleanup() doesn't know them. Call it after cleanup(). */
+export async function dropCurated() {
+  const { data, error } = await admin.from("artists").select("id").in("name_lower", coldStart.seeds.map((s) => s.name.toLowerCase()))
+  const ids = (data ?? []).map((a) => a.id as string)
+  const tracks = ids.length ? await admin.from("artist_tracks_cache").delete().in("artist_id", ids) : null
+  const artists = ids.length ? await admin.from("artists").delete().in("id", ids) : null
+  const failed = error ?? tracks?.error ?? artists?.error
+  if (failed) throw new Error(`dropCurated: ${failed.message}`)
+}
+
 // ── What Last.fm offers, per pool ────────────────────────────────────────────
 
 /** Names the build finds on the similar list of the starting artist `from`. */
@@ -131,16 +155,30 @@ export function offerSimilar(u: U, keys: string[], from = "seed") {
 export function offerTags(u: U, o: { own?: Record<string, string[]>; neighbouring?: string[]; far?: string[] }) {
   const asked: string[] = []
   const far = [...(o.far ?? [])]
-  const neighbouring = [...(o.neighbouring ?? [])]
   kit.lastfm.tags = (tag, limit) => {
     asked.push(`${tag} ${limit}`)
     const names = (keys: string[]) => keys.map((k) => nameOf(u, k))
     if (limit === 40) return [...Array<string>(10).fill("never read"), ...names(far.splice(0, 6))]
     if (limit === 30) return names(far.splice(0, 8))
     if (o.own?.[tag]) return names(o.own[tag])
-    return names(neighbouring.splice(0))
+    return names(o.neighbouring ?? []) // every run of a build asks again
   }
   return asked
+}
+
+export type Pool = "similar" | "background" | "neighbouring" | "far"
+/** The `source` a pool's cards carry; the first two follow the run's own. */
+export const sourceOf = (pool: Pool, run = "multi_source") => ({ similar: run, background: `${run}_secondary`, neighbouring: "adjacent_bleed", far: "far_pool" })[pool]
+
+/**
+ * Offer `offered` through one pool, next to `base`, which is always on the similar list of `from`. The last 36 names of that
+ * list are looked up first, the rest after the response ("background"): names Last.fm doesn't know push them out of the 36.
+ */
+export function offerVia(u: U, pool: Pool, offered: string[], base: string[], { from = ["seed"], own = {} }: { from?: string[]; own?: Record<string, string[]> } = {}) {
+  const unknown = Array.from({ length: 36 - base.length }, (_, i) => `unknown ${i}`)
+  for (const k of unknown) kit.lastfm.enrichment.set(nameOf(u, k), null)
+  for (const f of from) offerSimilar(u, pool === "background" ? [...offered, ...unknown, ...base] : [...base, ...(pool === "similar" ? offered : [])], f)
+  offerTags(u, { own, neighbouring: pool === "neighbouring" ? offered : [], far: pool === "far" ? offered : [] })
 }
 
 // ── A build, read back ───────────────────────────────────────────────────────
@@ -151,7 +189,7 @@ export function tasteReads(): Record<string, number> {
   for (const r of kit.requests) {
     if (r.method !== "GET") continue
     const what =
-      r.table === "artists" ? (/select=(id,)?name&/.test(r.query) ? "artist names" : null)
+      r.table === "artists" ? (/[?&]id=in\./.test(r.query) && /select=[^&]*\bname\b/.test(r.query) ? "artist names" : null)
       : r.table === "recommendation_cache" ? (r.query.includes("select=id,artist_id") ? (r.query.includes("skip_at") ? "dismissed" : "met") : null)
       : r.table === "listened_artists" ? (r.query.includes("genres") ? "listened genres" : "listened")
       : ["feedback", "saves", "seed_artists", "users"].includes(r.table) ? r.table : null
@@ -197,6 +235,6 @@ export async function verdict(u: U, offered: string[]) {
     neverLookedUp: offered.filter((k) => !["(", ",", '"'].some((a) => [")", ",", '"'].some((z) => lookups.includes(a + nameOf(u, k).toLowerCase() + z)))).map((k) => plain(u, nameOf(u, k))).sort(),
     hiddenButPreviewed: names.filter((n) => !shown.has(n) && previews.includes(n)),
     others: got.filter((c) => !names.includes(c.name)).map((c) => c.name),
-    byId: Object.fromEntries(got.map((c) => [c.name, c.artistId])),
+    byName: Object.fromEntries(got.map((c) => [c.name, c])) as Record<string, Card>,
   }
 }

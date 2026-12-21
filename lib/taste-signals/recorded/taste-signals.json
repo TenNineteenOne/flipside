@@ -789,6 +789,25 @@
   }
  },
  "reads: normal and softened": {
+  "cold-start rerun": {
+   "cards": [],
+   "reads": {
+    "artist names": 6,
+    "dismissed": 1,
+    "feedback": 2,
+    "listened": 1,
+    "listened genres": 1,
+    "met": 2,
+    "saves": 1,
+    "seed_artists": 1,
+    "total": 16,
+    "users": 1
+   },
+   "softened": {
+    "coldStart": true,
+    "playThreshold": true
+   }
+  },
   "normal": {
    "cards": [
     "str a",
@@ -831,6 +850,343 @@
     "coldStart": false,
     "playThreshold": true
    }
+  }
+ },
+ "rerun: cold start: background": {
+  "hidden": [
+   "Grouper",
+   "Lili Refrain",
+   "Moor Mother",
+   "Se So Neon",
+   "William Basinski",
+   "dismissed one!",
+   "led one",
+   "met one",
+   "named eleven",
+   "p eleven",
+   "p six",
+   "p ten",
+   "passed one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "Grouper",
+   "Lili Refrain",
+   "Moor Mother",
+   "Se So Neon",
+   "William Basinski"
+  ],
+  "scores": {
+   "nearPass": 0.248,
+   "other": 0.3543
+  },
+  "shown": {
+   "fresh": "cold_start_secondary",
+   "p five": "cold_start_secondary"
+  },
+  "softened": null
+ },
+ "rerun: cold start: far": {
+  "hidden": [
+   "Grouper",
+   "Lili Refrain",
+   "Moor Mother",
+   "Se So Neon",
+   "William Basinski",
+   "dismissed one!",
+   "led one",
+   "met one",
+   "named eleven",
+   "p eleven",
+   "p six",
+   "p ten",
+   "passed one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "scores": {
+   "nearPass": 0.248,
+   "other": 0.3543
+  },
+  "shown": {
+   "fresh": "far_pool",
+   "p five": "far_pool"
+  },
+  "softened": null
+ },
+ "rerun: cold start: similar": {
+  "hidden": [
+   "Grouper",
+   "Lili Refrain",
+   "Moor Mother",
+   "Se So Neon",
+   "William Basinski",
+   "dismissed one!",
+   "led one",
+   "met one",
+   "named eleven",
+   "p eleven",
+   "p six",
+   "p ten",
+   "passed one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "Grouper",
+   "Lili Refrain",
+   "Moor Mother",
+   "Se So Neon",
+   "William Basinski"
+  ],
+  "scores": {
+   "nearPass": 0.248,
+   "other": 0.3543
+  },
+  "shown": {
+   "fresh": "cold_start",
+   "p five": "cold_start"
+  },
+  "softened": null
+ },
+ "rerun: cold-start rerun: background": {
+  "hidden": [
+   "Grouper",
+   "Lili Refrain",
+   "Moor Mother",
+   "Se So Neon",
+   "William Basinski",
+   "dismissed one!",
+   "fav one!",
+   "led one",
+   "liked one!",
+   "met one",
+   "named eleven",
+   "p eleven",
+   "passed one!",
+   "picked one",
+   "saved one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "Grouper",
+   "Lili Refrain",
+   "Moor Mother",
+   "Se So Neon",
+   "William Basinski",
+   "picked one"
+  ],
+  "scores": {
+   "nearPass": 0.248,
+   "other": 0.3543
+  },
+  "shown": {
+   "fresh": "soften_cold_start_secondary",
+   "p five": "soften_cold_start_secondary",
+   "p six": "soften_cold_start_secondary",
+   "p ten": "soften_cold_start_secondary"
+  },
+  "softened": {
+   "coldStart": true,
+   "playThreshold": true
+  }
+ },
+ "rerun: cold-start rerun: far": {
+  "hidden": [
+   "Grouper",
+   "Lili Refrain",
+   "Moor Mother",
+   "Se So Neon",
+   "William Basinski",
+   "dismissed one!",
+   "fav one!",
+   "led one",
+   "liked one!",
+   "met one",
+   "named eleven",
+   "p eleven",
+   "passed one!",
+   "picked one",
+   "saved one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "scores": {
+   "nearPass": 0.248,
+   "other": 0.3543
+  },
+  "shown": {
+   "fresh": "far_pool",
+   "p five": "far_pool",
+   "p six": "far_pool",
+   "p ten": "far_pool"
+  },
+  "softened": {
+   "coldStart": true,
+   "playThreshold": true
+  }
+ },
+ "rerun: cold-start rerun: similar": {
+  "hidden": [
+   "Grouper",
+   "Lili Refrain",
+   "Moor Mother",
+   "Se So Neon",
+   "William Basinski",
+   "dismissed one!",
+   "fav one!",
+   "led one",
+   "liked one!",
+   "met one",
+   "named eleven",
+   "p eleven",
+   "passed one!",
+   "picked one",
+   "saved one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "Grouper",
+   "Lili Refrain",
+   "Moor Mother",
+   "Se So Neon",
+   "William Basinski",
+   "picked one"
+  ],
+  "scores": {
+   "nearPass": 0.248,
+   "other": 0.3543
+  },
+  "shown": {
+   "fresh": "soften_cold_start",
+   "p five": "soften_cold_start",
+   "p six": "soften_cold_start",
+   "p ten": "soften_cold_start"
+  },
+  "softened": {
+   "coldStart": true,
+   "playThreshold": true
+  }
+ },
+ "rerun: softened: background": {
+  "hidden": [
+   "dismissed one!",
+   "fav one!",
+   "led one",
+   "liked one!",
+   "met one",
+   "named eleven",
+   "p eleven",
+   "passed one!",
+   "picked one",
+   "saved one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "picked one"
+  ],
+  "scores": {
+   "nearPass": 0.1774,
+   "other": 0.2534
+  },
+  "shown": {
+   "fresh": "soften_play_threshold_secondary",
+   "p five": "soften_play_threshold_secondary",
+   "p six": "soften_play_threshold_secondary",
+   "p ten": "soften_play_threshold_secondary"
+  },
+  "softened": {
+   "coldStart": false,
+   "playThreshold": true
+  }
+ },
+ "rerun: softened: far": {
+  "hidden": [
+   "dismissed one!",
+   "fav one!",
+   "led one",
+   "liked one!",
+   "met one",
+   "named eleven",
+   "p eleven",
+   "passed one!",
+   "picked one",
+   "saved one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "scores": {
+   "nearPass": 0.1774,
+   "other": 0.2534
+  },
+  "shown": {
+   "fresh": "far_pool",
+   "p five": "far_pool",
+   "p six": "far_pool",
+   "p ten": "far_pool"
+  },
+  "softened": {
+   "coldStart": false,
+   "playThreshold": true
+  }
+ },
+ "rerun: softened: neighbouring": {
+  "hidden": [
+   "dismissed one!",
+   "fav one!",
+   "led one",
+   "liked one!",
+   "met one",
+   "named eleven",
+   "p eleven",
+   "passed one!",
+   "picked one",
+   "saved one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "scores": {
+   "nearPass": 0.1774,
+   "other": 0.2534
+  },
+  "shown": {
+   "fresh": "adjacent_bleed",
+   "p five": "adjacent_bleed",
+   "p six": "adjacent_bleed",
+   "p ten": "adjacent_bleed"
+  },
+  "softened": {
+   "coldStart": false,
+   "playThreshold": true
+  }
+ },
+ "rerun: softened: similar": {
+  "hidden": [
+   "dismissed one!",
+   "fav one!",
+   "led one",
+   "liked one!",
+   "met one",
+   "named eleven",
+   "p eleven",
+   "passed one!",
+   "picked one",
+   "saved one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "picked one"
+  ],
+  "scores": {
+   "nearPass": 0.1774,
+   "other": 0.2534
+  },
+  "shown": {
+   "p six": "soften_play_threshold",
+   "p ten": "soften_play_threshold"
+  },
+  "softened": {
+   "coldStart": false,
+   "playThreshold": true
   }
  },
  "starts: 10 places, history but no chosen genre": {
@@ -1047,5 +1403,45 @@
   "nextWeek": "hledkbmfij",
   "otherUser": "haneoljbdm",
   "sameWeek": "ifabemkhnl"
+ },
+ "why: you play": {
+  "from a favourite": {
+   "from": [
+    "fav one"
+   ],
+   "played": true
+  },
+  "from a like": {
+   "from": [
+    "like one"
+   ],
+   "played": false
+  },
+  "from a much played pick": {
+   "from": [
+    "played pick"
+   ],
+   "played": false
+  },
+  "from a pick": {
+   "from": [
+    "seed"
+   ],
+   "played": false
+  },
+  "from a pick and a favourite": {
+   "from": [
+    "fav one",
+    "seed"
+   ],
+   "played": false
+  },
+  "from two favourites": {
+   "from": [
+    "fav one",
+    "fav two"
+   ],
+   "played": true
+  }
  }
 }

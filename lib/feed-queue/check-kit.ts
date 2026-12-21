@@ -22,10 +22,11 @@ const DAY = 86_400_000
 
 // ── Database access ──────────────────────────────────────────────────────────
 
-export interface Match { table: string; method?: string; has?: string }
+/** `has`: part of the query string, or a test of it. */
+export interface Match { table: string; method?: string; has?: string | ((query: string) => boolean) }
 export interface Req { method: string; table: string; query: string; body: string }
-const matches = (m: Match, r: Req) =>
-  m.table === r.table && (!m.method || m.method === r.method) && (!m.has || r.query.includes(m.has))
+export const matches = (m: Match, r: Req) =>
+  m.table === r.table && (!m.method || m.method === r.method) && (!m.has || (typeof m.has === "string" ? r.query.includes(m.has) : m.has(r.query)))
 
 async function dbFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
