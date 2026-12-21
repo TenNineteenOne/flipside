@@ -268,7 +268,12 @@ def feed_phone():
         r.expect(r.card("The Cure").locator(".ev-m-liked").count() == 1, "the swiped card carries the Liked badge")
         r.shot("liked")
         r.ready()
-        p.get_by_role("button", name="Undo").click()     # not tap(): one of some 40 was lost on the way to the toast, with nothing sent
+        # A finger on the icon that slides 12 px is still a tap; the toast must not take it for a swipe that closes it (#337).
+        # The toast divides the distance by the time taken; its clock stands still here, so every slide is a fast one.
+        icon = p.get_by_role("button", name="Undo").locator("svg").bounding_box()
+        p.evaluate("() => { window.__getTime = Date.prototype.getTime; Date.prototype.getTime = () => 0 }")
+        r.touch(icon["x"] + icon["width"] / 2, icon["y"] + icon["height"] / 2, -12, 0)
+        p.evaluate("() => { Date.prototype.getTime = window.__getTime }")
         see("The Cure")
         r.toast("")
         r.expect(r.card("The Cure").locator(".ev-m-liked").count() == 0, "Undo takes the badge off and brings the card back")
