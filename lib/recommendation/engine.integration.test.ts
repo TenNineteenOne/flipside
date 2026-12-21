@@ -63,7 +63,7 @@ const tagArtists = new Map<string, string[]>()
 // Imported AFTER mocks are registered.
 import { buildRecommendations } from "./engine"
 import { forgetUnansweredPreviews } from "@/lib/music-provider/previews"
-import { getUnseenRecommendations } from "./feed-query"
+import { FeedQueue } from "@/lib/feed-queue"
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 function track(seed: string): Track {
@@ -122,6 +122,9 @@ function baseInput() {
 function cacheRows(): Row[] {
   return h.fake.tables.recommendation_cache ?? []
 }
+
+/** What the Feed shows after a build. */
+const feedCards = async () => (await new FeedQueue(h.fake.client, "u1").load()).unrated
 
 beforeEach(() => {
   lf.reset()
@@ -290,9 +293,9 @@ describe("buildRecommendations — similar to a passed artist", () => {
     lf.similars.set("SeedA", similarRefs([...near, ...other]))
     lf.similars.set("Passed", similarRefs(near))
     await (await buildRecommendations(baseInput())).finish()
-    const rows = await getUnseenRecommendations(h.fake.client, "u1", 20)
-    expect(rows).toHaveLength(20)
-    return rows.filter((r) => (r.artist_data as { name: string }).name.startsWith("Near")).length
+    const cards = await feedCards()
+    expect(cards).toHaveLength(20)
+    return cards.filter((c) => c.name.startsWith("Near")).length
   }
 
   it("shows fewer of them, and as many as before once the pass is undone", async () => {
@@ -328,7 +331,7 @@ describe("buildRecommendations — similar to a passed artist", () => {
     lf.similars.set("SeedA", similarRefs(["Near0", "Near1", "Near2"]))
     lf.similars.set("Passed", similarRefs(["Near0", "Near1", "Near2"]))
     await (await buildRecommendations(baseInput())).finish()
-    expect(await getUnseenRecommendations(h.fake.client, "u1", 20)).toHaveLength(3)
+    expect(await feedCards()).toHaveLength(3)
   })
 })
 
@@ -736,8 +739,7 @@ describe("buildRecommendations — resurfacing (#175 F26 / D1)", () => {
     const dismissed = cacheRows().find((r) => r.artist_id === skipId)!
     expect(dismissed.skip_at).toBe(longAgo) // untouched
 
-    const unseen = await getUnseenRecommendations(h.fake.client, "u1", 20)
-    const ids = unseen.map((r) => r.artist_id)
+    const ids = (await feedCards()).map((c) => c.id)
     expect(ids).toContain(oldId)
     expect(ids).not.toContain(skipId)
   })
@@ -999,18 +1001,6 @@ describe("buildRecommendations — resurface lost update (#175 R4)", () => {
     // Brand-new rows are stamped on the same clock (replace mode's cutoff compares against it).
     const fresh = cacheRows().find((r) => r.artist_data?.name === "Fresh0")!
     expect(new Date(fresh.created_at).getTime()).toBeGreaterThan(threeDaysAgo)
-  })
-
-  it("the feed query never lists a dismissed row, even one left unseen", async () => {
-    const future = new Date(Date.now() + 86400_000).toISOString()
-    seed({
-      recommendation_cache: [
-        { user_id: "u1", artist_id: "a-ok", seen_at: null, skip_at: null, expires_at: future, score: 1, artist_data: {} },
-        { user_id: "u1", artist_id: "a-skip", seen_at: null, skip_at: future, expires_at: future, score: 2, artist_data: {} },
-      ],
-    })
-    const unseen = await getUnseenRecommendations(h.fake.client, "u1", 20)
-    expect(unseen.map((r) => r.artist_id)).toEqual(["a-ok"])
   })
 })
 

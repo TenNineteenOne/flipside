@@ -46,7 +46,7 @@ describe("row states: what a Feed read shows", () => {
       { key: "expired", expires: -1, score: 0.95 },
       { key: "met", seen: -1, score: 0.99 },
       { key: "dismissed", seen: -1, skip: -1, score: 0.98 },
-      // "unseen but dismissed" can't be made by today's code; a read still hides it (feed-query guards skip_at)
+      // "unseen but dismissed" can't be made by today's code; a read still hides it (FeedQueue guards skip_at)
       { key: "skipOnly", skip: -1, score: 0.97 },
     ])
     const cards = await feedKeys(u)
@@ -205,18 +205,20 @@ describe("what the person does to a card", () => {
 
   it("Undo of a like keeps the queue row seen", async () => {
     const u = await newUser()
-    await seedRows(u, [{ key: "card" }])
+    await seedRows(u, [{ key: "card" }, { key: "waiting" }])
     await actions.like(u.ids.card)
     const undo = await call(unthumb, "DELETE", `/api/feedback/${u.ids.card}`, undefined, { artistId: u.ids.card })
     const fb = (await admin.from("feedback").select("signal, deleted_at").eq("user_id", u.id)).data ?? []
+    expect(Object.keys(await rowsOf(u))).toContain("waiting") // only a genre change wipes the queue
     rec("action: undo a like", { undo, row: (await rowsOf(u)).card, feedback: fb.map((f) => `${f.signal}${f.deleted_at ? " (undone)" : ""}`) })
   })
 
   it("Unsave leaves the queue row alone", async () => {
     const u = await newUser()
-    await seedRows(u, [{ key: "card" }])
+    await seedRows(u, [{ key: "card" }, { key: "waiting" }])
     await actions.save(u.ids.card)
     const un = await call(unsave, "DELETE", "/api/saves", { artistId: u.ids.card })
+    expect(Object.keys(await rowsOf(u))).toContain("waiting")
     rec("action: unsave", { un, row: (await rowsOf(u)).card })
   })
 

@@ -1,6 +1,7 @@
+/** Reading the Feed, replacing it and the genre wipe: the rules no recorded result holds (#288). The rest is in the `*.check.ts` files. */
 import { describe, expect, it, vi } from "vitest"
 import { createRouteFakeDb, type Row } from "@/lib/api/__fixtures__/route-fake-db"
-import { FeedQueue } from "@/lib/feed-queue"
+import { FeedQueue } from "."
 
 const row = (n: number, over: Row = {}) => ({
   user_id: "u1", artist_id: `a${n}`, score: 100 - n, seen_at: null, skip_at: null, why: {}, expires_at: "2999-01-01T00:00:00.000Z",
@@ -53,6 +54,27 @@ describe("FeedQueue.load", () => {
     expect((await new FeedQueue(db.client, "u1").load()).ids).toEqual(["a1", "a2"])
   })
 
+  it("a dismissed row never joins the list, even one left unseen", async () => {
+    const db = make(2)
+    db.tables.recommendation_cache[0].skip_at = "2026-01-01"
+    expect((await new FeedQueue(db.client, "u1").load()).ids).toEqual(["a2"])
+  })
+
+  it("a row without a name is never a card: in the reserve it takes no place, on the list it keeps the one it has", async () => {
+    const db = make(22, { feed_artist_ids: ids(1, 19) })
+    for (const i of [4, 19]) db.tables.recommendation_cache[i].artist_data = { id: `a${i + 1}` } // a5 is listed, a20 is the best of the reserve
+    const feed = await new FeedQueue(db.client, "u1").load()
+    expect(feed.ids).toEqual([...ids(1, 19), "a21"])
+    expect(feed.cards.map((c) => c.id)).toEqual(feed.ids.filter((id) => id !== "a5"))
+  })
+
+  it("a listed artist without a card does not count as unrated: with 7 others left, a new list starts", async () => {
+    const db = make(25, { feed_artist_ids: ids(1, 20) })
+    db.tables.recommendation_cache.slice(0, 12).forEach((r) => (r.seen_at = "2026-01-01"))
+    db.tables.recommendation_cache[15].artist_data.topTracks = []
+    expect((await new FeedQueue(db.client, "u1").load()).ids).toEqual([...ids(13, 3), ...ids(17, 9)])
+  })
+
   it("never shows an artist without a preview", async () => {
     const db = make(2)
     db.tables.recommendation_cache[0].artist_data.topTracks = [{ id: "1", name: "S", previewUrl: null }]
@@ -81,6 +103,29 @@ describe("FeedQueue.load", () => {
     await expect(new FeedQueue(db.client, "u1").load()).rejects.toThrow("feed list read failed")
   })
 
+  it("a failed queue read throws the database's own error, not a new one without its code", async () => {
+    const db = createRouteFakeDb({ users: [{ id: "u1" }] }, { recommendation_cache: "select" })
+    const err = await new FeedQueue(db.client, "u1").load().catch((e) => e)
+    expect(err).not.toBeInstanceOf(Error)
+    expect(err).toEqual({ message: "fake recommendation_cache select failed" })
+  })
+
+  it("a list that can't be saved is logged, and the Feed still shows", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    const db = createRouteFakeDb({ users: [{ id: "u1" }], recommendation_cache: [row(1)] }, { users: "update" })
+    expect((await new FeedQueue(db.client, "u1").load()).ids).toEqual(["a1"])
+    expect(log.mock.calls).toEqual([['[feed-list] save failed err="fake users update failed"']])
+    log.mockRestore()
+  })
+
+  it("reads the user and the queue side by side", async () => {
+    const db = make(1)
+    const from = vi.spyOn(db.client, "from")
+    const feed = new FeedQueue(db.client, "u1").load()
+    expect(from.mock.calls).toEqual([["users"], ["recommendation_cache"]]) // both asked for before either answers
+    await feed
+  })
+
   describe("when the preview cache cannot be read (#284)", () => {
     const legacy = (n: number) => row(n, { artist_data: { id: `a${n}`, name: `Artist ${n}`, popularity: n, topTracks: [] } })
 
@@ -94,6 +139,15 @@ describe("FeedQueue.load", () => {
       expect(db.tables.users[0].feed_artist_ids).toEqual(["a1"]) // but nothing is saved from a partial read
     })
 
+    it("a full list with a card left out is not filling: no build is adding to it", async () => {
+      const db = createRouteFakeDb(
+        { users: [{ id: "u1", fame_level: 2, feed_artist_ids: ids(1, 20) }], recommendation_cache: [legacy(1), ...Array.from({ length: 19 }, (_, i) => row(i + 2))] },
+        { artist_tracks_cache: "select" },
+      )
+      const feed = await new FeedQueue(db.client, "u1").load()
+      expect([feed.cards.length, feed.filling]).toEqual([19, false])
+    })
+
     it("is an error only when nothing can be shown", async () => {
       const db = createRouteFakeDb(
         { users: [{ id: "u1", fame_level: 2, feed_artist_ids: ["a2"] }], recommendation_cache: [legacy(2)], artist_tracks_cache: [] },
@@ -101,5 +155,43 @@ describe("FeedQueue.load", () => {
       )
       await expect(new FeedQueue(db.client, "u1").load()).rejects.toThrow("read failed")
     })
+  })
+})
+
+it("FeedQueue.replaceNow: every step that fails is logged, never thrown into the background work", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {})
+  const db = createRouteFakeDb({ users: [{ id: "u1" }] }, { recommendation_cache: "*" })
+  await (await new FeedQueue(db.client, "u1").replaceNow(Date.now())).settle()
+  expect(log.mock.calls).toEqual([
+    ["[generate] replace wipe failed", "fake recommendation_cache update failed"],
+    ['[generate] build count failed err="fake recommendation_cache select failed"'],
+    ["[generate] queue restore failed", "fake recommendation_cache update failed"],
+  ])
+  log.mockRestore()
+})
+
+it("FeedQueue.paint: a colour that can't be stored is logged, never thrown into the background work", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {})
+  const db = createRouteFakeDb({ recommendation_cache: [row(1)] }, { recommendation_cache: "update" })
+  expect(await new FeedQueue(db.client, "u1").paint(async () => new Map([["a1", "#123456"]]))).toBeNull()
+  expect(log.mock.calls).toEqual([["[feed-queue] colour write failed id=a1 err=fake recommendation_cache update failed"]])
+  log.mockRestore()
+})
+
+describe("FeedQueue.invalidate", () => {
+  const stamps = { last_generated_at: "2026-10-01T00:00:00Z", playlist_requested_at: "2026-10-01T00:00:00Z" }
+
+  it("clears the list and nothing else on the users row: no cooldown (#175 S1)", async () => {
+    const db = make(2, { feed_artist_ids: ["a1"], ...stamps })
+    await new FeedQueue(db.client, "u1").invalidate()
+    expect(db.tables.users).toEqual([{ id: "u1", fame_level: 2, feed_artist_ids: null, ...stamps }])
+  })
+
+  it("a reset that fails is logged, never thrown", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    const db = createRouteFakeDb({ users: [{ id: "u1", feed_artist_ids: ["a1"] }] }, { users: "update" })
+    await new FeedQueue(db.client, "u1").invalidate() // awaited: the function may be stopped once the answer is out
+    expect(log).toHaveBeenCalledWith('[feed-list] reset failed err="fake users update failed"')
+    log.mockRestore()
   })
 })
