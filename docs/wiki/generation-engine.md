@@ -97,6 +97,10 @@ far pool (step 10; always on).
    dismissed cooldown), popularity>50 at fame level 0 ("Underground only").
    A thumbs-down, like, save or dismiss also applies by name key, so it holds when the
    roster has several rows for one artist (#168); the passive 7-day seen cooldown is by id only.
+   Listened artists match by name too (the row's `lastfm_artist_name` or the embedded roster
+   name), and a joint credit ("Jorge Rivera-Herrans & Cast of EPIC") takes the verdict of its
+   lead artist (`leadArtistName`, #290; a one-word lead before "&" / "," is not read as a
+   credit, so "Earth, Wind & Fire" survives). Cards already queued are not re-checked.
    Exclusions start loading before the seed gather: every exclusion read (listened,
    thumbs-down, cooldown seen/skipped, thumbs-up, saves) runs once per build
    (`preloadExclusionRows`) and is shared by every soften run; the gather reuses the same

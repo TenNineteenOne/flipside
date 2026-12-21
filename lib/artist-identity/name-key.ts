@@ -23,6 +23,29 @@ export function artistNameKey(name: string): string {
   return folded.replace(/[^\p{L}\p{M}\p{N}_\s]/gu, "").trim() || folded
 }
 
+// "feat."-style markers are never part of a band name, so any lead qualifies.
+// The other separators ("&", ",", "x", "vs.", "with") also appear inside band
+// names ("Earth, Wind & Fire", "Tyler, The Creator", "Simon & Garfunkel").
+const CREDIT_SEP = /\s+[(\[]?(feat\.?|ft\.?|featuring)\s+|\s+(?:&|x|vs\.?|with)\s+|,\s+/i
+
+/**
+ * The lead (first-named) artist of a joint credit ("Jorge Rivera-Herrans &
+ * Cast of EPIC: The Musical" → "Jorge Rivera-Herrans"), or null when `name`
+ * is not read as one. A lead before "&" / "," / " x " / " vs. " / " with "
+ * counts only with two or more words: that keeps one-word band openers
+ * ("Earth, Wind & Fire", "Tyler, The Creator", "Simon & Garfunkel", "Hall &
+ * Oates", "Iron & Wine") from being read as a different, known artist.
+ * shortcut: "Drake & Future" is not read as a credit (one-word lead), and
+ * " and " is not a separator ("Echo and the Bunnymen"); revisit if misses show up.
+ */
+export function leadArtistName(name: string): string | null {
+  const m = CREDIT_SEP.exec(name)
+  if (!m) return null
+  const lead = name.slice(0, m.index).trim()
+  if (!lead) return null
+  return m[1] || lead.split(/\s+/).length >= 2 ? lead : null
+}
+
 /**
  * The `artists.name_lower` column value. Exactly `name.toLowerCase()` — existing
  * rows were written this way and there is no backfill, so the DB key must never
