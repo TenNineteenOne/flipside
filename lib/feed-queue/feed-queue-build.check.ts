@@ -6,7 +6,7 @@
  * A build has two halves: the request (tier 1, then the response) and `after()` (finish, the restore, colours).
  * Records hold the queue after each half. Rows are keyed by name; `n0..` are the candidates Last.fm offers.
  *
- * Not covered here: a `finish()` that rejects or never ends (F3; nothing makes it do either without a clock),
+ * Not covered here: a `finish()` that rejects (feed-queue-edges.check.ts, M2), one that never ends (F3, not tested),
  * and a real Last.fm (a Regenerate is only ever run against the fake one; see the design, section 5).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
