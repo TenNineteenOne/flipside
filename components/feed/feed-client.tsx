@@ -96,6 +96,8 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
   // reordered or removed — appended recs land at the end. Keyed by
   // artist_id so React never remounts an existing card on append.
   const [recs, setRecs] = useState<CardArtist[]>(recommendations)
+  // A Regenerate whose new list wasn't there yet: the old cards wait on screen for it (see regenerate).
+  const replacingRef = useRef(false)
 
   // Append-poller: after first paint, poll for newly-confirmed cards that the
   // background after() block has written. Appends deduped, playable-only recs to
@@ -105,11 +107,16 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
     // A full list with enough left to rate does not grow, so there is nothing to poll for.
     targetCount: filling || recommendations.length < FEED_LOW ? FEED_SIZE : 0,
     onAppend: (newRecs) => {
+      // The new list after a Regenerate has arrived: it takes the unrated cards' place; the rated ones stay.
+      const replacing = replacingRef.current
+      replacingRef.current = false
+      const { signals } = triageRef.current
       setRecs((prev) => {
-        const seenIds = new Set(prev.map((r) => r.id))
+        const kept = replacing ? prev.filter((r) => signals.has(r.id)) : prev
+        const seenIds = new Set(kept.map((r) => r.id))
         const deduped = newRecs.filter((r) => !seenIds.has(r.id))
-        if (deduped.length === 0) return prev
-        return [...prev, ...deduped]
+        if (deduped.length === 0 && kept === prev) return prev
+        return [...kept, ...deduped]
       })
     },
   })
@@ -203,7 +210,8 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
   /**
    * Regenerate: the server swaps the unrated queue for a fresh batch (replace mode, no queue cap;
    * a cooldown is retried quietly). The list then becomes the server's fresh one; rated artists
-   * stay in History / Saved. If the batch isn't written yet, the rated cards stay and the poller fills in.
+   * stay in History / Saved. If the batch isn't written yet or can't be read (offline), every card stays
+   * until the poller brings the new ones, which then take the unrated cards' place (#327).
    * "both" then updates the playlist; the server waits until the new Feed is complete.
    */
   async function regenerate(choice: RegenChoice) {
@@ -221,7 +229,8 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
     if (!aliveRef.current) return
     const fresh = (data.recommendations ?? []).filter(isPlayable)
     const { signals, select } = triageRef.current
-    setRecs((prev) => (fresh.length > 0 ? fresh : prev.filter((a) => signals.has(a.id))))
+    replacingRef.current = fresh.length === 0
+    if (fresh.length > 0) setRecs(fresh)
     // Start the fresh batch at its top, not wherever the old selection lands in it.
     if (fresh.length > 0) {
       select(firstUndecided(fresh.map((a) => a.id), signals))

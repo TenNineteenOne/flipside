@@ -200,7 +200,8 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   with nothing unrated it runs at once. With a Spotify playlist the box always asks whether to update it too, unless today's choice was remembered (`regenPlan`). It posts generate with `?replace=true` (the old unseen queue is deleted once the new batch has landed, and kept if the build wrote nothing; no
   60-card cap), swaps the list for `GET /api/recommendations`, selects the first undecided card and
   remounts the layout (`key={batch}`) for a clean swap (the phone scroller starts at the top; focus returns to
-  Regenerate). Cancel has initial focus, so a stray Enter never regenerates.
+  Regenerate). If that read fails or finds nothing yet, every card stays and the poller restarts; its first new
+  cards then take the unrated cards' place (#327). Cancel has initial focus, so a stray Enter never regenerates.
 - **`FeedSnap`** (`components/feed/feed-snap.tsx`) — phones below 640px, and every viewport too
   short for the tablet or desktop layout (phones in landscape at any width, browser zoom): a fixed column between
   the shell top bar and tab bar (the page body does not scroll): the weekly challenge line, a vertical
