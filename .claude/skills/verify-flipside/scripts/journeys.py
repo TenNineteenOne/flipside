@@ -455,18 +455,26 @@ def history_filters():
         r.seed(name, "saved")
         p.goto(r.url("/history"))
         p.get_by_role("heading", name="History").wait_for()
-        r.expect(p.get_by_role("button", name=re.compile(r"^All\s*50\+")).count() == 1, "All chip reads 50+ (first page of 63, more remain)")
+        all_chip = p.get_by_role("button", name=re.compile(r"^All\s*50\+")).filter(visible=True)
+        all_chip.first.wait_for(timeout=15000)   # the route's loading skeleton has the heading too: wait for the real chips
+        r.expect(all_chip.count() == 1, "All chip reads 50+ (first page of 63, more remain)")
         for label, present, absent in [("Liked", "Joy Division", "Pixies"), ("Less like this", "Pixies", "Joy Division"),
                                        ("Dismissed", "Mogwai", "Stereolab"), ("Saved", "Low", "Mogwai"), ("Unrated", "Stereolab", "Low")]:
             click_chip(p.get_by_role("button", name=re.compile(f"^{label}")))
-            r.expect(p.get_by_text(present, exact=True).count() == 1 and p.get_by_text(absent, exact=True).count() == 0,
-                     f"{label} chip shows {present} and hides {absent}")
+            # Visible only: Next streams the page into a hidden `div#S:0` that holds a second, unfiltered copy
+            # until its swap script has run (#273: this, not only hydration, made the counts read 2/1).
+            n_present = p.get_by_text(present, exact=True).filter(visible=True).count()
+            n_absent = p.get_by_text(absent, exact=True).filter(visible=True).count()
+            r.expect(n_present == 1 and n_absent == 0,
+                     f"{label} chip shows {present} and hides {absent} (counts {n_present}/{n_absent})")
         r.shot("filter-unrated")
         click_chip(p.get_by_role("button", name=re.compile("^All")))
-        before = p.get_by_role("button", name="Return to feed").count() + p.get_by_role("button", name="Allow in feed again").count()
+        def rows():
+            return sum(p.get_by_role("button", name=n).filter(visible=True).count() for n in ("Return to feed", "Allow in feed again"))
+        before = rows()
         click_hydrated(p.get_by_role("button", name="Load more"))
-        p.get_by_text("Verify Filler 55", exact=True).wait_for(timeout=10000)
-        after = p.get_by_role("button", name="Return to feed").count() + p.get_by_role("button", name="Allow in feed again").count()
+        p.get_by_text("Verify Filler 55", exact=True).filter(visible=True).wait_for(timeout=10000)
+        after = rows()
         r.expect(before == 50 and after == 63, f"Load more: 50 rows, then all 63 (got {before} -> {after})")
         r.expect(p.get_by_role("button", name="Load more").count() == 0, "Load more disappears when no pages remain")
         r.shot("after-load-more", full_page=True)
