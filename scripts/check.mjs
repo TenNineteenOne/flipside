@@ -89,6 +89,7 @@ async function browserHalf() {
     console.log(`FAIL  a browser stack already exists (${RUN}); it is not ours, so it was not touched`)
     return 4
   }
+  process.env.FV_FAKES = "1" // fv launch starts the fake Last.fm/stats.fm/iTunes/Deezer; `journeys.py all` needs them (#287)
   let child = null
   let started = false
   const stop = () => {

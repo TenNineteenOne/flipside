@@ -21,10 +21,12 @@ it fails the journey on any problem that is not on that explicit allowlist.
 Await a destination with `p.wait_for_url(at("/settings"))`, never a "**/settings" glob: the glob
 also matches /sign-in?from=/settings, so it passes when the navigation never happened.
 """
+import json
 import os
 import re
 import subprocess
 import time
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -37,6 +39,7 @@ EVIDENCE = Path(os.environ.get("FLIPSIDE_VERIFY_EVIDENCE", HOME / "evidence"))  
 APP = "https://localhost:3947"  # must match NEXTAUTH_URL in fv (self-signed HTTPS; see the comments there)
 # The console line the generate route's 503 leaves when the app has no Last.fm key to build a feed with.
 NO_KEY_503 = f"503 (Service Unavailable)  ({APP}/api/recommendations/generate)"
+FAKE = "http://127.0.0.1:54340"   # the fake services of a `FV_FAKES=1 fv launch` stack (fakes/)
 PHONE = (390, 844)
 DESKTOP = (1440, 900)
 
@@ -55,6 +58,12 @@ def sql(query: str) -> str:
 def lastfm_key_set() -> bool:
     """Whether the launched app has a Last.fm key, from its own environment (not this shell's) or a repo
     .env file `next` would load. If the app's environment cannot be read, say yes: excuse nothing."""
+    try:  # a fake-backed stack whose Last.fm is switched off behaves like a keyless one
+        with urllib.request.urlopen(FAKE + "/__state", timeout=2) as res:
+            if json.loads(res.read())["modes"]["lastfm"] == "down":
+                return False
+    except OSError:
+        pass
     try:
         env = Path(f"/proc/{(HOME / 'run/app.pid').read_text().strip()}/environ").read_text(errors="replace").split("\0")
     except OSError:
@@ -84,7 +93,7 @@ class Run:
 
     def __enter__(self):
         self._pw = sync_playwright().start()
-        self.browser = self._pw.chromium.launch(headless=True)
+        self.browser = self._pw.chromium.launch(headless=True, args=["--disable-audio-output"])  # a vanished sound output makes Chromium pause playing audio (#295)
         kw = dict(viewport={"width": self.viewport[0], "height": self.viewport[1]}, ignore_https_errors=True)
         if self.mobile:
             kw.update(is_mobile=True, has_touch=True, device_scale_factor=3, user_agent=(

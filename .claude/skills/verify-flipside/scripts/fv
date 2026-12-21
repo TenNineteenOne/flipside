@@ -6,6 +6,7 @@
 #
 #   fv install   one-time: fetch Postgres + PostgREST into $HOME_DIR (outside the repo)
 #   fv launch    empty DB -> bootstrap -> all migrations -> PostgREST -> proxy -> next build -> next start -> HTTPS proxy
+#                (FV_FAKES=1 fv launch: also fakes/fake-services.mjs, and the app's outbound fetches go to it; see SKILL.md)
 #   fv doctor    read-only: is this instance worth driving?
 #   fv sql ...   SQL against the throwaway DB:  fv sql -c "select ..."  |  fv sql -f file.sql
 #   fv seed <username> [feed|history|saved|all]   seed rows for an account made through /sign-in
@@ -26,6 +27,7 @@ REST_PORT=54330    # PostgREST
 API_PORT=54331     # /rest/v1 proxy = NEXT_PUBLIC_SUPABASE_URL
 APP_PORT=3947      # the app as the browser sees it, HTTPS (never 3000: the owner's dev server lives there)
 NEXT_PORT=3946     # next start itself, plain HTTP behind the TLS proxy; do not drive this one
+FAKE_PORT=54340    # fake Last.fm / stats.fm / iTunes / Deezer; started only by `FV_FAKES=1 fv launch`
 # localhost, not 127.0.0.1: Next rewrites 127.0.0.1 to localhost in request URLs, so next-auth's
 # redirects would change origin and lose the cookie.
 APP_URL="https://localhost:$APP_PORT"
@@ -75,7 +77,8 @@ start_bg() {
 cmd_launch() {
   [ -x "$PGBIN/postgres" ] && [ -x "$POSTGREST" ] || cmd_install
   [ -d "$RUN" ] && die "a run dir exists ($RUN). Run 'fv doctor', then 'fv stop' before launching again."
-  for p in $PG_PORT $REST_PORT $API_PORT $NEXT_PORT $APP_PORT; do
+  local ports="$PG_PORT $REST_PORT $API_PORT $NEXT_PORT $APP_PORT"; [ -n "${FV_FAKES:-}" ] && ports="$ports $FAKE_PORT"
+  for p in $ports; do
     port_busy "$p" && die "port $p is already in use by something this script did not start (pid $(port_pid "$p")). Not touching it."
   done
   [ -d "$REPO/node_modules/next" ] || die "$REPO/node_modules missing: run npm install in the repo first"
@@ -137,7 +140,16 @@ EOF
   echo "building (about a minute)..."
   (cd "$REPO" && node node_modules/next/dist/bin/next build) > "$RUN/build.log" 2>&1 \
     || { tail -30 "$RUN/build.log"; cp "$RUN/build.log" "$EVIDENCE/last-failed-build.log"; false; }
+  if [ -n "${FV_FAKES:-}" ]; then
+    # The fake services, then the app with a preload that sends its outbound fetches there (never the internet).
+    # The key is a made-up string the fake accepts; no real Last.fm key is involved.
+    start_bg fakes node "$SKILL_DIR/fakes/fake-services.mjs" "$FAKE_PORT"
+    wait_port "$FAKE_PORT" 20
+    export LASTFM_API_KEY="fixture-key" FV_FAKE_URL="http://127.0.0.1:$FAKE_PORT"
+    export NODE_OPTIONS="--import=$SKILL_DIR/fakes/preload.mjs"
+  fi
   (cd "$REPO" && start_bg app node node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$NEXT_PORT")
+  unset NODE_OPTIONS
   wait_port "$NEXT_PORT" 60
 
   # --- 6. HTTPS in front: the production CSP carries upgrade-insecure-requests, so over plain http
@@ -188,7 +200,7 @@ cmd_stop() {
   trap - ERR
   [ -d "$RUN" ] || { echo "nothing to stop (no $RUN)"; return 0; }
   local name pid
-  for name in tls app proxy postgrest; do
+  for name in tls app fakes proxy postgrest; do
     pid="$(pid_of "$name")"
     if alive "$pid"; then
       # setsid made each one a session leader: signal its group so next's worker goes too.
@@ -202,7 +214,7 @@ cmd_stop() {
     "$PGBIN/pg_ctl" -D "$RUN/pgdata" -m fast -w stop >/dev/null 2>&1 && echo "stopped postgres (pid $(pid_of postgres))"
   fi
   local left=0
-  for p in $PG_PORT $REST_PORT $API_PORT $NEXT_PORT $APP_PORT; do port_busy "$p" && { echo "WARNING: port $p still held by pid $(port_pid "$p")"; left=1; }; done
+  for p in $PG_PORT $REST_PORT $API_PORT $NEXT_PORT $APP_PORT $FAKE_PORT; do port_busy "$p" && { echo "WARNING: port $p still held by pid $(port_pid "$p")"; left=1; }; done
   [ "$left" = 0 ] && rm -rf "$RUN" && echo "run dir removed; evidence kept in $EVIDENCE"
   return $left
 }

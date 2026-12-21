@@ -611,6 +611,8 @@ JOURNEYS = {
     "signin": signin, "disabled-buttons": disabled_buttons, "feed-render": feed_render, "feed-triage": feed_triage, "feed-landscape": feed_landscape, "feed-save": feed_save, "history-return": history_return,
     "history-filters": history_filters, "saved": saved, "settings-delete": settings_delete, "onboarding-seeds-fail": onboarding_seeds_fail,
 }
+from journeys_promises import PROMISES, KNOWN_BROKEN  # noqa: E402  (#287: need `FV_FAKES=1 fv launch`)
+JOURNEYS.update(PROMISES)
 
 if __name__ == "__main__":
     names = sys.argv[1:]
@@ -618,8 +620,13 @@ if __name__ == "__main__":
         for k, f in JOURNEYS.items():
             print(f"{k:24} {f.__doc__}")
         sys.exit(0)
+    # `all` = the older journeys (Last.fm switched off in the fake, so they meet a keyless app), then the promise journeys (#287),
+    # promise-itunes-429 last: it opens the app's iTunes breaker. Needs `FV_FAKES=1 fv launch`. `promises` = the promise journeys only.
+    promises = [n for n in PROMISES if n not in KNOWN_BROKEN and n != "promise-itunes-429"] + ["promise-itunes-429"]
     if names == ["all"]:
-        names = list(JOURNEYS)
+        names = [n for n in JOURNEYS if n not in PROMISES] + promises
+    if names == ["promises"]:
+        names = promises
     failed = []
     for n in names:
         print(f"=== {n}")
@@ -627,6 +634,9 @@ if __name__ == "__main__":
         # the same one. No journey here tests the limiter, so its window is cleared between journeys.
         from fvdrive import sql
         sql("delete from login_attempts")
+        if n not in PROMISES:
+            from journeys_promises import fake
+            fake("/__mode", {"lastfm": "down"})
         try:
             if not JOURNEYS[n]():
                 failed.append(n)
