@@ -118,6 +118,7 @@ graph TD
 | Module | What it owns |
 |---|---|
 | `recommendation/engine.ts` | Feed orchestration ([[generation-engine]]) |
+| `taste-signals/start.ts` | the artists a build starts from (`readStart`) |
 | `recommendation/far-picks.ts` | the always-on far pool (ported from Explore's discovery rails) |
 | `recommendation/playable-candidates.ts` | name → confirmed-playable pipeline (primary pool, bleed, far pool); `livePlayablePorts` |
 | `recommendation/preview-store.ts` | `PreviewStore`, sole owner of `artist_tracks_cache` |

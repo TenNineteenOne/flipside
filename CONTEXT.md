@@ -58,3 +58,12 @@
 - **Reserve**: the waiting artists that are not on the Feed list. The list fills up from here.
 - **Set aside**: waiting rows a replacement (Regenerate, the weekly job) took off the Feed by expiring them. A card
   still open on a screen can be rated, and until the build settles the rows can be restored if it came out too thin.
+
+## Taste signals (#288)
+
+- **Taste signals**: what tells the app what someone likes or already knows. A Feed build reads them in `lib/taste-signals/`.
+- **Pick**: an artist chosen in onboarding or Settings (`seed_artists`).
+- **Like**: a thumbs-up or a save.
+- **Pass**: "Less like this" (a thumbs-down). **Dismiss**: hidden for good, neither positive nor negative.
+- **Favourite**: an artist their listening history says they like, *current* (played this year) or *old*.
+- **Starting artist**: one a build asks Last.fm about first.

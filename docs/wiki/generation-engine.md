@@ -13,7 +13,7 @@ far pool (step 10; always on).
 
 ## Pipeline (in order)
 
-1. **Gather seeds** (`gatherSeedContext`). **Listening history first** (#242): favourites from
+1. **Starting artists** (`readStart`, `lib/taste-signals/start.ts`). **Listening history first** (#242): favourites from
    `users.lastfm_taste` / `statsfm_taste` (`lib/history/taste.ts`) take up to half the seed
    slots, drawn at random with odds in proportion to their score. The score is plays in the past year
    with the last six months counted three times; the 50 best with 5+ plays are the **current** favourites.
@@ -49,7 +49,7 @@ far pool (step 10; always on).
    read behind them): a failed one fails the build rather than let blocked artists in (#284). The
    pass-cut and far-pool genre reads only lose a nicety and degrade with a log line.
 2. **Soften gate** (`runWithSoftening`) — if the run returns `count=0`, retry with
-   `playThreshold+5`, then fall back to `sampleColdStartSeeds()` from
+   `playThreshold+5`, then fall back to `curatedArtists()` from
    `data/cold-start-seeds.json`. A tier-1 *write error* (`PipelineRun.writeError`) is not an
    empty pool and never softens (#175 R7). Nor does a preview-source outage
    (`PipelineRun.sourceDown`: tier 1 kept nothing and at least half of its iTunes lookups
@@ -196,7 +196,8 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 
 | Module | Purpose |
 |---|---|
-| `engine.ts` | the orchestrator above (seeds, fan-out, scoring, bleed, tiers, `finish()`) |
+| `engine.ts` | the orchestrator above (fan-out, scoring, bleed, tiers, `finish()`) |
+| `lib/taste-signals/start.ts` | `readStart`: the starting artists of a build, with all picks, favourites and genres; `curatedArtists`: five for someone with too little to start from |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
 | `exclusions.ts` | the one "never show this artist" policy (`loadExclusions(supabase, userId, { playThreshold, nameFallback, liked? }, now?)`). Every read is keyset-paged on `id` (`readAllRows` in `lib/supabase/read-all-rows.ts`, #175 R8); a mid-read page error keeps the rows read so far (logged) |
 | `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). The only code that touches them, apart from `rpc_record_feedback_v2`, the "playlist is out of date" reads of `feed_artist_ids` (`lib/playlist/state.ts`, the weekly playlist job) and the manual script `scripts/backfill-artist-genres.ts`. ESLint refuses the table's name anywhere else in the app |
@@ -207,7 +208,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `confirm-previews.ts` | iTunes playability confirm |
 | `cluster-cap.ts` | 25% per-genre diversity cap |
 | `scoring` (in engine) | `k^popularity` tier multiplier + relevance |
-| `window.ts` | weekly-stable seeds: `cacheWindowSeed`, `seededShuffle`, `sampleLikes` |
+| `window.ts` | weekly-stable seeds: `cacheWindowSeed`, `seededShuffle`, `sampleLikes`; and the plain `shuffle` |
 | `far-picks.ts` | the always-on far pool: outside-anchor + leftfield tag pickers, `fetchFarNames` (≤8 tag lookups), `loadListenedGenres` |
 | `gen-timing.ts` (+ `lib/metrics/api-call-counter.ts`) | instrumentation (`[gen-timing]` logs; `far=` far fetch wall-clock (so far, on a timeout) and `farWait=` bleed-step start until the far pool was ready or the wait budget ran out (`farTimeout=1`); `bleedTimeout=1` when the adjacent pool missed the same budget) |
 

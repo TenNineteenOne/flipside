@@ -9,21 +9,19 @@ import {
   type ScoredArtist,
   type SoftenedFilters,
 } from './types'
-import { loadExclusions, preloadExclusionRows, readSaved, readFeedbackIds, readNameKeys, type PreloadedRows } from './exclusions'
+import { loadExclusions, preloadExclusionRows, type PreloadedRows } from './exclusions'
 import { PlayableCandidates, livePlayablePorts } from './playable-candidates'
 import type { ResolveResult } from './resolve-candidates'
 import { ArtistIdentity } from '@/lib/artist-identity'
 import { normalizeGenre } from '@/lib/genre/normalize'
 import { adjacentGenres } from '@/lib/genre/adjacency'
-import coldStartData from '@/data/cold-start-seeds.json'
-import { sampleLikes, LIKE_SAMPLE_SIZE } from './window'
+import { ADAPTIVE_BROADEN_THRESHOLD, curatedArtists, readStart, seedCapFor } from '@/lib/taste-signals/start'
+import { shuffle } from './window'
 import { applyClusterCap } from './cluster-cap'
 import { splitResolvePools } from './resolve-pools'
-import { shareSeedPlaces } from './seed-places'
 import { fetchFarNames, loadListenedGenres, type FarName } from './far-picks'
 import { loadPassCut, withCut, withoutCut, type PassCut } from './pass-cut'
 import { artistNameKey, leadArtistName } from '@/lib/artist-identity/name-key'
-import { currentFavourites, fillGenres, mergeLiked, sampleHistorySeeds, type LikedArtist, type StoredTaste } from '@/lib/history/taste'
 import { withinBudget } from '@/lib/within-budget'
 
 /** Soft penalty applied to candidates whose popularity > 50. */
@@ -33,11 +31,6 @@ const POPULARITY_WEIGHT = 0.8
 const RELEVANCE_WEIGHT = 0.2
 /** Source bonus for adjacent-bleed picks over same-formula main-pool scoring. */
 const ADJACENT_BLEED_BONUS = 0.08
-/** Selected genres seeded per build (one Last.fm tag lookup each). */
-const GENRE_SEEDS_PER_BUILD = 5
-/** User needs this many selected_genres before seed cap widens 10 → 15 and medium adjacency opens up. */
-const ADAPTIVE_BROADEN_THRESHOLD = 10
-const seedCapFor = (userGenres: string[]) => (userGenres.length >= ADAPTIVE_BROADEN_THRESHOLD ? 15 : 10)
 /** Slots of a 20-item feed for picks from outside the user's usual. */
 const EXPLORE_SLOTS = 10
 /** Fewer for someone whose listening history we know: half a feed of strangers read as "not me" (#242). */
@@ -68,119 +61,7 @@ export function tierMultiplier(popularity: number, curveK = 0.95): number {
   return Math.pow(curveK, popularity)
 }
 
-// ── Seed gathering ──────────────────────────────────────────────────────────
-
 type SupabaseClient = ReturnType<typeof createServiceClient>
-
-/** A failed read must fail the build, not pass for "no picks" and give a generic Feed (#249). */
-function rowsOrThrow<T>(table: string, { data, error }: { data: T[] | null; error?: { message: string } | null }): T[] {
-  if (error) throw new Error(`${table} read failed: ${error.message}`)
-  return data ?? []
-}
-
-async function gatherSeedContext(
-  userId: string,
-  supabase: SupabaseClient,
-  /** The build's preloaded thumbs-up read (shared with the exclusions). */
-  thumbsUp: ReturnType<typeof readFeedbackIds>,
-  thumbsDown: NonNullable<PreloadedRows['thumbsDown']>,
-  saved: ReturnType<typeof readSaved>,
-): Promise<{ seedNames: string[]; pinnedSeeds: string[]; userGenres: string[]; liked: LikedArtist[] }> {
-  const [dbSeeds, likedIds, userRow, disliked] = await Promise.all([
-    supabase
-      .from('seed_artists')
-      .select('name')
-      .eq('user_id', userId)
-      .then((res) => rowsOrThrow('seed_artists', res).map((r) => r.name as string).filter(Boolean)),
-
-    // Likes and saves are one signal (#245). The full set: sampleLikes()
-    // below draws a stable 10 of them within a cache window.
-    // See docs/archive/prd-diversity-overhaul.md (M1).
-    Promise.all([thumbsUp, saved, thumbsDown]).then(([up, saves, down]) => {
-      const passed = new Set(rowsOrThrow('feedback', down).map((r) => r.artist_id))
-      const ids = [...rowsOrThrow('feedback', up), ...rowsOrThrow('saves', saves)].map((r) => r.artist_id)
-      return [...new Set(ids)].filter((id) => id && !passed.has(id))
-    }),
-
-    supabase
-      .from('users')
-      .select('selected_genres, lastfm_taste, statsfm_taste')
-      .eq('id', userId)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) throw new Error(`users read failed: ${error.message}`)
-        return data
-      }),
-
-    // A thumbs-down outranks a play count, a save and a genre's top list. By
-    // name: the roster can hold several rows for one artist (#168).
-    thumbsDown
-      .then((res) => readNameKeys(supabase, rowsOrThrow('feedback', res).map((r) => r.artist_id)))
-      .then((keys) => new Set(keys.values())),
-  ])
-  const allowed = (name: string) => !disliked.has(artistNameKey(name))
-
-  const sampledLikes = sampleLikes(likedIds, userId)
-  const liked = mergeLiked(userRow?.lastfm_taste as StoredTaste | null, userRow?.statsfm_taste as StoredTaste | null)
-    .filter((a) => allowed(a.name))
-  const chosenGenres = (userRow?.selected_genres as string[] | null) ?? []
-  const userGenres = fillGenres(chosenGenres, liked, GENRE_SEEDS_PER_BUILD)
-  // Five genres per build, sampled so every selected genre gets a turn (#216):
-  // the first five alone meant a twelve-genre user was only ever seeded from five.
-  const topGenres = shuffle([...userGenres]).slice(0, GENRE_SEEDS_PER_BUILD)
-
-  const [likeNames, genreBatches] = await Promise.all([
-    // Resolve sampled like/save IDs → names via the roster (the nightly cron
-    // deletes old recommendation_cache rows, so a like would stop seeding).
-    sampledLikes.length === 0
-      ? Promise.resolve([] as string[])
-      : supabase
-          .from('artists')
-          .select('name')
-          .in('id', sampledLikes)
-          .then((res) => rowsOrThrow('artists', res).map((row) => row.name as string).filter(Boolean)),
-    // Genre seed names from Last.fm tags (each cached).
-    topGenres.length === 0
-      ? Promise.resolve([] as string[][])
-      : // Default limit (20). Pre-#175 F15 a bare `.map(fn)` passed the array
-      // INDEX as the limit, so genre seeds asked Last.fm for 0..4 artists.
-      Promise.all(topGenres.map((tag) => lastfm.tagTopArtists(tag))),
-  ])
-
-  console.log(
-    `[engine] gather userId=${userId} selected_genres=${JSON.stringify(topGenres)} ` +
-    `dbSeeds=${dbSeeds.length} likesAndSaves=${likedIds.length} ` +
-    `likeSample=${sampledLikes.length}/${LIKE_SAMPLE_SIZE} historyLiked=${liked.length} ` +
-    `genreNames=${genreBatches.flat().length}`
-  )
-
-  const cap = seedCapFor(userGenres)
-  // Old favourites only fill places nothing else wants.
-  const history = sampleHistorySeeds(currentFavourites(liked), Math.floor(cap / 2))
-  // Genres filled in from history don't hold the chosen genres' place.
-  const genreNames = (chosen: boolean) =>
-    shuffle([...new Set(genreBatches.filter((_, i) => chosenGenres.includes(topGenres[i]) === chosen).flat())].filter(allowed))
-  const likes = shuffle(likeNames.filter(allowed))
-  // One save must not narrow a whole Feed to its neighbours: without picks or history, curated artists join it.
-  const curated = likes.length > 0 && dbSeeds.length === 0 && liked.length === 0 ? sampleColdStartSeeds().filter(allowed) : []
-  const seedNames = shareSeedPlaces(cap, {
-    history,
-    picks: shuffle([...dbSeeds]),
-    likes,
-    genres: genreNames(true),
-    // Their own artists, old favourites too, before a genre's most famous ones.
-    filler: [...sampleHistorySeeds(liked.filter((a) => !history.includes(a.name)), cap), ...genreNames(false), ...curated],
-  })
-  return { seedNames, pinnedSeeds: dbSeeds, userGenres, liked }
-}
-
-function shuffle<T>(arr: T[]): T[] {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[arr[i], arr[j]] = [arr[j], arr[i]]
-  }
-  return arr
-}
 
 // ── Core pipeline ───────────────────────────────────────────────────────────
 
@@ -1188,27 +1069,27 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
   const preloadedRows = preloadExclusionRows(supabase, userId)
   for (const rows of Object.values(preloadedRows)) void Promise.resolve(rows).catch(() => {}) // awaited by the runs
   const gatherStart = Date.now()
-  const { seedNames, pinnedSeeds, userGenres, liked } = await gatherSeedContext(userId, supabase, preloadedRows.thumbsUp, preloadedRows.thumbsDown, preloadedRows.saved)
+  const start = await readStart(userId, supabase, preloadedRows.thumbsUp, preloadedRows.thumbsDown, preloadedRows.saved)
   const gatherMs = Date.now() - gatherStart
   const withGather = (r: BuildResult): BuildResult => ({ ...r, metrics: { ...r.metrics, gatherMs } })
   const identity = new ArtistIdentity(supabase)
   const farStartedAt = Date.now()
-  const farNames = startFarFetch(supabase, userId, userGenres)
+  const farNames = startFarFetch(supabase, userId, start.genres)
   let passCutOnce: Promise<PassCut> | undefined
   const passCut = () => (passCutOnce ??= loadPassCut(supabase, userId, preloadedRows))
 
   const makeBaseOpts = (overrides: Partial<RunPipelineOpts>): RunPipelineOpts => ({
-    seedNames,
-    pinnedSeeds,
-    playedNames: liked.map((a) => a.name),
-    topUpSeeds: liked.length > 0 ? sampleColdStartSeeds : undefined,
+    seedNames: start.names,
+    pinnedSeeds: start.picks,
+    playedNames: start.favourites,
+    topUpSeeds: start.favourites.length > 0 ? curatedArtists : undefined,
     userId,
     playThreshold,
     popularityCurve,
     supabase,
     source: 'multi_source',
     undergroundMode,
-    userGenres,
+    userGenres: start.genres,
     identity,
     farNames,
     farStartedAt,
@@ -1217,18 +1098,18 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
     ...overrides,
   })
 
-  if (seedNames.length > 0) {
+  if (start.names.length > 0) {
     console.log(
-      `[engine] start userId=${userId} seeds=${seedNames.length} userGenres=${userGenres.length}`
+      `[engine] start userId=${userId} seeds=${start.names.length} userGenres=${start.genres.length}`
     )
     return withGather(await runWithSoftening(makeBaseOpts({}), {
       run: runPipeline,
-      coldStartSeeds: sampleColdStartSeeds,
+      coldStartSeeds: curatedArtists,
     }))
   }
 
   console.log(`[engine] cold_start userId=${userId}`)
-  const coldSeeds = sampleColdStartSeeds()
+  const coldSeeds = curatedArtists()
   const run = await runPipeline(makeBaseOpts({ seedNames: coldSeeds, source: 'cold_start', userGenres: [] }))
   return withGather(composeResult(run, [run]))
 }
@@ -1258,8 +1139,4 @@ function startFarFetch(supabase: SupabaseClient, userId: string, userGenres: str
       console.log(`[engine] far-fetch userId=${userId} names=${names.length} ms=${ms}`)
       return { names, ms }
     })
-}
-
-function sampleColdStartSeeds(): string[] {
-  return shuffle([...coldStartData.seeds]).slice(0, 5).map((s) => s.name)
 }
