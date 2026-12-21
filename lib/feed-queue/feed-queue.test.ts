@@ -38,6 +38,20 @@ describe("FeedQueue.load", () => {
     db.tables.recommendation_cache = db.tables.recommendation_cache.slice(9) // a1..a9 gone
     const feed = await new FeedQueue(db.client, "u1").load()
     expect(feed.ids).toEqual([...ids(10, 11), ...ids(21, 9)])
+    expect(db.tables.users[0].feed_artist_ids).toEqual(feed.ids) // saved, though it is still 20 long
+  })
+
+  it("a saved list that became empty is filled and saved again", async () => {
+    const db = make(20, { feed_artist_ids: [] })
+    const feed = await new FeedQueue(db.client, "u1").load()
+    expect(feed.ids).toEqual(ids(1, 20))
+    expect(db.tables.users[0].feed_artist_ids).toEqual(feed.ids)
+  })
+
+  it("still answers when the user row is gone", async () => {
+    const db = make(20)
+    db.tables.users = []
+    expect((await new FeedQueue(db.client, "u1").load()).ids).toEqual(ids(1, 20))
   })
 
   it("after a reset, starts a new list", async () => {
