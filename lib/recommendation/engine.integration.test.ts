@@ -21,7 +21,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { createFakeSupabase, type FakeSupabase, type Tables, type Row } from "./__fixtures__/fake-supabase"
 import { isValidArtistId } from "@/lib/spotify-ids"
-import type { Track } from "@/lib/music-provider/types"
+import type { Artist, Track } from "@/lib/music-provider/types"
 import { lastfm, type SimilarArtistRef } from "@/lib/lastfm"
 import type { FakeLastfm } from "./__fixtures__/fake-lastfm"
 
@@ -1402,5 +1402,29 @@ describe("buildRecommendations — joint credits of a picked artist (#290)", () 
     const names = cacheRows().map((r) => String(r.artist_data?.name))
     expect(names.filter((n) => n.startsWith("Jorge Rivera-Herrans"))).toEqual([])
     expect(names.length).toBeGreaterThanOrEqual(20)
+  })
+})
+
+describe("buildRecommendations — second pass skips written artists", () => {
+  it("never offers an artist this run already wrote for another confirm", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    const names = (p: string) => Array.from({ length: 36 }, (_, i) => `${p}${i}`)
+    lf.similars.set("SeedA", similarRefs([...names("Again"), ...names("Base")])) // tail first: Again* is the secondary pool
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const resolve = PlayableCandidates.prototype.resolve
+    let primary: Artist[] = []
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (this: InstanceType<typeof PlayableCandidates>, asked, o = {}) {
+      const out = await resolve.call(this, asked, o)
+      if (asked.includes("Base0")) primary = [...out.artists.values()]
+      // Every secondary name is another spelling of a primary artist.
+      else if (asked.includes("Again0")) [...out.artists.keys()].forEach((name, i) => out.artists.set(name, primary[i]))
+      return out
+    })
+    const confirm = vi.spyOn(PlayableCandidates.prototype, "confirm")
+    await (await buildRecommendations(baseInput())).finish()
+    const offered = confirm.mock.calls.at(-1)![0].map((s) => s.artist.id)
+    const written = cacheRows().filter((r) => r.source === "multi_source").map((r) => r.artist_id as string)
+    expect([offered.length, written.length]).toEqual([16, 20])
+    expect(offered.filter((id) => written.includes(id))).toEqual([])
   })
 })

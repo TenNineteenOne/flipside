@@ -50,4 +50,20 @@ describe("QueueWriter", () => {
     await writer.write([item("a")])
     expect(db.tables.recommendation_cache[0]).toMatchObject({ created_at: NOW, expires_at: "2026-12-31T00:00:00.000Z" })
   })
+
+  it("artists whose insert failed are not remembered: a later write in the run may try them again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const fail: Record<string, string> = { recommendation_cache: "upsert" }
+    const writer = new QueueWriter(createRouteFakeDb({}, fail).client, "u1", "test")
+    expect([await writer.write([item("a")]), writer.failed, writer.has("a")]).toEqual([0, true, false])
+    delete fail.recommendation_cache
+    expect(await writer.write([item("a")])).toBe(1)
+  })
+
+  it("requeued adds up over the writes of a run", async () => {
+    const { writer } = open([queued("a"), queued("b"), queued("c")])
+    await writer.write([item("a"), item("b")])
+    await writer.write([item("c")])
+    expect(writer.requeued).toBe(3)
+  })
 })

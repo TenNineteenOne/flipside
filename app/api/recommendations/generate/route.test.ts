@@ -3,6 +3,7 @@
  * before the cooldown claim so a queue-full 429 doesn't burn the cooldown.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { FeedQueue } from "@/lib/feed-queue"
 import { NextRequest } from "next/server"
 import { createRouteFakeDb, type Row } from "@/lib/api/__fixtures__/route-fake-db"
 
@@ -182,6 +183,13 @@ describe("POST /api/recommendations/generate colour pass (#175 F-G)", () => {
       { name: "none", artist_color: "#333333" }, { name: "default", artist_color: "#8b5cf6" },
     ])
     expect(db.log.filter((l) => l.table === "recommendation_cache" && l.op === "update")).toHaveLength(3)
+  })
+
+  it("a colour job that throws is logged, never thrown into the background work", async () => {
+    db = createRouteFakeDb({ recommendation_cache: withArt(queue(3, iso(Date.now() + HOUR))) })
+    const client = db.client as unknown as ConstructorParameters<typeof FeedQueue>[0]
+    await expect(new FeedQueue(client, "u1").paint(() => Promise.reject(new Error("bad image")))).resolves.toBeNull()
+    expect(console.error).toHaveBeenCalledWith("[generate] decoration-task failed", expect.any(Error))
   })
 
   it("an unreadable queue is logged, by the cap (which lets the build go on) and by the colour pass", async () => {
