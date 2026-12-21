@@ -35,10 +35,10 @@ byte-identical to the pre-#175 fetchers.
 
 | Op | Endpoint | Timeout | Cache | Key missing |
 |---|---|---|---|---|
-| `tagTopArtists(tag, limit=20)` | `tag.gettopartists` (as-is, then hyphens→spaces retry on empty) | 5s | 7d; empties 12h | `[]` (negative-cached) |
+| `tagTopArtists(tag, limit=20)` | `tag.gettopartists` (as-is, then hyphens→spaces retry on empty) | 5s | 7d; empties 12h | `[]` (negative-cached); a body with no `topartists` is a failure, not an empty tag (#284) |
 | `similarArtists(name)` | `artist.getSimilar&limit=50` | 8s | 7d; empties not cached | warn once, `[]` |
-| `artistInfo(name)` | `artist.getInfo&autocorrect=1` | 6s | 7d; not-found (error 6) 12h; transient never | `null`, no cache read |
-| `searchArtists(q, limit=10)` | `artist.search` | 8s | 7d; empties 12h | `[]` (negative-cached) |
+| `artistInfo(name)` | `artist.getInfo&autocorrect=1` | 6s | 7d; not-found (error 6) 12h; transient never | `null`, no cache read; a body with neither `artist` nor `error` is a failure, not a not-found; `{ throwOnFailure: true }` throws instead of `null` (history id and genre lookups, #284) |
+| `searchArtists(q, limit=10)` | `artist.search` | 8s | 7d; empties 12h | `[]`; a failed call with nothing stored throws (onboarding answers 503, or cached hits with `degraded`), and a body with no `artistmatches` is a failure (#284) |
 | `userArtistPlays(user)` (names with real play counts) | `user.getTopArtists` + `user.getRecentTracks` (200 each) | 8s | none | throws |
 | `hasKey()` | — | — | — | `false` |
 
@@ -76,7 +76,7 @@ match is the normal answer for an artist iTunes lacks.
 
 ## Deezer fallback (#280) — `lib/music-provider/deezer.ts`, `previews.ts`
 
-`searchPreviews(name, limit)` is the one preview lookup: iTunes first, Deezer when iTunes returned `null` (failure, breaker open) or `[]`. iTunes tracks without a preview URL do not count as a hit. Playable Deezer tracks win; `[]` needs iTunes to have answered (iTunes `null` with Deezer `[]` is `null`, so no negative is cached while iTunes fails). Deezer's code 800 (no data) is a miss, not a breaker failure; only quota (code 4) and HTTP/network/parse failures trip it, and the playback route bypasses the breaker. `searchDeezerTracksByArtist` searches `/search/artist`, takes the artist whose name equals the input (NFC, lowercase, trim; never result[0]), then `/artist/{id}/top`. Deezer reports errors as HTTP 200 plus a JSON `error` object (quota is code 4): all count as `null`. Deezer preview links carry a token that expires after about 15 minutes, so stored tracks hold the stable proxy URL `/api/preview/deezer/<trackId>`; that session-gated route fetches a fresh link and answers 302 (only to `https://*.dzcdn.net`). Deezer's terms limit use to private, non-commercial purposes: revisit before any commercial launch.
+`searchPreviews(name, limit)` is the one preview lookup: iTunes first, Deezer when iTunes returned `null` (failure, breaker open) or `[]`. iTunes tracks without a preview URL do not count as a hit. Playable Deezer tracks win; `[]` needs both sources to have answered: iTunes `null` with Deezer `[]`, or iTunes `[]` with Deezer failing, is `null`, so no negative is cached while a source fails (#284). A name in the second case is also not asked again for 10 minutes on that server instance, so a long Deezer outage does not re-query iTunes on every Feed run. Deezer's code 800 (no data) is a miss, not a breaker failure; only quota (code 4) and HTTP/network/parse failures trip it, and the playback route bypasses the breaker. `searchDeezerTracksByArtist` searches `/search/artist`, takes the artist whose name equals the input (NFC, lowercase, trim; never result[0]), then `/artist/{id}/top`. Deezer reports errors as HTTP 200 plus a JSON `error` object (quota is code 4): all count as `null`. Deezer preview links carry a token that expires after about 15 minutes, so stored tracks hold the stable proxy URL `/api/preview/deezer/<trackId>`; that session-gated route fetches a fresh link and answers 302 (only to `https://*.dzcdn.net`). Deezer's terms limit use to private, non-commercial purposes: revisit before any commercial launch.
 
 ### Key types (`lib/music-provider/types.ts`)
 - `Artist.id` is the internal **uuid** (`artists.id`); `spotifyId` is an optional attribute.
