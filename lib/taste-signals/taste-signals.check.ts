@@ -722,6 +722,10 @@ describe("the same signals elsewhere", () => {
     const countFails = await open()
     rec("elsewhere: T11 onboarding", { healthy, countFails })
     expect(countFails).toMatch(/seed_artists read failed/)
+    // an empty 404 reads as no error and no count: still a failed read, not zero picks
+    kit.fails = []
+    kit.failing({ table: "seed_artists", method: "HEAD" }, { bare: true })
+    expect(await open()).toMatch(/seed_artists read failed/)
   })
 
   it("T11: a failed 'is it saved already?' read fails the save instead of counting it twice for the weekly challenge", async () => {

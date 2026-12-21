@@ -43,7 +43,8 @@ export default async function FeedPage() {
       .select("id", { count: "exact", head: true })
       .eq("user_id", user.id)
     // A failed count is not "no picks": it must not send an account that has them back to onboarding (#249, #313).
-    if (error) throw new Error(`[feed-page] seed_artists read failed: ${error.message}`)
+    // A HEAD that gets an empty 404 gives neither an error nor a count.
+    if (error || count === null) throw new Error(`[feed-page] seed_artists read failed: ${error?.message || "no count returned"}`)
     if ((count ?? 0) === 0) redirect("/onboarding")
   }
 
