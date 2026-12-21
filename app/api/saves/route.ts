@@ -21,12 +21,14 @@ export const POST = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
   const { data: artist } = await supabase.from("artists").select("name").eq("id", artistId).maybeSingle()
 
   // Only a brand-new row counts toward the weekly challenge (re-saves don't).
-  const { data: existingSave } = await supabase
+  const { data: existingSave, error: lookupError } = await supabase
     .from("saves")
     .select("artist_id")
     .eq("user_id", userId)
     .eq("artist_id", artistId)
     .maybeSingle()
+  // A failed read is not "not saved yet": it would credit the same save twice (#313).
+  if (lookupError) return dbError(lookupError, "saves/lookup")
 
   // Upsert the artist bookmark (idempotent — unique on user_id + artist_id)
   const { error: saveError } = await supabase

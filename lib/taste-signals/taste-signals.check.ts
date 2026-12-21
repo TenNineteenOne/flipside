@@ -6,7 +6,7 @@
  *   T3 curated backups ignore passes   T4 a credit led by a passed artist still starts a build   T5 so does a passed pick
  *   T6 a played credit makes its lead known, a favourite credit doesn't   T7 softening spares favourites and picks
  *   T8 a pass is dated by seen_at   T9 a changed username keeps the listened rows   T10 genres filled in from history
- *   T11 (page fixed) failed reads that look empty   T12 "met" is by id only   T13 Stats counts likes and saves apart
+ *   T11 (fixed) failed reads that looked empty   T12 "met" is by id only   T13 Stats counts likes and saves apart
  *   T14 one play marks a genre as touched   T15 a waiting card is not checked again
  *
  * Every scenario has a bystander with one of each signal (taste-kit.ts). Nothing waits on a clock: the build's own time
@@ -723,7 +723,7 @@ describe("the same signals elsewhere", () => {
     expect(countFails).toMatch(/seed_artists read failed/)
   })
 
-  it("T11: a failed 'is it saved already?' read counts the same save twice for the weekly challenge", async () => {
+  it("T11: a failed 'is it saved already?' read fails the save instead of counting it twice for the weekly challenge", async () => {
     const u = await world({}, {})
     await roster(u, ["saved"])
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() }) // the week can't turn before the presses
@@ -737,6 +737,7 @@ describe("the same signals elsewhere", () => {
     kit.failing({ table: "saves", method: "GET" })
     out.againWithFailedRead = await press()
     rec("elsewhere: T11 challenge", out)
+    expect(out.againWithFailedRead).toEqual({ status: 500, progress: out.again.progress })
   })
 
   it("T9: clearing the Last.fm name drops the favourites, but what was listened to stays hidden", async () => {
