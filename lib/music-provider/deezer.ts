@@ -59,12 +59,14 @@ async function deezerGet<T>(path: string, { gateOnly = false, timeoutMs = 8000 }
 }
 
 const fold = (s: string) => s.normalize("NFC").toLowerCase().trim()
+/** Accents removed too ("Górecki" = "Gorecki"). Letters that don't decompose (ø, ł, ß) stay as they are, so "Bjørk" is not "Bjork". */
+const foldAccents = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").toLowerCase().trim()
 
 /** The stable same-origin URL for a Deezer track; the route behind it fetches a fresh token link. */
 export const deezerProxyUrl = (trackId: string | number) => `/api/preview/deezer/${trackId}`
 
 /**
- * Top tracks with a 30 s preview for an artist, by exact (folded) name match.
+ * Top tracks with a 30 s preview for an artist, by name: an exact (folded) match wins, else one that differs only by accents.
  * `[]` = definitive none, `null` = failure. Preview URLs are NOT stored: Deezer's
  * carry an expiring token, so each track gets the proxy URL instead.
  */
@@ -73,8 +75,10 @@ export async function searchDeezerTracksByArtist(name: string, limit = 5): Promi
     `/search/artist?q=${encodeURIComponent(name)}&limit=5`,
   )
   if (!search.ok) return search.noData ? [] : null
+  const named = (search.data.data ?? []).filter((a) => a?.name)
   const target = fold(name)
-  const artist = (search.data.data ?? []).find((a) => a?.name && fold(a.name) === target)
+  const plain = foldAccents(name)
+  const artist = named.find((a) => fold(a.name) === target) ?? named.find((a) => foldAccents(a.name) === plain)
   if (!artist) return []
 
   const top = await deezerGet<{ data?: DeezerTrack[] }>(`/artist/${artist.id}/top?limit=${limit}`)
