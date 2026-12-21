@@ -1,6 +1,6 @@
 ---
 title: Spotify Playlist
-updated: 2026-12-20
+updated: 2026-12-21
 related: [[spotify-dependency]], [[data-model]], [[api-routes]], [[infra-and-ops]]
 ---
 
@@ -10,9 +10,9 @@ Each user can have one public Spotify playlist at a fixed link. Every update **r
 songs with the user's current Feed. Users never connect Spotify: one Flipside account owns
 every playlist.
 
-## The Feed's list (`loadFeed`, `lib/recommendation/feed-list.ts`)
+## The Feed's list (`FeedQueue.load`, `lib/feed-queue`)
 The Feed is one saved, ordered list of 20 artists, `users.feed_artist_ids`. The page, the append poll and
-the playlist all read it through `loadFeed`, so they can't disagree. The rules are in `nextFeedList`
+the playlist all read it through `FeedQueue.load`, so they can't disagree. The rules are in `nextFeedList`
 (`lib/feed/list.ts`):
 - A list that is still filling takes new artists at its end. A full list ignores them: they wait in reserve.
 - Rating or skipping takes an artist off the screen at the next load, never off the list or the playlist.

@@ -18,7 +18,7 @@ import { DELETE as unthumb } from "@/app/api/feedback/[artistId]/route"
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
 import { PATCH as settings } from "@/app/api/settings/route"
 import { getHistoryPage } from "@/lib/history/query"
-import { loadFeed } from "@/lib/recommendation/feed-list"
+import { FeedQueue } from "@/lib/feed-queue"
 
 const rec = (name: string, actual: unknown) => recorded("feed-queue", name, actual)
 afterEach(async () => {
@@ -90,7 +90,7 @@ describe("the saved list", () => {
     await seedRows(u, many(25))
     await feedKeys(u)
     await rate(u, many(13).map((s) => s.key))
-    const feed = await loadFeed(countingClient(), u.id, { keep: true })
+    const feed = await new FeedQueue(countingClient(), u.id).load({ keep: true })
     rec("list: keep", { ids: named(u, feed.ids), unrated: named(u, feed.unrated.map((c) => c.id)), filling: feed.filling, list: await listOf(u) })
   })
 

@@ -51,7 +51,7 @@ export function interleave(cards: CardArtist[]): CardArtist[] {
  *   4. drop cards with no playable preview (never render a dead card).
  *
  * Cards keep the order of `rows`; the Feed's order is set once, when artists join its
- * list (lib/recommendation/feed-list.ts).
+ * list (lib/feed-queue).
  */
 export function assembleFeedCards(
   rows: UnseenRecommendation[],

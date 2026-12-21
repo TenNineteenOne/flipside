@@ -4,7 +4,7 @@ import { apiError } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
 import { DAILY_UPDATES, easternDay, updatesLeft, updatesUsed } from "@/lib/playlist/limit"
 import { feedHasNew, playlistUrl } from "@/lib/playlist/state"
-import { loadFeed, type Feed } from "@/lib/recommendation/feed-list"
+import { FeedQueue, type Feed } from "@/lib/feed-queue"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 
 export const maxDuration = 180 // up to 60 s behind another run, 40 s for the Feed, 45 s of searching
@@ -35,7 +35,7 @@ const BUILD_MS = 40_000
 async function loadWholeFeed(supabase: ServiceClient, userId: string, generatedAt: string | null): Promise<Feed> {
   const until = generatedAt ? Date.parse(generatedAt) + BUILD_MS : 0
   for (;;) {
-    const feed = await loadFeed(supabase, userId, { keep: true })
+    const feed = await new FeedQueue(supabase, userId).load({ keep: true })
     if (!feed.filling || Date.now() >= until) return feed
     await new Promise((r) => setTimeout(r, 1500))
   }
