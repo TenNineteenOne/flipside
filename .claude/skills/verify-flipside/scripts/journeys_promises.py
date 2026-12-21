@@ -307,15 +307,15 @@ def less_like_this():
         sg = [a for a in f1 if CLUSTER_OF.get(a) == "SG"]
         r.note("feed 1", f"{f1}\n{_clusters_line(f1)}")
         r.expect(len(sg) >= 5, f"Feed 1 has at least 5 shoegaze artists (has {len(sg)})")
-        passed = sg[:3]
+        passed = sg[:4]
         for a in passed:
             decide(r, a, "Less like this")
-        r.expect('"n":3' in sql(f"select count(*)::int as n from feedback f where f.user_id = '{uid}' and f.signal = 'thumbs_down'"), "DB: three thumbs_down rows")
+        r.expect('"n":4' in sql(f"select count(*)::int as n from feedback f where f.user_id = '{uid}' and f.signal = 'thumbs_down'"), "DB: four thumbs_down rows")
         f2 = regenerate(r, uid, f1)
         r.note("feed 2", f"{f2}\n{_clusters_line(f2)}")
         r.shot("feed-2")
         r.expect(len(f2) == FEED_SIZE, f"Feed 2 has {FEED_SIZE} cards (got {len(f2)})")
-        r.expect(not set(passed) & set(f2), "the three passed artists do not come back")
+        r.expect(not set(passed) & set(f2), "the four passed artists do not come back")
         after = count_in(f2, "SG")
         r.expect(after <= len(sg) // 2, f"fewer artists like the passed ones: shoegaze artists went {len(sg)} -> {after} (at most half as many)")
         return r.finish(allow=(GEN_429,))
