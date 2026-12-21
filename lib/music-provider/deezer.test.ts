@@ -34,6 +34,43 @@ describe("searchDeezerTracksByArtist", () => {
     expect(snapshotCalls().deezer).toBe(2)
   })
 
+  describe("accents", () => {
+    const topOf = (f: ReturnType<typeof stub>) => f.mock.calls[1]?.[0] as string | undefined
+    const top = { data: [dtrack(10, "https://cdns-preview.dzcdn.net/a.mp3")] }
+
+    it("finds the accent-less spelling", async () => {
+      const f = stub({ data: [{ id: 7, name: "Henryk Gorecki" }] }, top)
+      expect(await searchDeezerTracksByArtist("Henryk Górecki")).toHaveLength(1)
+      expect(topOf(f)).toContain("/artist/7/top")
+    })
+    it("finds it the other way round too", async () => {
+      const f = stub({ data: [{ id: 7, name: "Ali Farka Touré" }] }, top)
+      await searchDeezerTracksByArtist("Ali Farka Toure")
+      expect(topOf(f)).toContain("/artist/7/top")
+    })
+    it("an exact match wins wherever it is in the list", async () => {
+      for (const data of [
+        [{ id: 1, name: "Gorecki" }, { id: 2, name: "Górecki" }],
+        [{ id: 2, name: "Górecki" }, { id: 1, name: "Gorecki" }],
+      ]) {
+        const f = stub({ data }, top)
+        await searchDeezerTracksByArtist("Górecki")
+        expect(topOf(f)).toContain("/artist/2/top")
+      }
+    })
+    it("keeps two artists that differ only by accents apart", async () => {
+      const f = stub({ data: [{ id: 1, name: "Beyoncé" }, { id: 2, name: "Beyonce" }] }, top)
+      await searchDeezerTracksByArtist("Beyonce")
+      expect(topOf(f)).toContain("/artist/2/top")
+    })
+    it("still refuses a really different name, and letters that don't decompose", async () => {
+      const f = stub({ data: [{ id: 1, name: "Gorecka" }, { id: 2, name: "Bjork" }] })
+      expect(await searchDeezerTracksByArtist("Górecki")).toEqual([])
+      expect(await searchDeezerTracksByArtist("Bjørk")).toEqual([])
+      expect(f).toHaveBeenCalledTimes(2)
+    })
+  })
+
   it("no exact match is []", async () => {
     const f = stub({ data: [{ id: 1, name: "Boards of Canada" }] })
     expect(await searchDeezerTracksByArtist("Craven Faults")).toEqual([])
