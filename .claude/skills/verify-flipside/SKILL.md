@@ -85,7 +85,7 @@ is not empty. The app gets `LASTFM_API_KEY=fixture-key` (a made-up string the fa
 | Last.fm, stats.fm, MusicBrainz | shaped by hand in the real response shapes from the invented world in `fakes/world.mjs` (no key was available to record Last.fm; stats.fm and MusicBrainz profiles would be real people's data) |
 | artwork hosts (`*.mzstatic.com`, `*.dzcdn.net`) | a blank 1x1 PNG |
 
-Control door: `POST /__mode {"itunes":"429"}` (also `lastfm`/`deezer`/`statsfm`: `down`), `POST /__reset`.
+Control door: `POST /__mode {"itunes":"429"}` (also `lastfm`/`deezer`/`statsfm`: `down`; `"tag:bebop":"JZ"` makes that Last.fm tag list a cluster of the world), `POST /__reset`.
 In the browser `P` (in `journeys_promises.py`) serves a local clip for audio hosts and a blank image for
 artwork, and refuses everything else. Edit `world.mjs` or the fake, then restart only the fake; a new
 `preload.mjs` needs a relaunch. Re-run `record.mjs` after adding artists to the world.
@@ -93,8 +93,7 @@ artwork, and refuses everything else. Edit `world.mjs` or the fake, then restart
 `python3 journeys.py all` (what `npm run check` runs, on a `FV_FAKES=1` stack) runs the older journeys first, each with
 the fake's Last.fm switched off so the app meets what a keyless one does, then the promise journeys (`promise-*`),
 `promise-itunes-429` last because it opens the app's iTunes breaker. `journeys.py promises` runs only the promise journeys.
-`promise-settings-genres` shows a known break (a genre pick wipes the unseen Feed) and
-is left out of `all` and `promises` until the app keeps the Feed; run it by name. A Last.fm artist outside the world is answered
+A Last.fm artist outside the world is answered
 with a stand-in's neighbours (for the older journeys' cold-start seeds) and listed under `standIns`; promise journeys fail on any. Last.fm's and iTunes's own caches (`lastfm_cache`, `artist_tracks_cache`) fill during a
 run; `promise-first-feed` and `promise-lastfm-down` empty them first on purpose.
 

@@ -62,10 +62,10 @@ export function similar(name) {
 
 export const tagsOf = (name) => { const a = byName.get(name); return a ? [GENRE[a.cluster], "seen live"] : [] }
 
-/** tag.gettopartists: any tag lists one of the filler islands (picked by the tag's hash), never a style a journey watches. */
-export function tagTop(tag, limit = 20) {
+/** tag.gettopartists: any tag lists one of the filler islands (picked by the tag's hash), never a style a journey watches, unless the journey names a `cluster`. */
+export function tagTop(tag, limit = 20, cluster) {
   const t = tag.toLowerCase().replace(/-/g, " ").trim()
-  const names = Object.values(FILLERS)[hash(t) % Object.keys(FILLERS).length]
+  const names = CLUSTERS[cluster] ?? Object.values(FILLERS)[hash(t) % Object.keys(FILLERS).length]
   const off = hash(t + "!") % names.length
   return Array.from({ length: Math.min(limit, names.length) }, (_, i) => names[(i + off) % names.length])
 }

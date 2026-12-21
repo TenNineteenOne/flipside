@@ -43,4 +43,4 @@ Preconditions:
 - `DELETE /api/account` answers 200 (no redirect) and clears the session cookie; the page then navigates to `/` itself. `settings-delete` asserts the 200, that no `DELETE https://localhost:3947/` request exists, and (like every journey) that `r.problems()` is empty. Until 2026-11-22 the route answered 307, the page's `fetch` replayed the DELETE against `/` and every deletion logged a 405 that this journey did not look for.
 - Never drive port 3946 directly: the production CSP carries `upgrade-insecure-requests`, and the session cookie and CSRF origin differ over plain HTTP.
 - **Needs `LASTFM_API_KEY` in the launch environment** (export `LASTFM_API_KEY` before `fv launch`) for Connected sources > Last.fm `Sync now`. stats.fm sync calls stats.fm and needs a real stats.fm username.
-- Changing genres in Seeds wipes the unrated Feed queue (by design); do not run it in the middle of a Feed journey.
+- Changing genres in Seeds does not touch the Feed; the next build uses them (#294, journey `promise-settings-genres`).

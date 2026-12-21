@@ -45,7 +45,7 @@ function lastfm(q, res) {
   if (!q.get("api_key")) return json(res, 403, { error: 10, message: "Invalid API key" })
   const method = q.get("method")
   const artist = q.get("artist")
-  if (method === "tag.gettopartists") return json(res, 200, { topartists: { artist: tagTop(q.get("tag") ?? "", Number(q.get("limit") ?? 20)).map((name) => ({ name })) } })
+  if (method === "tag.gettopartists") return json(res, 200, { topartists: { artist: tagTop(q.get("tag") ?? "", Number(q.get("limit") ?? 20), modes[`tag:${q.get("tag")}`]).map((name) => ({ name })) } })
   if (method === "artist.search") {
     return json(res, 200, { results: { artistmatches: { artist: search(artist ?? "", Number(q.get("limit") ?? 10)).map((name) => ({ name, mbid: "", listeners: String(listeners(name)), image: [] })) } } })
   }
