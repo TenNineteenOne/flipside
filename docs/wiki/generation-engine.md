@@ -106,7 +106,7 @@ far pool (step 10; always on).
    artists only (T16). Cards already queued are not re-checked.
    Exclusions start loading before the seed gather: every exclusion read (listened,
    thumbs-down, cooldown seen/skipped, thumbs-up, saves) runs once per build
-   (`preloadExclusionRows`) and is shared by every soften run; the gather reuses the same
+   (`readTasteSignals`) and is shared by every soften run; the gather reuses the same
    thumbs-up, thumbs-down and saves reads.
    Then **rehydrate** from `artist_tracks_cache` via `PreviewStore`.
 8. **Score** (`scoreCandidate` / `tierMultiplier`) —
@@ -200,6 +200,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | Module | Purpose |
 |---|---|
 | `engine.ts` | the orchestrator above (fan-out, scoring, bleed, tiers, `finish()`) |
+| `lib/taste-signals/` | `readTasteSignals`: all a build reads about a person (start, gate, pass cut, genres played), each read once and shared by its soften runs. One object per build, never kept longer (#288). The two files below are its parts. |
 | `lib/taste-signals/start.ts` | `readStart`: the starting artists of a build, with all picks, favourites and genres; `curatedArtists`: five for someone with too little to start from |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
 | `lib/taste-signals/gate.ts` | the one "never show this artist" policy: `loadGate(supabase, userId, { playThreshold, starting, picks, favourites })` gives `(artist, pool) => reason or null`. Every read is keyset-paged on `id` (`readAllRows` in `lib/supabase/read-all-rows.ts`, #175 R8); a mid-read page error keeps the rows read so far (logged) |

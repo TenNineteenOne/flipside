@@ -39,12 +39,10 @@ function rowsOrThrow<T>(table: string, { data, error }: { data: T[] | null; erro
 
 /** Rejects if any read fails. */
 export async function readStart(
-  userId: string,
   supabase: SupabaseClient,
-  /** The build's preloaded thumbs-up read (shared with the exclusions). */
-  thumbsUp: PreloadedRows['thumbsUp'],
-  thumbsDown: PreloadedRows['thumbsDown'],
-  saved: PreloadedRows['saved'],
+  userId: string,
+  /** The build's own reads, shared with the gate. */
+  { thumbsUp, thumbsDown, saved }: Pick<PreloadedRows, 'thumbsUp' | 'thumbsDown' | 'saved'>,
 ): Promise<Start> {
   const [dbSeeds, likedIds, userRow, disliked] = await Promise.all([
     supabase

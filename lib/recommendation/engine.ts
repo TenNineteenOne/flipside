@@ -14,13 +14,12 @@ import type { ResolveResult } from './resolve-candidates'
 import { ArtistIdentity } from '@/lib/artist-identity'
 import { normalizeGenre } from '@/lib/genre/normalize'
 import { adjacentGenres } from '@/lib/genre/adjacency'
-import { ADAPTIVE_BROADEN_THRESHOLD, curatedArtists, readStart, seedCapFor } from '@/lib/taste-signals/start'
-import { loadGate, preloadExclusionRows, type Pool, type PreloadedRows } from '@/lib/taste-signals/gate'
+import { ADAPTIVE_BROADEN_THRESHOLD, curatedArtists, readTasteSignals, seedCapFor, type Pool, type TasteSignals } from '@/lib/taste-signals'
 import { shuffle } from './window'
 import { applyClusterCap } from './cluster-cap'
 import { splitResolvePools } from './resolve-pools'
-import { fetchFarNames, loadListenedGenres, type FarName } from './far-picks'
-import { loadPassCut, withCut, withoutCut, type PassCut } from './pass-cut'
+import { fetchFarNames, type FarName } from './far-picks'
+import { withCut, withoutCut, type PassCut } from './pass-cut'
 import { withinBudget } from '@/lib/within-budget'
 
 /** Soft penalty applied to candidates whose popularity > 50. */
@@ -413,6 +412,8 @@ export interface RunPipelineOpts {
   pinnedSeeds?: string[]
   /** Artists the user plays a lot: never recommended back, named as "you play" on cards, and they shrink the exploration budget. */
   playedNames?: string[]
+  /** What the build knows about the user, shared by every soften run. */
+  taste: TasteSignals
   /** Extra seeds for when the user's own lead to fewer artists than one feed holds. */
   topUpSeeds?: () => string[]
   userId: string
@@ -436,13 +437,6 @@ export interface RunPipelineOpts {
   farNames?: Promise<{ names: FarName[]; ms: number }>
   /** When the far fetch started (Date.now()), so a timed-out run can still report `farMs`. */
   farStartedAt?: number
-  /**
-   * Exclusion rows read once per build and shared by every soften run (the
-   * reruns differ only in play threshold, applied when deriving).
-   */
-  preloadedRows?: PreloadedRows
-  /** "Less like this" (#247): starts on the first call, shared by soften runs. Never rejects. */
-  passCut?: () => Promise<PassCut>
 }
 
 /**
@@ -478,7 +472,7 @@ export interface PipelineRun {
 
 async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const {
-    seedNames, pinnedSeeds = [], playedNames = [], userId, playThreshold, popularityCurve, supabase,
+    seedNames, pinnedSeeds = [], playedNames = [], taste, userId, playThreshold, popularityCurve, supabase,
     source, undergroundMode, userGenres = [],
   } = o
 
@@ -506,9 +500,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // the starting artists, so it loads alongside the Last.fm hops; awaited where first needed.
   const exclusionsStart = Date.now()
   let exclusionsMs = 0
-  const gatePromise = loadGate(
-    supabase, userId, { playThreshold, starting: capSeedNames, picks: pinnedSeeds, favourites: playedNames }, undefined, o.preloadedRows,
-  ).then((g) => {
+  const gatePromise = taste.gate({ playThreshold, starting: capSeedNames }).then((g) => {
     exclusionsMs = Date.now() - exclusionsStart
     return g
   })
@@ -528,7 +520,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const lfmRefResults = await similarOf(capSeedNames)
   const similarMs = Date.now() - similarStart
   // After the hops, so its lookups don't take their places in the Last.fm gate.
-  const passCutPromise = o.passCut?.()
+  const passCutPromise = taste.passCut()
 
   const namesOf = (results: typeof lfmRefResults) => results.map(({ seed, items }) => ({
     seed,
@@ -1048,23 +1040,20 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
   const { userId, playThreshold, popularityCurve, undergroundMode } = input
   const supabase = createServiceClient()
 
-  // The exclusion rows every run needs, read once and alongside the gather.
-  const preloadedRows = preloadExclusionRows(supabase, userId)
-  for (const rows of Object.values(preloadedRows)) void Promise.resolve(rows).catch(() => {}) // awaited by the runs
+  const taste = readTasteSignals(supabase, userId)
   const gatherStart = Date.now()
-  const start = await readStart(userId, supabase, preloadedRows.thumbsUp, preloadedRows.thumbsDown, preloadedRows.saved)
+  const start = await taste.start()
   const gatherMs = Date.now() - gatherStart
   const withGather = (r: BuildResult): BuildResult => ({ ...r, metrics: { ...r.metrics, gatherMs } })
   const identity = new ArtistIdentity(supabase)
   const farStartedAt = Date.now()
-  const farNames = startFarFetch(supabase, userId, start.genres)
-  let passCutOnce: Promise<PassCut> | undefined
-  const passCut = () => (passCutOnce ??= loadPassCut(supabase, userId, preloadedRows))
+  const farNames = startFarFetch(taste, userId, start.genres)
 
   const makeBaseOpts = (overrides: Partial<RunPipelineOpts>): RunPipelineOpts => ({
     seedNames: start.names,
     pinnedSeeds: start.picks,
     playedNames: start.favourites,
+    taste,
     topUpSeeds: start.favourites.length > 0 ? curatedArtists : undefined,
     userId,
     playThreshold,
@@ -1076,8 +1065,6 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
     identity,
     farNames,
     farStartedAt,
-    preloadedRows,
-    passCut,
     ...overrides,
   })
 
@@ -1102,9 +1089,9 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
  * lookups). Returned un-awaited so it overlaps the first-hop similarity
  * fetch. A fresh seed per build varies the tags batch to batch. Never rejects.
  */
-function startFarFetch(supabase: SupabaseClient, userId: string, userGenres: string[]) {
+function startFarFetch(taste: TasteSignals, userId: string, userGenres: string[]) {
   const start = Date.now()
-  return loadListenedGenres(supabase, userId)
+  return taste.touchedGenres()
     .then((listened) =>
       fetchFarNames({
         selectedGenres: userGenres,

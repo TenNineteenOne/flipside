@@ -1,0 +1,46 @@
+/**
+ * What one Feed build knows about a person: where it starts, who it may show, and how hard "Less like this" cuts.
+ * Terms are in CONTEXT.md. start.ts has the starting artists and gate.ts the hide rules; this file has the reads they
+ * share. It covers the reads of a build only: the routes write the signals, and the pages read their own columns.
+ * Server only.
+ *
+ * The results recorded in taste-signals.check.ts are the behaviour to keep.
+ */
+import "server-only"
+import { loadListenedGenres, type ListenedGenres } from "@/lib/recommendation/far-picks"
+import { loadPassCut, type PassCut } from "@/lib/recommendation/pass-cut"
+import type { createServiceClient } from "@/lib/supabase/server"
+import { loadGate, preloadExclusionRows, type Gate, type GateRun } from "./gate"
+import { readStart, type Start } from "./start"
+
+export type { Pool } from "./gate"
+export { ADAPTIVE_BROADEN_THRESHOLD, curatedArtists, seedCapFor } from "./start"
+
+export interface TasteSignals {
+  /** Where the build starts. One read, however often it is called. Rejects if any read fails. */
+  start(): Promise<Start>
+  /** Who this run may show. Rejects if any hide-list read fails. Call it after `start()`, or its reads wait for that. */
+  gate(run: Pick<GateRun, "playThreshold" | "starting">): Promise<Gate>
+  /** "Less like this" (#247). The first call starts its lookups. Never rejects: logs, then cuts nothing. */
+  passCut(): Promise<PassCut>
+  /** For the far pool. A failed read gives the rows read so far. */
+  touchedGenres(): Promise<ListenedGenres[]>
+}
+
+/** Starts the hide-list reads at once. For ONE build and all its softened runs: never keep it longer, or it shows stale taste. */
+export function readTasteSignals(supabase: ReturnType<typeof createServiceClient>, userId: string): TasteSignals {
+  const rows = preloadExclusionRows(supabase, userId)
+  for (const read of Object.values(rows)) void read.catch(() => {}) // a build that fails early never awaits them
+  let started: Promise<Start> | undefined
+  let cut: Promise<PassCut> | undefined
+  const start = () => (started ??= readStart(supabase, userId, rows))
+  return {
+    start,
+    async gate(run) {
+      const { picks, favourites } = await start()
+      return loadGate(supabase, userId, { ...run, picks, favourites }, undefined, rows)
+    },
+    passCut: () => (cut ??= loadPassCut(supabase, userId, rows)),
+    touchedGenres: () => loadListenedGenres(supabase, userId),
+  }
+}

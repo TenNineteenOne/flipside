@@ -578,6 +578,7 @@ describe("runWithSoftening cascade order", () => {
     source: "multi_source", 
     popularityCurve: 0.95,
     supabase: undefined as unknown as RunPipelineOpts["supabase"],
+    taste: undefined as unknown as RunPipelineOpts["taste"],
   }
 
   const coldSeeds = () => ["ColdA", "ColdB", "ColdC"]

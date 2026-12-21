@@ -118,6 +118,7 @@ graph TD
 | Module | What it owns |
 |---|---|
 | `recommendation/engine.ts` | Feed orchestration ([[generation-engine]]) |
+| `taste-signals/` | `readTasteSignals`: what one Feed build knows about a person |
 | `taste-signals/start.ts` | the artists a build starts from (`readStart`) |
 | `taste-signals/gate.ts` | the one "never show this artist" policy (`loadGate`) |
 | `recommendation/far-picks.ts` | the always-on far pool (ported from Explore's discovery rails) |
