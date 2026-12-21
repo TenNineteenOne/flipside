@@ -1,3 +1,4 @@
+// Old code (#288): only the parity check uses it, as its old side, until step 10. The app uses lib/feed-queue.
 import type { createServiceClient } from "@/lib/supabase/server"
 import { resetFeedList } from "@/lib/recommendation/feed-list"
 

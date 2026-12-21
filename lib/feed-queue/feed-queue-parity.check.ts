@@ -5,25 +5,20 @@
  * the log lines. Nothing is recorded: the old code is the expected result. Goes away with the old code (step 10); a section
  * goes earlier, with the caller that was its old side.
  *
- * The two adapters say how each caller will use the module. `oldQueue` calls the frozen code. Where that is part of a
- * route it calls the route, and only the queue's own requests count (`only`). `writeScored` is closed over inside the
- * engine, so its source text is cut out of engine.ts and run as it stands (`oldWriter`).
+ * Left: load, replacing and invalidate, whose old functions still exist but have no other caller. The two adapters say
+ * how a caller uses the module; what both sides take from it (writer, returnToFeed) only sets the scene.
  */
-import fs from "node:fs"
-import path from "node:path"
-import ts from "typescript"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { admin, call, cleanup, countingClient, kit, label, listOf, newUser, previewTrack, rowsOf, seedRows, type Match, type Req, type Spec, type U } from "./check-kit"
 import { FeedQueue } from "."
+import type { QueueWriter } from "./writer"
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
 import { dbError } from "@/lib/errors"
-import { isEligibleForCooldown } from "@/lib/recommendation/exclusions"
 import { loadFeed } from "@/lib/recommendation/feed-list"
 import { dropOldQueue, isFullBuild, restoreOldQueue } from "@/lib/recommendation/refresh-feed"
 import type { ScoredArtist } from "@/lib/recommendation/types"
 import { onTasteChanged } from "@/lib/taste-change"
 
-const DAY = 86_400_000
 const DAYM = 1440
 const IMG = "https://img.example.com/x.jpg"
 const CACHE = "recommendation_cache"
@@ -35,20 +30,6 @@ afterEach(async () => {
 
 // ── Old and new behind one interface ─────────────────────────────────────────
 
-interface Writer { write(items: ScoredArtist[]): Promise<number>; has(id: string): boolean; readonly requeued: number; readonly failed: boolean }
-
-/** The engine's `writeScored`, cut out of engine.ts with the state it closes over. */
-const oldWriter = (() => {
-  const src = fs.readFileSync(path.join(__dirname, "../recommendation/engine.ts"), "utf8")
-  const [from, to] = ["  const now = new Date()\n  const expiresAt = new Date(now)\n", "  // ── Tier 1 (blocking)"].map((s) => src.indexOf(s))
-  if (from < 0 || to < from) throw new Error("writeScored is no longer where this check cuts it out of engine.ts")
-  const code = `function open(supabase, userId, source, isEligibleForCooldown) {
-    ${src.slice(from, to)}
-    return { write: writeScored, has: (id) => writtenIds.has(id), get requeued() { return requeued }, get failed() { return writeError } }
-  }`
-  return new Function(`${ts.transpile(code, { target: ts.ScriptTarget.ES2022 })}; return open`)() as (s: unknown, userId: string, source: string, eligible: typeof isEligibleForCooldown) => Writer
-})()
-
 const oldQueue = (userId: string) => {
   const db = countingClient()
   const drop = async (since: number) => {
@@ -57,7 +38,7 @@ const oldQueue = (userId: string) => {
   }
   return {
     load: (o?: { keep?: boolean }) => loadFeed(db, userId, o),
-    writer: (source: string): Writer => oldWriter(db, userId, source, isEligibleForCooldown),
+    writer: (source: string) => new FeedQueue(db, userId).writer(source), // the same on both sides: a build around the replace
     replaceNow: drop,
     replaceIfFull: async (since: number) => {
       const fresh = await isFullBuild(db, userId, since)
@@ -163,7 +144,7 @@ async function roster(u: U, keys: string[]) {
   const { error } = await admin.from("artists").insert(rows)
   if (error) throw new Error(error.message)
 }
-const wrote = async (w: Writer, u: U, keys: string[]) => ({ new: await w.write(keys.map((k) => item(u, k))), requeued: w.requeued, failed: w.failed, has: keys.filter((k) => w.has(u.ids[k])) })
+const wrote = async (w: QueueWriter, u: U, keys: string[]) => ({ new: await w.write(keys.map((k) => item(u, k))), requeued: w.requeued, failed: w.failed, has: keys.filter((k) => w.has(u.ids[k])) })
 const fail = (match: Match) => kit.failing(match)
 
 // ── The checks ───────────────────────────────────────────────────────────────
@@ -194,58 +175,6 @@ describe("load", () => {
     ["the save fails", { seed: seeded(many(3)), run: (q) => (fail({ table: "users", method: "PATCH" }), q.load()) }],
   ]
   it.each(cases)("%s", async (_, c) => void (await parity(c)))
-})
-
-describe("writer", () => {
-  const ALL = [...STATES.map((s) => s.key), "n1", "n2"]
-  const seed = async (u: U) => { await seedRows(u, STATES); await roster(u, ["n1", "n2", "n3"]) }
-  const read = { table: CACHE, method: "GET", has: "artist_id=in." }
-  const patch = (u: U, key: string) => ({ table: CACHE, method: "PATCH", has: u.ids[key] })
-  const cases: [string, Case["run"], Case["seed"]?][] = [
-    ["every row state, and new artists", (q, u) => wrote(q.writer("s"), u, ALL)],
-    ["nothing to write", (q, u) => wrote(q.writer("s"), u, []).then(async (r) => [r, await wrote(q.writer("s"), u, ["n1"])])],
-    ["the best score wins when an artist comes twice", (q, u) => { const w = q.writer("s"); return w.write([item(u, "n1", 0.2), item(u, "n1", 0.6), item(u, "n1", 0.4), item(u, "a", 0.3), item(u, "a", 0.1)]).then((n) => [n, w.requeued]) }],
-    ["the first wins when an artist comes twice with the same score", (q, u) => q.writer("s").write(["first", "second"].map((from) => ({ ...item(u, "n1"), why: { sourceArtists: [from], genres: [], friendBoost: [] } })))],
-    ["an artist written earlier in the run is left out", async (q, u) => { const w = q.writer("s"); return [await wrote(w, u, ["n1", "a"]), await wrote(w, u, ["n1", "a", "n2", "c"]), await wrote(w, u, ["n1"])] }],
-    ["a second run writes them all again", async (q, u) => [await wrote(q.writer("s"), u, ALL), await wrote(q.writer("t"), u, ALL)]],
-    ["the read fails: nothing is written, and the run stays marked", async (q, u) => { const w = q.writer("s"); fail(read); const first = await wrote(w, u, ALL); kit.fails = []; return [first, await wrote(w, u, ["n3"]), await wrote(q.writer("t"), u, ["n1"])] }],
-    ["the insert fails: the rewrites still land, and a retry can write", async (q, u) => { const w = q.writer("s"); fail({ table: CACHE, method: "POST" }); const first = await wrote(w, u, ALL); kit.fails = []; return [first, await wrote(w, u, ["n1"])] }],
-    ["one rewrite fails", (q, u) => { fail(patch(u, "c")); return wrote(q.writer("s"), u, ALL) }],
-    ["rated before the read", (q, u) => { kit.before(read, () => Promise.resolve(rate(u, "a"))); return wrote(q.writer("s"), u, ALL) }],
-    ["dismissed before the read", (q, u) => { kit.before(read, () => Promise.resolve(rate(u, "a", true))); return wrote(q.writer("s"), u, ALL) }],
-    ["rated between the read and the rewrite", (q, u) => { kit.before(patch(u, "a"), () => Promise.resolve(rate(u, "a"))); return wrote(q.writer("s"), u, ALL) }],
-    ["a met one that is met again between the read and the rewrite", (q, u) => { kit.before(patch(u, "metLongAgo"), () => Promise.resolve(rate(u, "metLongAgo"))); return wrote(q.writer("s"), u, ALL) }],
-    ["dismissed between the read and the rewrite", (q, u) => { kit.before(patch(u, "a"), () => Promise.resolve(admin.from(CACHE).update({ skip_at: new Date().toISOString() }).eq("user_id", u.id).eq("artist_id", u.ids.a))); return wrote(q.writer("s"), u, ALL) }],
-    ["the account is deleted meanwhile", async (q, u) => { await admin.from("users").delete().eq("id", u.id); return wrote(q.writer("s"), u, ALL) }],
-  ]
-  it.each(cases)("%s", async (_, run, seedOther) => void (await parity({ seed: seedOther ?? seed, run })))
-
-  it("met 7 days ago: 5 minutes before the edge stays, 5 minutes after comes back", async () => {
-    const r = await parity({
-      seed: seeded([-5, 5].map((m) => ({ key: `e${m}`, minutes: true, expires: 30 * DAYM, created: -9 * DAYM, seen: -7 * DAYM - m }))),
-      run: (q, u) => wrote(q.writer("s"), u, ["e-5", "e5"]),
-    })
-    expect(r.answer.value).toMatchObject({ new: 1, has: ["e5"] })
-  })
-
-  it("one clock per run: the time the writer was opened, on every row, whichever write it came with", async () => {
-    const r = await parity({
-      seed,
-      run: async (q, u) => {
-        const opening = Date.now()
-        const w = q.writer("s")
-        const opened = Date.now()
-        await admin.from("users").select("id").limit(1) // a round trip, so a clock taken later shows
-        await admin.from("users").select("id").limit(1)
-        await wrote(w, u, ["n1", "a"])
-        await wrote(w, u, ["n2", "c", "expired"])
-        const { data } = await admin.from(CACHE).select("created_at, expires_at").eq("user_id", u.id).eq("source", "parity")
-        const times = [...new Set(data!.map((x) => Date.parse(x.created_at)))]
-        return { rows: data!.length, clocks: times.length, atOpening: times.every((t) => t >= opening && t <= opened), days: [...new Set(data!.map((x) => (Date.parse(x.expires_at) - Date.parse(x.created_at)) / DAY))] }
-      },
-    })
-    expect(r.answer.value).toEqual({ rows: 5, clocks: 1, atOpening: true, days: [30] })
-  })
 })
 
 describe("replaceNow and settle, replaceIfFull", () => {

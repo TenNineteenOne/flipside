@@ -106,7 +106,7 @@ Never weaken a rule, shrink a bound or remove a tap from the model to get back t
 
 ## Not covered
 
-- Regenerate, the engine's `writeScored` re-queue, the nightly cron, expiry and the 7-day cooldown running out (`app/api/recommendations/generate/route.ts`, `lib/recommendation/engine.ts`, `app/api/cron/recommendations/route.ts`). This is the suggested second target.
+- Regenerate, the engine's re-queue (`lib/feed-queue/writer.ts`), the nightly cron, expiry and the 7-day cooldown running out (`app/api/recommendations/generate/route.ts`, `lib/recommendation/engine.ts`, `app/api/cron/recommendations/route.ts`). This is the suggested second target.
 - More than two tabs, more than one artist, deeper request queues, a reload while requests are still in flight, the Snap swipe (no toggle), the Saved page (its unsave is the same request as the Feed's).
 - Auth, CSRF, the weekly challenge counter, RLS and grants.
 - React rendering: which buttons are on screen is modelled from the JSX by reading, and the hook lines that send requests (`judge`, `undoLast`, `save`) and History's `handleUndo` line are repeated in the harness (`conformance.check.ts` fails if the `handleUndo` line or the `save` line changes).

@@ -1,3 +1,4 @@
+// Old code (#288): only the parity check uses it, as its old side, until step 10. The app uses lib/feed-queue.
 import type { createServiceClient } from "@/lib/supabase/server"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import { interleave, isRenderableRow, loadFeedCards } from "@/lib/cards/feed-cards"

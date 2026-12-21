@@ -162,7 +162,7 @@ far pool (step 10; always on).
     build). Each: rehydrated cache → **iTunes**
     `search?entity=song` (iTunes only; the Spotify fallback was removed 2026-11-23). Artists with no
     playable preview are **dropped**. Every live outcome is collected for persistence.
-13. **Write Tier 1** (`writeScored`) — write ≤5 rows to `recommendation_cache` (re-checks
+13. **Write Tier 1** (`QueueWriter.write`, `lib/feed-queue/writer.ts`) — write ≤5 rows to `recommendation_cache` (re-checks
     cooldown fresh from the DB as a safety net; a failed read writes nothing). New artists:
     one upsert with no `seen_at`/`skip_at` (DB defaults) and `created_at` stamped from the
     app clock, the same clock as the rewrites, because replace mode (below) deletes the rows
@@ -199,7 +199,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `engine.ts` | the orchestrator above (seeds, fan-out, scoring, bleed, tiers, `finish()`) |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
 | `exclusions.ts` | the one "never show this artist" policy (`loadExclusions(supabase, userId, { playThreshold, nameFallback, liked? }, now?)`). Every read is keyset-paged on `id` (`readAllRows` in `lib/supabase/read-all-rows.ts`, #175 R8); a mid-read page error keeps the rows read so far (logged) |
-| `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). Callers switch to it one by one (the Feed readers first); until one does, the old code above and below is what runs for it |
+| `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). The only code that touches them, apart from `rpc_record_feedback_v2` and the name `POST /api/saves` reads. The functions it replaced (`feed-list.ts`, `feed-query.ts`, `dropOldQueue` and its neighbours, `lib/taste-change.ts`) stay unused until step 10 |
 | `pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247) |
 | `preview-store.ts` | `PreviewStore`: the ONLY code touching `artist_tracks_cache` — confirm read (`rehydrate`), display read, outcome collector, tracks-route read/refresh/write; one 24h TTL; poisoning guard on tracks-route writes (collector writes satisfy it by construction, #175 E4a) |
 | `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157), 429 backoff |

@@ -1,6 +1,7 @@
 import type { Artist } from '@/lib/music-provider/types'
 import { lastfm, type SimilarArtistRef } from '@/lib/lastfm'
 import { createServiceClient } from '@/lib/supabase/server'
+import { FeedQueue } from '@/lib/feed-queue'
 import {
   UNDERGROUND_MAX_POPULARITY,
   type BuildResult,
@@ -8,7 +9,7 @@ import {
   type ScoredArtist,
   type SoftenedFilters,
 } from './types'
-import { isEligibleForCooldown, loadExclusions, preloadExclusionRows, readSaved, readFeedbackIds, readNameKeys, type PreloadedRows } from './exclusions'
+import { loadExclusions, preloadExclusionRows, readSaved, readFeedbackIds, readNameKeys, type PreloadedRows } from './exclusions'
 import { PlayableCandidates, livePlayablePorts } from './playable-candidates'
 import type { ResolveResult } from './resolve-candidates'
 import { ArtistIdentity } from '@/lib/artist-identity'
@@ -623,7 +624,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // The one exclusion policy (#175 D3): thumbs-down, listened over the play
   // threshold (by id, or by name for id-less history rows), and the 7-day
   // seen / dismissed cooldown — applied BEFORE confirm so no iTunes call is
-  // spent on an artist writeScored would discard. Depends only on the user,
+  // spent on an artist the writer would discard. Depends only on the user,
   // so it loads alongside the Last.fm hops; awaited where first needed.
   const exclusionsStart = Date.now()
   let exclusionsMs = 0
@@ -973,136 +974,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const tail = pool.filter((s) => !inTop.has(s.artist.id)) // already score-sorted
   const ordered = [...top, ...tail]
 
-  const now = new Date()
-  const expiresAt = new Date(now)
-  expiresAt.setDate(expiresAt.getDate() + 30)
-
-  // writtenIds tracks all ids written across tier-1, tier-2, and secondary to
-  // avoid duplicate confirms or upserts.
-  const writtenIds = new Set<string>()
-  let writeError = false
-  /** Rows re-written that were already queued unseen (not counted as new). */
-  let requeued = 0
-
-  /**
-   * Write a set of confirmed ScoredArtists to recommendation_cache, skipping
-   * cooldown-ineligible rows and ids already written this run. Returns the
-   * number of rows NEW to the feed: inserts plus resurfaced rows. A row that
-   * was already queued unseen is still re-written (F-C) but not counted, so a
-   * build that only re-queues what the user already has reads as empty and
-   * softens instead of reporting success with zero new cards.
-   *
-   * Cooldown state is read fresh from the DB for the given items. Writes:
-   *   - new rows (none in the cache): an upsert carrying NO seen_at / skip_at
-   *     (column defaults), and `created_at: now`.
-   *   - existing rows (unseen, or resurfaced: seen > 7 days ago, no skip_at —
-   *     owner decision D1, #175 F26): a conditional UPDATE (R4) with
-   *     `seen_at: null` so the feed shows them, and `created_at: now` so the
-   *     nightly cron's 3-day unseen expiry doesn't expire them again (F-C).
-   */
-  async function writeScored(items: ScoredArtist[]): Promise<number> {
-    // Exclude ids already written in a previous phase. One row per artist id (best
-    // score): Postgres rejects a whole upsert that names one conflict key twice (21000).
-    const byId = new Map<string, ScoredArtist>()
-    for (const item of items) {
-      if (writtenIds.has(item.artist.id)) continue
-      const dup = byId.get(item.artist.id)
-      if (!dup || item.score > dup.score) byId.set(item.artist.id, item)
-    }
-    const fresh = [...byId.values()]
-    if (fresh.length === 0) return 0
-
-    const ids = fresh.map((item) => item.artist.id)
-    const { data: existingCache, error: readErr } = await supabase
-      .from('recommendation_cache')
-      .select('artist_id, seen_at, skip_at')
-      .eq('user_id', userId)
-      .in('artist_id', ids)
-
-    // Fail safe (#175 F17): without the cooldown read every item looks "not in
-    // cache" and could be resurfaced or written over a live dismissal. Write
-    // nothing instead.
-    if (readErr) {
-      console.error(`[engine] cooldown_read_error source=${source} err=${readErr.message}`)
-      writeError = true
-      return 0
-    }
-
-    const existing = new Map<string, { seen_at: string | null; skip_at: string | null }>()
-    for (const row of existingCache ?? []) existing.set(row.artist_id, row)
-
-    const inserts = []
-    const rewrites: Array<{ row: Record<string, unknown> & { artist_id: string }; seenAt: string | null }> = []
-    for (const item of fresh) {
-      const prev = existing.get(item.artist.id)
-      if (prev && !isEligibleForCooldown(prev.seen_at, prev.skip_at, now)) continue
-      const row = {
-        user_id: userId,
-        artist_id: item.artist.id,
-        artist_data: item.artist,
-        score: item.score,
-        why: item.why,
-        source: item.source,
-        expires_at: expiresAt.toISOString(),
-      }
-      // A re-written row gets a fresh created_at too (#175 F-C): the nightly
-      // cron expires unseen rows by created_at age, so keeping the old one
-      // would expire a just-refreshed unseen row again that night.
-      if (prev) rewrites.push({ row: { ...row, seen_at: null, created_at: now.toISOString() }, seenAt: prev.seen_at })
-      // Brand-new: seen_at / skip_at from the DB defaults. created_at is stamped here, on the
-      // same clock as the rewrites, because replace mode deletes the rows older than its build.
-      else inserts.push({ ...row, created_at: now.toISOString() })
-    }
-
-    let written = 0
-    if (inserts.length > 0) {
-      const { error } = await supabase
-        .from('recommendation_cache')
-        .upsert(inserts, { onConflict: 'user_id,artist_id' })
-      if (error) {
-        console.error(`[engine] upsert_error source=${source} err=${error.message}`)
-        writeError = true
-      } else {
-        for (const row of inserts) writtenIds.add(row.artist_id)
-        written += inserts.length
-      }
-    }
-
-    // Existing rows are re-written by a conditional UPDATE per row, never an
-    // upsert (#175 R4): it lands only while the row is still exactly what we
-    // read (same seen_at, no skip_at), so a dismiss / thumbs-down / save
-    // landing between the read above and this write is never undone.
-    const results = await Promise.all(
-      rewrites.map(({ row, seenAt }) => {
-        const q = supabase
-          .from('recommendation_cache')
-          .update(row)
-          .eq('user_id', userId)
-          .eq('artist_id', row.artist_id)
-          .is('skip_at', null)
-        return (seenAt ? q.eq('seen_at', seenAt) : q.is('seen_at', null)).select('artist_id')
-      }),
-    )
-    let resurfacedN = 0
-    let requeuedN = 0
-    for (const [i, { data, error }] of results.entries()) {
-      if (error) {
-        console.error(`[engine] rewrite_error source=${source} err=${error.message}`)
-        writeError = true
-      }
-      for (const r of data ?? []) {
-        writtenIds.add(r.artist_id)
-        if (rewrites[i].seenAt) resurfacedN++
-        else requeuedN++
-      }
-    }
-    written += resurfacedN
-    requeued += requeuedN
-    if (resurfacedN > 0 || requeuedN > 0) {
-      console.log(`[engine] rewritten source=${source} resurfaced=${resurfacedN} requeued=${requeuedN}`)
-    }
-    return written
-  }
+  // Opened here: the writer fixes the run's clock, which every row it writes carries.
+  const queue = new FeedQueue(supabase, userId).writer(source)
 
   // ── Tier 1 (blocking): confirm FIRST_BATCH_TARGET artists, write, return fast ──
   const firstBatchStart = Date.now()
@@ -1113,7 +986,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const sourceDown = firstBatch.length === 0 && candidates.sourceFailures > 0 && candidates.sourceFailures * 2 >= candidates.sourceLookups
   if (sourceDown) console.error(`[engine] preview_source_down source=${source} failures=${candidates.sourceFailures}/${candidates.sourceLookups}`)
 
-  const tier1Written = await writeScored(firstBatch)
+  const tier1Written = await queue.write(firstBatch)
 
   console.log(
     `[engine] tier1 seeds=${capSeedNames.length} lfm=${lfmTotal} uniq=${uniqueNames.length} ` +
@@ -1125,7 +998,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // runSecondary is the run's background half; finish() (called by after() in
   // the route) runs it, then flushes. It:
   //   1. Confirms the rest of `ordered`, up to (TARGET - firstBatch.length) more artists.
-  //   2. Writes those via writeScored (deduped against writtenIds).
+  //   2. Writes those (the writer leaves out what this run already wrote).
   //   3. Resolves + confirms + writes the secondary pool (unchanged from before).
   const runSecondary = async (): Promise<number> => {
     let backgroundWritten = 0
@@ -1137,7 +1010,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     if (tier2Need > 0 && rest.length > 0) {
       const { kept: tier2Batch } = await candidates.confirm(rest, tier2Need)
       if (tier2Batch.length > 0) {
-        const written = await writeScored(tier2Batch)
+        const written = await queue.write(tier2Batch)
         backgroundWritten += written
         console.log(
           `[engine] tier2 source=${source} confirmed=${tier2Batch.length} written=${written}`
@@ -1153,7 +1026,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 
     const secondaryCandidates: Array<{ artist: Artist; seedArtists: string[] }> = []
     for (const [name, artist] of secondaryResolved.artists) {
-      if (writtenIds.has(artist.id)) continue
+      if (queue.has(artist.id)) continue
       const seedArtists = seedsOf(name)
       secondaryCandidates.push({ artist, seedArtists })
     }
@@ -1173,7 +1046,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     const { kept: secConfirmed } = await candidates.confirm(secondaryScored, TARGET)
 
     if (secConfirmed.length > 0) {
-      const secWritten = await writeScored(secConfirmed)
+      const secWritten = await queue.write(secConfirmed)
       backgroundWritten += secWritten
       console.log(
         `[engine] secondary-OK source=${source} names=${secondaryNames.length} ` +
@@ -1188,8 +1061,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 
   return {
     count: tier1Written,
-    writeError, // tier-1 only: snapshotted before the background tiers run
-    requeued, // tier-1 only, likewise
+    writeError: queue.failed, // tier-1 only: snapshotted before the background tiers run
+    requeued: queue.requeued, // tier-1 only, likewise
     sourceDown,
     runSecondary,
     flush,
