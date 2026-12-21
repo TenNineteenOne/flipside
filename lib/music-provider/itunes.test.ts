@@ -131,6 +131,12 @@ describe("searchTracksByArtist", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it("P4: an accent makes it another artist (Deezer's search does not mind, see deezer.test.ts)", async () => {
+    mockITunes([{ trackId: 1, trackName: "Halo", artistName: "Beyoncé", collectionName: "A", artworkUrl100: null, previewUrl: "https://a/1", trackTimeMillis: 1 }])
+    expect(await searchTracksByArtist("Beyonce")).toEqual([])
+    expect(await searchTracksByArtist("Beyoncé")).toHaveLength(1)
+  })
+
   it("returns [] without retrying when iTunes has zero results", async () => {
     const fetchMock = mockSequence([])
     expect(await searchTracksByArtist("Zzyzx Qq")).toEqual([])
