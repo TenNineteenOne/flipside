@@ -522,54 +522,174 @@ describe("buildRecommendations — far pool (Wander farther, #205)", () => {
 })
 
 describe("buildRecommendations — artists without a preview (#302)", () => {
-  it("keeps trying the far artists that got no slot until the Feed has 20", async () => {
-    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
-    const base = Array.from({ length: 12 }, (_, i) => `Base${i}`)
+  const outsideRows = () => cacheRows().filter((r) => r.source === "far_pool" || r.source === "adjacent_bleed")
+  const farTags = (names: (tag: string) => string[]) => { lf.tags = (tag) => names(tag) }
+  const similarOnly = (n: number, dead = 0) => {
+    const base = Array.from({ length: n }, (_, i) => `Base${i}`)
     lf.similars.set("SeedA", similarRefs(base))
-    // Nine of the twelve have no preview anywhere, so the 10 far slots and the three left cannot fill a Feed.
-    for (const n of base.slice(0, 9)) h.itunes.set(n, [])
-    const head = Array.from({ length: 10 }, (_, i) => `Head${i}`)
-    lf.tags = (tag) => [...head, ...Array.from({ length: 12 }, (_, i) => `Far-${tag}-${i}`)]
+    for (const name of base.slice(0, dead)) h.itunes.set(name, [])
+  }
+  const asked = (prefix: string) => h.calls.itunes.filter((n) => n.startsWith(prefix)).length
+  const build = async (o: object = {}) => void (await (await buildRecommendations({ ...baseInput(), ...o })).finish())
 
-    await (await buildRecommendations(baseInput())).finish()
-
-    expect(cacheRows()).toHaveLength(20)
-    expect(new Set(cacheRows().map((r) => r.artist_id)).size).toBe(20)
-    // The 8 late cards take the lowest score: none outranks a pick.
-    const scores = cacheRows().map((r) => r.score as number)
-    expect(scores.filter((x) => x === Math.min(...scores)).length).toBeGreaterThanOrEqual(8)
+  beforeEach(() => {
+    vi.spyOn(Math, "random").mockReturnValue(0.42) // keeps the far pool's tags the same in every build
   })
 
-  it("asks about no far artist beyond the slots when the Feed fills without them", async () => {
+  /** A far pool of `names` read from the tag's 11th artist on, as the far pool does. */
+  const farList = (names: string[]) => farTags(() => [...Array.from({ length: 10 }, (_, i) => `Head${i}`), ...names])
+  const setUp = (names: string[], popularity: number, genre = "indie") => {
+    for (const n of names) lf.enrichment.set(n.toLowerCase(), { genres: [genre], popularity })
+  }
+
+  it("keeps trying the far artists that got no place until the Feed has 20, never past the 10 slots", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
-    lf.similars.set("SeedA", similarRefs(Array.from({ length: 30 }, (_, i) => `Base${i}`)))
-    const head = Array.from({ length: 10 }, (_, i) => `Head${i}`)
-    lf.tags = (tag) => [...head, ...Array.from({ length: 12 }, (_, i) => `Far-${tag}-${i}`)]
+    similarOnly(14, 4) // 10 base artists can play
+    const dead = ["FarDead0", "FarDead1", "FarDead2", "FarDead3"]
+    const alive = Array.from({ length: 10 }, (_, i) => `FarAlive${i}`)
+    for (const n of dead) h.itunes.set(n, [])
+    setUp(dead, 5) // the most obscure take the 10 slots: 4 dead, 6 alive, 4 alive left over
+    setUp(alive, 10)
+    farList([...dead, ...alive])
 
-    await (await buildRecommendations(baseInput())).finish()
+    await build()
 
-    expect(cacheRows().length).toBeGreaterThanOrEqual(20)
-    expect(h.calls.itunes.filter((n) => n.startsWith("Far-")).length).toBeLessThanOrEqual(10) // the 10 slots
+    const rows = cacheRows()
+    expect(rows).toHaveLength(20)
+    expect(new Set(rows.map((r) => r.artist_id)).size).toBe(20)
+    expect(outsideRows()).toHaveLength(10)
+    // The 4 late cards sit below every other card, best first, and still say where they come from.
+    const byScore = [...rows].sort((a, b) => a.score - b.score)
+    const late = byScore.slice(0, 4)
+    expect(late.every((r) => r.source === "far_pool" && typeof r.why.outsideUsual === "string")).toBe(true)
+    expect(byScore[4].score).toBeGreaterThan(late[3].score)
+    expect(new Set(late.map((r) => r.score)).size).toBe(4)
+  })
+
+  it("asks for a genre under the 25% cap before one at it", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(16, 4) // 12 base artists can play, all rock: that genre is over the cap already
+    setUp(Array.from({ length: 16 }, (_, i) => `Base${i}`), 30, "rock")
+    const dead = ["FarDead0", "FarDead1", "FarDead2", "FarDead3"]
+    const alive = Array.from({ length: 6 }, (_, i) => `FarAlive${i}`)
+    const rock = ["FarRock0", "FarRock1"]
+    const jazz = ["FarJazz0", "FarJazz1"]
+    for (const n of dead) h.itunes.set(n, [])
+    setUp(dead, 5, "jazz")
+    setUp(alive.slice(0, 3), 10, "blues")
+    setUp(alive.slice(3), 10, "folk")
+    setUp(rock, 11, "rock") // better ranked than the jazz ones
+    setUp(jazz, 13, "jazz")
+    farList([...dead, ...alive, ...rock, ...jazz])
+
+    await build()
+
+    expect(cacheRows()).toHaveLength(20)
+    expect(outsideRows().map((r) => r.artist_data.name).filter((n) => n.startsWith("FarJazz") || n.startsWith("FarRock")).sort()).toEqual(jazz)
+  })
+
+  it("far artists the 25% genre cap swapped out of the top are reserve cards", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(14)
+    for (let i = 0; i < 14; i++) setUp([`Base${i}`], 30, `genre${i % 7}`)
+    const far = Array.from({ length: 10 }, (_, i) => `Far${i}`)
+    setUp(far, 10, "fx") // all 10 take slots: 10 of 14 in one genre, so the cap swaps 6 of them out for base artists
+    farList(far)
+
+    await build()
+
+    expect(cacheRows()).toHaveLength(20)
+    expect(outsideRows()).toHaveLength(6) // 4 stayed, and 2 of the 6 swapped out come back for the places the Feed lacks
+  })
+
+  it("a thin account gets 10 cards from outside its usual, not 16", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(4)
+    farTags((tag) => Array.from({ length: 12 }, (_, i) => `Far-${tag}-${i}`))
+
+    await build()
+
+    expect(outsideRows()).toHaveLength(10)
+    expect(cacheRows()).toHaveLength(14)
+  })
+
+  it("an account with history favourites only gets 5", async () => {
+    const fav = { name: "Fav1", plays: 300, score: 300, genres: [] }
+    seed({ users: [{ id: "u1", selected_genres: [], lastfm_taste: null, statsfm_taste: { at: "2026-12-20T00:00:00.000Z", count: 1, liked: [fav] } }] })
+    lf.similars.set("Fav1", similarRefs(Array.from({ length: 5 }, (_, i) => `Fav1-sim${i}`)))
+    farTags((tag) => Array.from({ length: 12 }, (_, i) => `Far-${tag}-${i}`))
+
+    await build()
+
+    expect(outsideRows()).toHaveLength(5)
+  })
+
+  it("leaves out the far artists that another tier wrote already, so fresh ones get their places", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    const names = Array.from({ length: 90 }, (_, i) => `N${i}`)
+    lf.similars.set("SeedA", similarRefs(names)) // tail first: N89..N54 are asked first, N53..N0 are the secondary pool
+    const playable = new Set(["N89", "N88", ...names.slice(44, 54)])
+    for (const n of names) if (!playable.has(n)) h.itunes.set(n, [])
+    const dead = Array.from({ length: 10 }, (_, i) => `FarDead${i}`)
+    for (const n of dead) h.itunes.set(n, [])
+    // Obscurity ranks them: 10 dead ones take the slots, then 5 the secondary pool writes anyway, then 5 fresh ones.
+    const fresh = Array.from({ length: 5 }, (_, i) => `FarNew${i}`)
+    const written = names.slice(44, 49)
+    for (const n of dead) lf.enrichment.set(n.toLowerCase(), { genres: ["indie"], popularity: 5 })
+    for (const n of written) lf.enrichment.set(n.toLowerCase(), { genres: ["indie"], popularity: 10 })
+    for (const n of fresh) lf.enrichment.set(n.toLowerCase(), { genres: ["indie"], popularity: 20 })
+    const head = Array.from({ length: 10 }, (_, i) => `Head${i}`) // the far pool reads each tag from its 11th artist on
+    farTags(() => [...head, ...dead, ...written, ...fresh])
+
+    await build()
+
+    expect(outsideRows().map((r) => r.artist_data.name).sort()).toEqual(fresh) // all five, not three after five repeats
+    expect(cacheRows()).toHaveLength(2 + 10 + 5)
+  })
+
+  it("counts the rows it only re-queued as part of the 20", async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `f0000000-0000-4000-8000-0000000001${String(i).padStart(2, "0")}`)
+    const future = new Date(Date.now() + 86400_000).toISOString()
+    const fiveDaysAgo = new Date(Date.now() - 5 * 86400_000).toISOString()
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: ids.map((id, i) => artistsRow(id, `Base${i + 12}`)),
+      recommendation_cache: ids.map((id, i) => ({ id: `c${i}`, user_id: "u1", artist_id: id, seen_at: null, skip_at: null, created_at: fiveDaysAgo, expires_at: future })),
+    })
+    similarOnly(22)
+    farTags((tag) => Array.from({ length: 12 }, (_, i) => { const n = `Far-${tag}-${i}`; h.itunes.set(n, []); return n }))
+
+    await build()
+
+    expect(asked("Far-")).toBeLessThanOrEqual(10) // the 10 picks; no reserve: 10 new and 10 re-queued make 20
+  })
+
+  it("leaves out far artists above the underground limit, as the slots do", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(5)
+    for (let i = 0; i < 6; i++) lf.enrichment.set(`farhi${i}`, { genres: ["indie"], popularity: 60 })
+    farTags(() => [...Array.from({ length: 4 }, (_, i) => `FarLo${i}`), ...Array.from({ length: 6 }, (_, i) => `FarHi${i}`)])
+    for (const n of ["FarLo0", "FarLo1", "FarLo2", "FarLo3"]) h.itunes.set(n, [])
+
+    await build({ undergroundMode: true })
+
+    expect(asked("FarHi")).toBe(0)
   })
 
   it("asks about at most 20 adjacent artists beyond the slots when none has a preview", async () => {
     seed({ users: [{ id: "u1", selected_genres: ["indie-rock"] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
-    const base = Array.from({ length: 12 }, (_, i) => `Base${i}`)
-    lf.similars.set("SeedA", similarRefs(base))
-    for (const n of base.slice(0, 9)) h.itunes.set(n, [])
+    similarOnly(14, 9)
     const { adjacentGenres } = await import("@/lib/genre/adjacency")
     for (const tag of adjacentGenres("indie-rock", "close")) {
       const names = Array.from({ length: 40 }, (_, i) => `Adj-${tag}-${i}`)
       for (const n of names) h.itunes.set(n, [])
       tagArtists.set(tag, names)
     }
-    vi.spyOn(Math, "random").mockReturnValue(0.42) // keeps the far pool off these tags
 
-    await (await buildRecommendations(baseInput())).finish()
+    await build()
 
-    const asked = h.calls.itunes.filter((n) => n.startsWith("Adj-")).length
-    expect(asked).toBeGreaterThan(10) // past the slots
-    expect(asked).toBeLessThanOrEqual(10 + 20) // the slots, then one Feed's worth of reserve
+    expect(asked("Adj-")).toBeGreaterThan(10) // past the slots
+    expect(asked("Adj-")).toBeLessThanOrEqual(10 + 20) // the slots, then one Feed's worth of reserve
   })
 })
 

@@ -473,6 +473,44 @@ describe("augmentWithAdjacent", () => {
       for (let i = 0; i < 3; i++) expect(result[i].source).toBe("test")
     })
 
+    describe("the reserve (#302)", () => {
+      const farNames = (n: number) => Array.from({ length: n }, (_, i) => `far${i}`)
+      const augment = (base: ScoredArtist[], reserve: ScoredArtist[], over: object = {}) =>
+        augmentWithAdjacent(base, { userGenres: [], popularityCurve: 0.95, far: far(farNames(12)), reserve, ...over })
+
+      it("gets the far artists past the 10 slots", async () => {
+        const reserve: ScoredArtist[] = []
+        const result = await augment(makeBase(20), reserve)
+        expect(result.filter((r) => r.source === "far_pool")).toHaveLength(10)
+        expect(reserve.map((r) => r.artist.id).sort()).toEqual(["id_far10", "id_far11"])
+        for (const r of reserve) expect(r.why.outsideUsual).toBe("black metal")
+      })
+
+      it("a short base has fewer places than slots: the surplus picks go to the reserve, not away", async () => {
+        const reserve: ScoredArtist[] = []
+        const result = await augment(makeBase(6), reserve) // places for 3 (positions 3 to 5)
+        expect(result.filter((r) => r.source === "far_pool")).toHaveLength(3)
+        expect(reserve).toHaveLength(9)
+        expect(new Set([...result, ...reserve].map((r) => r.artist.id)).size).toBe(6 + 9)
+      })
+
+      it("a base of three or fewer is returned as it was, with every far artist in the reserve", async () => {
+        const reserve: ScoredArtist[] = []
+        const base = makeBase(3)
+        expect(await augment(base, reserve)).toBe(base)
+        expect(reserve).toHaveLength(12)
+        expect(await augmentWithAdjacent(base, { userGenres: [], popularityCurve: 0.95, far: far(farNames(12)) })).toBe(base) // no reserve asked: no far read
+      })
+
+      it("leaves out artists above the underground limit", async () => {
+        const reserve: ScoredArtist[] = []
+        const mixed = async (names: string[]) =>
+          new Map(names.map((n) => [n, mkArtist(`id_${n}`, n === "far11" ? 60 : 30, "black-metal")] as [string, Artist]))
+        await augment(makeBase(20), reserve, { undergroundMode: true, far: { resolved: mixed(farNames(12)), labelOf: () => "black metal" } })
+        expect(reserve.map((r) => r.artist.id)).toEqual(["id_far10"])
+      })
+    })
+
     it("adjacent bleed covers a far shortfall and is never marked", async () => {
       const result = await augmentWithAdjacent(makeBase(20), {
         userGenres: ["indie-rock"],
