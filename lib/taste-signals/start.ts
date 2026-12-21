@@ -129,7 +129,7 @@ export async function readStart(
     shuffle([...new Set(genreBatches.filter((_, i) => chosenGenres.includes(topGenres[i]) === chosen).flat())].filter(allowed))
   const likes = shuffle(likeNames.filter(allowed))
   // One save must not narrow a whole Feed to its neighbours: without picks or history, curated artists join it.
-  const curated = likes.length > 0 && dbSeeds.length === 0 && liked.length === 0 ? curatedArtists().filter(allowed) : []
+  const curated = likes.length > 0 && dbSeeds.length === 0 && liked.length === 0 ? curatedArtists(disliked) : []
   const names = shareSeedPlaces(cap, {
     history,
     picks: shuffle([...dbSeeds]),
@@ -142,11 +142,12 @@ export async function readStart(
 }
 
 /**
- * Five artists for someone who gave too little to start from. Without those in `passed`, if at least one is left
- * (T3, #313); the draw is the same either way.
+ * Five artists for someone who gave too little to start from, none of them in `passed` (T3, #313): the full list is
+ * drawn as before, the passed ones dropped, then five taken, so a passed one never leaves fewer. If every one was
+ * passed on, the first five of the draw stay.
  */
 export function curatedArtists(passed: ReadonlySet<string> = new Set()): string[] {
-  const five = shuffle([...coldStartData.seeds]).slice(0, 5).map((s) => s.name)
-  const kept = five.filter((name) => !isPassed(passed, name))
-  return kept.length > 0 ? kept : five
+  const all = shuffle([...coldStartData.seeds]).map((s) => s.name)
+  const kept = all.filter((name) => !isPassed(passed, name))
+  return (kept.length > 0 ? kept : all).slice(0, 5)
 }

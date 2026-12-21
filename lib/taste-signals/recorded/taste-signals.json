@@ -1360,7 +1360,8 @@
    "Se So Neon",
    "Grouper",
    "Moor Mother",
-   "William Basinski"
+   "William Basinski",
+   "Deathspell Omega"
   ],
   "passed": "Lili Refrain",
   "softened": {
@@ -1373,7 +1374,8 @@
     "Se So Neon",
     "Grouper",
     "Moor Mother",
-    "William Basinski"
+    "William Basinski",
+    "Deathspell Omega"
    ],
    "filters": {
     "coldStart": true,
@@ -1385,14 +1387,16 @@
    "Se So Neon",
    "Grouper",
    "Moor Mother",
-   "William Basinski"
+   "William Basinski",
+   "Deathspell Omega"
   ],
   "with a save": [
    "save 01",
    "Se So Neon",
    "Grouper",
    "Moor Mother",
-   "William Basinski"
+   "William Basinski",
+   "Deathspell Omega"
   ]
  },
  "starts: T3 curated, all passed": [

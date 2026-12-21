@@ -33,6 +33,7 @@ import { DELETE as unsave, POST as save } from "@/app/api/saves/route"
 import { POST as feedback } from "@/app/api/feedback/route"
 import { DELETE as undo } from "@/app/api/feedback/[artistId]/route"
 import { PATCH as settings } from "@/app/api/settings/route"
+import coldStart from "@/data/cold-start-seeds.json"
 import { createServiceClient } from "@/lib/supabase/server"
 
 // A slow machine must not change a result: wait for every pool and lookup instead of giving up on it.
@@ -185,7 +186,7 @@ describe("who a build starts from", () => {
     rec("starts: the like sample", { monday: week("2026-12-21"), sameWeek: week("2026-12-23T23:59Z"), nextWeek: week("2026-12-24T00:01Z"), otherUser: week("2026-12-21", "user-2") })
   })
 
-  it("T3: the curated backups skip a passed artist: next to a save, on a cold start, a top-up and a softened build", async () => {
+  it("T3: the curated backups skip a passed artist and refill to five: next to a save, on a cold start, a top-up and a softened build", async () => {
     const start = async (t: Taste) => { const u = await world(t); return { u, got: await starts(u) } }
     const cold = (await start({})).got.starts // with Math.random fixed at 0.5 every build draws these five
     await cleanup()
@@ -209,22 +210,30 @@ describe("who a build starts from", () => {
     const softened = await build(u)
     out.softened = { filters: softened.softened, asked: kit.lastfm.calls.similar.map((n) => plain(u, n)) }
     rec("starts: T3 curated", out)
+    // The passed one is dropped from the whole draw and the five refilled from its next artist: the other four stay, in order.
     const kept = cold.slice(1)
-    expect(out["cold start"]).toEqual(kept)
+    const five = (names: string[]) => names.slice(-5)
+    expect(out["cold start"]).toHaveLength(5)
+    expect((out["cold start"] as string[]).slice(0, 4)).toEqual(kept)
+    expect(out["cold start"]).not.toContain(cold[0])
     expect(out["with a save"]).not.toContain(cold[0])
+    expect((out["with a save"] as string[]).slice(1, 5)).toEqual(kept)
+    expect(out["with a save"]).toHaveLength(6)
     // The passed artist is still asked about once: the pass cut looks up who resembles them. Not a second time as a backup.
     const timesAsked = (names: string[]) => names.filter((n) => n === cold[0]).length
-    expect(toppedUp.topUp(true).filter((n) => cold.includes(n)).slice(-4)).toEqual(kept)
+    const softenedAsked = (out.softened as { asked: string[] }).asked
+    expect(five(toppedUp.topUp(true)).slice(0, 4)).toEqual(kept)
+    expect(five(softenedAsked).slice(0, 4)).toEqual(kept)
     expect(timesAsked(toppedUp.topUp(true))).toBe(1)
-    expect(timesAsked((out.softened as { asked: string[] }).asked)).toBe(1)
-    expect((out.softened as { asked: string[] }).asked.slice(-4)).toEqual(kept)
+    expect(timesAsked(softenedAsked)).toBe(1)
   })
 
-  it("T3: with all five curated artists passed on, the backups stay as they are", async () => {
+  it("T3: with every curated artist passed on, the five of the draw stay", async () => {
     const cold = (await world({}).then((u) => starts(u))).starts
     await cleanup()
-    const ids = cold.map(() => crypto.randomUUID())
-    await put("artists", cold.map((name, i) => ({ id: ids[i], name, name_lower: name.toLowerCase(), genres: ["indie"], popularity: 30 })))
+    const names = coldStart.seeds.map((x) => x.name)
+    const ids = names.map(() => crypto.randomUUID())
+    await put("artists", names.map((name, i) => ({ id: ids[i], name, name_lower: name.toLowerCase(), genres: ["indie"], popularity: 30 })))
     const u = await world({})
     await put("feedback", ids.map((artist_id) => ({ user_id: u.id, artist_id, signal: "thumbs_down" })))
     const got = (await starts(u)).starts
