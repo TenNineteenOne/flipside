@@ -38,6 +38,7 @@ PHONE_AT = """() => { const s = document.querySelector('.ev-m-snap'); if (!s) re
   const page = [...s.children].find(c => Math.abs(c.offsetTop - s.offsetTop - s.scrollTop) < 1)
   const segs = [...document.querySelectorAll('.ev-m-strip .ev-seg')]
   return [page ? page.getAttribute('aria-label') : null, segs.findIndex(e => e.dataset.sel)] }"""
+PILL = ".mini-player-pill"
 AUDIO = """() => window.__audios.filter(a => !a.paused && a.currentTime > 0).map(a => a.currentSrc)"""
 FOCUS = """() => { const e = document.activeElement
   return e === document.body ? 'body' : (e.closest('.ev-m-topbar, .ev-wander-ctl, .ev-end, .ev-queue-more, .ev-m-rail-more, .ev-regen-dialog, .ev-sheet, .ev-card-actions, nav')?.className || e.tagName) + ' > ' + (e.getAttribute('aria-label') || e.textContent) }"""
@@ -59,6 +60,8 @@ class F(P):
         self.names = {}
         self.learn()
         self.skip_onboarding()
+        # The cards can be seen before the page listens. "k" on the first artist does nothing, but the Feed claims the key once it does.
+        self.until(lambda: self.page.evaluate("() => !window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', cancelable: true }))"), True, "the Feed listens to its keys", timeout=20)
         self.api.clear()
 
     def learn(self):
@@ -239,7 +242,6 @@ def feed_phone():
         see("The Beatles")
         p.keyboard.press("j")
         see("The Cure")
-        r.expect(True, "the keyboard works on this layout too")
         r.ready()
         p.keyboard.press("k")
         see("The Beatles")
@@ -247,7 +249,7 @@ def feed_phone():
         # Playback follows the scroll while something plays (V5: on the phone only).
         r.card("The Beatles").get_by_role("button", name=f"Play {r.tracks['The Beatles'][0]['name']}").tap()
         r.playing("The Beatles")
-        r.expect(bar.count() == 0, "no player bar while the playing artist is the one in view")
+        r.expect(bar.count() == 0 and p.locator(PILL).count() == 0, "no player bar while the playing artist is the one in view, and not the floating player of the other pages")
         flick(1)
         see("The Cure")
         r.playing("The Cure", what="scrolling on hands playback over")
@@ -315,8 +317,9 @@ def feed_phone():
         p.keyboard.press("j")
         see("The Kinks")
         r.until(lambda: bar.inner_text().split("\n"), [r.tracks["The Clash"][0]["name"], "The Clash"], "the player bar shows the paused track of the artist left behind")
-        # V10: a swipe that makes the bar appear (the step above, had it been a swipe) often lands on the wrong artist: the
-        # scroller changes size and `align` still knows the old page. Not driven, as some tries go right. Now the bar stays.
+        # V10: a swipe that makes the bar appear (the step above, had it been a swipe) often lands one artist too far: the
+        # scroller shrinks while the swipe still glides, `align` jumps to the right page, and the rest of the glide carries on
+        # past it. Not driven, as some tries go right. Now the bar stays.
         flick(1)
         see("The National")
         r.silent("scrolling while paused")
@@ -333,7 +336,7 @@ def feed_phone():
         r.playing("The National", what="a rating moves playback on even when another artist's clip was playing")
 
         # The end page, with artists still unrated. First pause and step on, so the bar is there and stays: when it comes or
-        # goes during a scroll, the old page can be put back in view (V10).
+        # goes during a scroll, the scroller changes size under it and can end on another page (V10).
         r.ready()
         p.keyboard.press("1")
         r.silent("1 pauses the first track")
@@ -406,12 +409,11 @@ def feed_tablet():
         r.expect(rail.evaluate("e => e.scrollHeight - e.clientHeight") > 100, "Up next is longer than its box, so centring shows")
         p.keyboard.press("j")
         see("The Cure")
-        r.expect(True, "the keyboard works on this layout too")
 
         # Playback: starts on the card, stays with its artist when another row is picked, moves on with a rating.
         r.card("The Cure").get_by_role("button", name=f"Play {r.tracks['The Cure'][1]['name']}").click()
         r.playing("The Cure", 1)
-        r.expect(bar.count() == 0, "no player bar while the playing artist is on the stage")
+        r.expect(bar.count() == 0 and p.locator(PILL).count() == 0, "no player bar while the playing artist is on the stage, and not the floating player of the other pages")
         row("Portishead").click()
         see("Portishead")
         r.until(lambda: bar.inner_text().split("\n"), [r.tracks["The Cure"][1]["name"], "The Cure"], "picking another row brings the player bar, with the artist still playing")
@@ -570,15 +572,17 @@ def feed_keys():
         p.keyboard.up("l")
         see("The Kinks")
         r.ready()
-        took = p.evaluate("""async () => {      // twice at once, then once more as soon as the next artist is there
+        # The app reads the window from performance.now(): it stands still here, so a slow machine can't leave the window.
+        p.evaluate("""async () => {      // twice at once, then once more as soon as the next artist is there
           const press = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', code: 'KeyL' }))
           const name = () => document.querySelector('.ev-focus .ev-card h2').textContent
           const from = name(), t = performance.now()
-          press(); press()
-          while (name() === from) await new Promise(requestAnimationFrame)
-          press()
-          return performance.now() - t }""")
-        r.expect(took < 350, f"all three presses fell inside the window ({took:.0f} ms)")
+          performance.now = () => t
+          try {
+            press(); press()
+            while (name() === from) await new Promise(requestAnimationFrame)
+            press()
+          } finally { delete performance.now } }""")
         see("The National")
         r.toast("More like The Kinks")
 
