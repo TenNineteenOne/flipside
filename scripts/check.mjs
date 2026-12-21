@@ -2,6 +2,7 @@
 // Runs types, lint, unit tests, `next build` and every browser journey, locally, and prints one
 // PASS/FAIL line per step plus every FAIL line of the journeys. Exit code 1 if any step failed.
 //
+// - Types, lint and unit tests run side by side; the browser half follows, so load can't skew it.
 // - Steps keep going after a failure, except journeys, which are skipped when the stack didn't start.
 // - `next build` is the one `fv launch` makes (stand-in backend URL inlined); it is not run twice.
 //   Unit tests run once, here: `npm run build` (Vercel) is untouched and still runs vitest itself.
@@ -33,19 +34,31 @@ const record = (name, ok, note = "") => {
   results.push({ name, ok })
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${note ? `  ${note}` : ""}`)
 }
-const run = (name, cmd, args) => {
-  console.log(`--- ${name}`)
-  record(name, spawnSync(cmd, args, { stdio: "inherit" }).status === 0)
-}
+// Output is held back and printed whole, so steps that run side by side don't mix.
+const run = (name, cmd, args) =>
+  new Promise((resolve) => {
+    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] })
+    let text = ""
+    child.stdout.on("data", (d) => (text += d))
+    child.stderr.on("data", (d) => (text += d))
+    child.on("error", (e) => (text += e.message))
+    child.on("close", (status) => {
+      console.log(`--- ${name}\n${text.trim()}`)
+      record(name, status === 0)
+      resolve()
+    })
+  })
 
 const commit = git("rev-parse", "HEAD")
 console.log(`checking commit ${commit} (${git("log", "-1", "--format=%s")})`)
 const dirty = () => git("status", "--porcelain")
 record("working tree matches the commit", dirty() === "", dirty() ? `uncommitted changes:\n${dirty()}` : "")
 
-run("types (tsc)", "npx", ["tsc", "--noEmit"])
-run("lint (eslint)", "npx", ["eslint"])
-run("unit tests (vitest)", "npx", ["vitest", "run"])
+await Promise.all([
+  run("types (tsc)", "npx", ["tsc", "--noEmit"]),
+  run("lint (eslint)", "npx", ["eslint"]),
+  run("unit tests (vitest)", "npx", ["vitest", "run"]),
+])
 
 mkdirSync(join(homedir(), ".cache"), { recursive: true })
 const held = process.env.FLIPSIDE_LOCK_HELD === "1"
