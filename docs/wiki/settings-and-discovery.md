@@ -9,7 +9,7 @@ related: [[generation-engine]], [[data-model]], [[genre-system]], [[pages-and-co
 User discovery preferences live as columns on the `users` row (see [[data-model]]), edited
 via `PATCH /api/settings` (`lib/settings/patch-settings.ts` — the only client writer, with
 typed keys, abort support and `SettingsSaveError`). Nothing regenerates on save: the route
-calls `onTasteChanged` (`lib/taste-change.ts`), which wipes the user's unseen Feed queue when
+calls `FeedQueue.invalidate` (`lib/feed-queue`), which wipes the user's unseen Feed queue, when
 the set of current genres changed (order, spelling and retired tags are ignored, so Settings
 dropping a retired genre wipes nothing), so the next Feed load generates under the new genres. "How
 famous?" (`fameLevel`) only shapes the next batch and wipes

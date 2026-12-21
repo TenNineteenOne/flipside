@@ -6,7 +6,6 @@ let db: ReturnType<typeof createRouteFakeDb>
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => db.client }))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })) }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
-vi.mock("@/lib/taste-change", () => ({ onTasteChanged: vi.fn(async () => {}) }))
 
 vi.mock("@/lib/crypto/username", () => ({
   encryptUsername: (s: string | null) => (s ? `enc:${s}` : null),
@@ -21,7 +20,6 @@ const pullHistory = vi.fn()
 vi.mock("@/lib/history/pull", () => ({ pullHistory: (...a: unknown[]) => pullHistory(...a) }))
 
 import { PATCH } from "./route"
-import { onTasteChanged } from "@/lib/taste-change"
 
 const call = (body: unknown) =>
   PATCH(new Request("https://flipside.test/api/settings", {
@@ -96,15 +94,41 @@ describe("PATCH /api/settings selectedGenres", () => {
 })
 
 describe("PATCH /api/settings Feed wipe (#243)", () => {
+  const queued = () => ({
+    users: [{ id: "u1", selected_genres: ["rock", "retired-tag", "jazz"], feed_artist_ids: ["waiting"] }],
+    recommendation_cache: [
+      { user_id: "u1", artist_id: "waiting", seen_at: null },
+      { user_id: "u1", artist_id: "met", seen_at: "2026-10-01T00:00:00Z" },
+      { user_id: "u2", artist_id: "theirs", seen_at: null },
+    ],
+  })
+  const feed = () => ({ rows: db.tables.recommendation_cache.map((r) => r.artist_id), list: db.tables.users[0].feed_artist_ids })
+  const untouched = { rows: ["waiting", "met", "theirs"], list: ["waiting"] }
+
   it.each([
     ["dropping a retired genre", ["rock", "jazz"], false],
     ["re-sending the list reordered", ["jazz", "retired-tag", "rock"], false],
     ["removing a current genre", ["rock"], true],
   ])("%s", async (_name, next, wipes) => {
-    db = createRouteFakeDb({ users: [{ id: "u1", selected_genres: ["rock", "retired-tag", "jazz"] }] })
-    vi.mocked(onTasteChanged).mockClear()
-    await call({ selectedGenres: next })
-    expect(vi.mocked(onTasteChanged).mock.calls[0][2]).toEqual({ kind: "settings", fields: wipes ? ["selectedGenres"] : [] })
+    db = createRouteFakeDb(queued())
+    expect((await call({ selectedGenres: next })).status).toBe(200)
+    expect(feed()).toEqual(wipes ? { rows: ["met", "theirs"], list: null } : untouched)
+  })
+
+  it("how famous? changes the next batch only (#205)", async () => {
+    db = createRouteFakeDb(queued())
+    expect((await call({ fameLevel: 0, preferredMusicPlatform: "spotify" })).status).toBe(200)
+    expect(feed()).toEqual(untouched)
+  })
+
+  it("a wipe that fails keeps the list, and the setting is saved all the same", async () => {
+    db = createRouteFakeDb(queued(), { recommendation_cache: "delete" })
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect((await call({ selectedGenres: ["rock"] })).status).toBe(200)
+    expect(db.tables.users[0].selected_genres).toEqual(["rock"])
+    expect(feed()).toEqual(untouched)
+    expect(log).toHaveBeenCalled()
+    log.mockRestore()
   })
 })
 

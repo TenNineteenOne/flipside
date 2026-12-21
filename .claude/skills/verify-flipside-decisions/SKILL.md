@@ -60,7 +60,7 @@ Yes if it edits any of these (the coverage record). Run `git diff --stat dde8909
 
 | Model part (`Decisions.tla`) | Code |
 |---|---|
-| `Apply` | `supabase/migrations/` (latest definitions: `rpc_record_feedback_v2`, `rpc_delete_feedback_v2`, `rpc_clear_dismiss_v2` in `0036_artist_identity_additive.sql`; any later migration that touches `feedback`, `recommendation_cache.seen_at/skip_at` or `saves`), `app/api/feedback/route.ts`, `app/api/feedback/[artistId]/route.ts`, `app/api/dismiss/[artistId]/route.ts`, `app/api/saves/route.ts`, `lib/taste-change.ts` (must stay a no-op for feedback, save and undismiss) |
+| `Apply` | `supabase/migrations/` (latest definitions: `rpc_record_feedback_v2`, `rpc_delete_feedback_v2`, `rpc_clear_dismiss_v2` in `0036_artist_identity_additive.sql`; any later migration that touches `feedback`, `recommendation_cache.seen_at/skip_at` or `saves`), `app/api/feedback/route.ts`, `app/api/feedback/[artistId]/route.ts`, `app/api/dismiss/[artistId]/route.ts`, `app/api/saves/route.ts`, `lib/feed-queue/index.ts` (`markSeen`, `returnToFeed`; feedback, save and undismiss must not call `invalidate`) |
 | `InQueue` | `lib/recommendation/feed-query.ts` `getUnseenRecommendations` |
 | `InHistory`, `ServerSignal` | `lib/history/query.ts` `getHistoryPage` |
 | `JudgeSteps`, `JudgeTarget`, `TapUndo`'s `undoTo` | `lib/client/artist-signals.ts` `classifyFeedbackOp`, `setSignal`; `lib/feed/decision.ts` `decide` |

@@ -254,7 +254,7 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
   Last.fm's own reason once per process (`[lfm] refused ... error=10` is an invalid key).
 - `chain-walker.ts` (speculative multi-hop BFS) was deleted 2026-07-11 — it had zero callers.
 - Wander farther is no longer toggleable. Neither `adventurous` nor `fameLevel` wipes the
-  unseen queue (`lib/taste-change.ts`); only `selectedGenres` does.
+  unseen queue (`FeedQueue.invalidate`); only `selectedGenres` does.
 - Genre tags are slugs of the genre's name (`dutch-black-metal`, `r-b` for "r&b",
   `lo-fi-indie`) and may return 0 from Last.fm; `lastfm.tagTopArtists` retries once under the
   genre's real name (`lib/lastfm/tag-name.ts`: a leaf's picker label — "r&b", "lo-fi indie" —

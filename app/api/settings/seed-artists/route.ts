@@ -2,7 +2,6 @@ import { apiError, dbError } from "@/lib/errors"
 import { createServiceClient } from "@/lib/supabase/server"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import { validateSeedArtists } from "@/lib/seed-artist-validation"
-import { onTasteChanged } from "@/lib/taste-change"
 import { withAuthedRoute, withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 import { MAX_SEED_ARTISTS, seedCapDbError, seedCapError } from "@/lib/api/seed-cap"
 
@@ -56,8 +55,6 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }) => {
 
   if (error) return seedCapDbError(error) ?? dbError(error, "settings/seed-artists/upsert")
 
-  await onTasteChanged(supabase, userId, { kind: "seeds" })
-
   return Response.json({ success: true })
 })
 
@@ -75,8 +72,6 @@ export const DELETE = withAuthedCsrfRoute(async ({ userId, request }) => {
     .eq("artist_id", id)
 
   if (error) return dbError(error, "settings/seed-artists/delete")
-
-  await onTasteChanged(supabase, userId, { kind: "seeds" })
 
   return Response.json({ success: true })
 })

@@ -394,7 +394,7 @@ def settings_keep_feed():
 
 
 def settings_genres_keep_feed():
-    """Picking a genre in Settings does not empty the Feed (#287). Fails today: the genre filter wipes the unseen queue (lib/taste-change.ts)."""
+    """Picking a genre in Settings does not empty the Feed (#287). Fails today: the genre filter wipes the unseen queue (FeedQueue.invalidate)."""
     with P(f"promise-settings-genres-{STAMP}") as r:
         p = r.page
         _, uid, _, f1 = start_feed(r, "genres", PICKS)
@@ -517,6 +517,6 @@ PROMISES = {
     "promise-history-statsfm": history_statsfm, "promise-history-lastfm": history_lastfm,
     "promise-itunes-429": itunes_429, "promise-lastfm-down": lastfm_down,
 }
-# A promise the app breaks today (a genre pick wipes the unseen Feed by design, lib/taste-change.ts): the journey shows
+# A promise the app breaks today (a genre pick wipes the unseen Feed by design, FeedQueue.invalidate): the journey shows
 # the failure when run by name, and `journeys.py all` leaves it out until the app keeps the Feed (issue filed).
 KNOWN_BROKEN = {"promise-settings-genres"}
