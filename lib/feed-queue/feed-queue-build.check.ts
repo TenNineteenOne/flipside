@@ -1,0 +1,282 @@
+/**
+ * What builds do to the Feed queue TODAY, on the real schema (#288): Regenerate (full, thin, empty, failed), the
+ * Feed's top-up, the weekly job, resurfacing, and the races between them. See feed-queue.check.ts for the legend
+ * (F1 to F5, D1 to D11). The design is in the #255 phase 1 report, section 2 (rules), 4 and 6 (races).
+ *
+ * A build has two halves: the request (tier 1, then the response) and `after()` (finish, the restore, colours).
+ * Records hold the queue after each half. Rows are keyed by name; `n0..` are the candidates Last.fm offers.
+ *
+ * Not covered here: a `finish()` that rejects (feed-queue-edges.check.ts, M2), one that never ends (F3, not tested),
+ * and a real Last.fm (a Regenerate is only ever run against the fake one; see the design, section 5).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { admin, call, cleanup, kit, label, listOf, named, newUser, offer, recorded, rowsOf, seedRows, type Spec, type U } from "./check-kit"
+import { POST as generate } from "@/app/api/recommendations/generate/route"
+import { GET as weeklyFeed } from "@/app/api/cron/weekly-feed/route"
+import { POST as feedback } from "@/app/api/feedback/route"
+import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
+import { PATCH as settings } from "@/app/api/settings/route"
+import { GET as readFeed } from "@/app/api/recommendations/route"
+import { runColorPass } from "@/lib/recommendation/refresh-feed"
+import { createServiceClient } from "@/lib/supabase/server"
+
+const rec = (name: string, actual: unknown) => recorded("feed-queue-build", name, actual)
+beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.5)) // fixed, so the candidate order is the same every run
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await cleanup()
+})
+
+/** The queue as old rows (some waiting, one expired, one met, one dismissed) and a list, plus a Last.fm that offers `n` candidates. */
+async function world(n: number, opts: { old?: Spec[]; list?: string[] | null; fields?: Record<string, unknown>; playable?: boolean } = {}): Promise<U> {
+  const u = await newUser(opts.fields)
+  await seedRows(u, opts.old ?? OLD)
+  if (opts.list !== null) await admin.from("users").update({ feed_artist_ids: (opts.list ?? ["o1", "o2", "o3"]).map((k) => u.ids[k]) }).eq("id", u.id)
+  await admin.from("seed_artists").insert({ user_id: u.id, name: `${u.tag}-seed` })
+  offer(u, "n", n)
+  if (opts.playable === false) for (let i = 0; i < n; i++) kit.itunes.set(`${u.tag}-n${i}`, [])
+  return u
+}
+const OLD: Spec[] = [
+  // each old row has its own score, source, reason and popularity, so a rewrite that loses or swaps one shows
+  { key: "o1", created: -1, score: 0.9, source: "similar", from: "old-a", pop: 41 },
+  { key: "o2", created: -1, score: 0.8, source: "genre", from: "old-b", pop: 42 },
+  { key: "o3", created: -1, score: 0.7, source: "similar", from: "old-a", pop: 43 },
+  { key: "oExpired", created: -5, expires: -1, source: "genre", pop: 44 },
+  { key: "oMet", created: -2, seen: -1, source: "similar", pop: 45 },
+  { key: "oDismissed", created: -2, seen: -1, skip: -1, source: "genre", pop: 46 },
+]
+const state = async (u: U) => ({ rows: await rowsOf(u), list: await listOf(u) })
+const post = (q = "") => call(generate, "POST", `/api/recommendations/generate${q}`)
+const cooldownOff = (u: U) => admin.from("users").update({ last_generated_at: null }).eq("id", u.id)
+const rateOne = (key: string, u: U, signal = "thumbs_up") => call(feedback, "POST", "/api/feedback", { artistId: u.ids[key], signal })
+
+/** Regenerate: the response, then after(). Records the queue and the database requests after each half. */
+async function regenerate(u: U, q = "?replace=true") {
+  kit.clearCounts()
+  const answer = await post(q)
+  const response = { ...(await state(u)), requests: kit.counts("recommendation_cache", "users") }
+  kit.clearCounts()
+  await kit.runBackground()
+  const settled = { ...(await state(u)), requests: kit.counts("recommendation_cache", "users") }
+  return { answer, response, settled }
+}
+
+describe("Regenerate (the Feed's replace mode)", () => {
+  it("full build: new cards at once, the old queue set aside, the list reset", async () => {
+    const u = await world(12)
+    // D2: the old queue goes after the FIRST batch (>= 1 card written), before the build is known to be full.
+    rec("regenerate: full", await regenerate(u))
+  })
+
+  it("thin build (3 cards, < 5): the old queue comes back after, the list stays reset (F3 hardens the recovery)", async () => {
+    const u = await world(3)
+    const r = await regenerate(u)
+    rec("regenerate: thin", r)
+    // The restore only touches rows whose expiry is the drop stamp: the ones that were waiting, not the expired or met ones.
+    expect(r.response.rows.o1).toContain("e:now")
+    expect(r.settled.rows.o1).toContain("e:+30d")
+  })
+
+  // Last.fm offers 4 artists and none has a preview; the build softens down to the cold start, whose empty answer reads as an outage
+  it("empty build (nothing playable): 503, nothing is dropped, the old queue is untouched", async () => {
+    const u = await world(4, { playable: false })
+    rec("regenerate: empty", await regenerate(u))
+  })
+
+  it("D6: a build that only re-queues what is already waiting answers count 0 but still replaces", async () => {
+    const old: Spec[] = [...OLD, ...Array.from({ length: 6 }, (_, i) => ({ key: `n${i}`, created: -1, score: 0.5 - i / 100 }))]
+    const u = await world(6, { old })
+    rec("regenerate: D6 requeue only", await regenerate(u))
+  })
+
+  it("a failed build changes nothing: failing reads and writes", async () => {
+    const cases: [string, () => void][] = [
+      ["the cooldown read fails, so nothing is written", () => kit.failing({ table: "recommendation_cache", method: "GET", has: "select=artist_id,seen_at,skip_at" })],
+      ["the insert fails", () => kit.failing({ table: "recommendation_cache", method: "POST" })],
+      ["a read the engine needs fails and the build throws (the cooldown stays burned)", () => kit.failing({ table: "seed_artists", method: "GET" })],
+    ]
+    const out: Record<string, unknown> = {}
+    for (const [name, arm] of cases) {
+      const u = await world(8)
+      arm()
+      out[name] = { ...(await regenerate(u)), lastGeneratedAt: label((await admin.from("users").select("last_generated_at").eq("id", u.id).single()).data!.last_generated_at, u.t0) }
+      await cleanup()
+    }
+    rec("regenerate: failed", out)
+  })
+
+  it("a preview outage (every iTunes lookup fails) answers 503 and drops nothing", async () => {
+    const u = await world(5)
+    for (let i = 0; i < 5; i++) kit.itunes.set(`${u.tag}-n${i}`, null)
+    rec("regenerate: source down", await regenerate(u))
+  })
+
+  it("D8 (F3): a failed list reset leaves the old list; a failed count restores the old queue even after a full build", async () => {
+    const a = await world(12)
+    kit.before({ table: "recommendation_cache", method: "PATCH" }, async () => void kit.failing({ table: "users", method: "PATCH" }))
+    const resetFails = await regenerate(a)
+    await cleanup()
+    const b = await world(12)
+    kit.clearCounts()
+    const answer = await post("?replace=true")
+    kit.failing({ table: "recommendation_cache", method: "HEAD" })
+    await kit.runBackground()
+    rec("regenerate: D8", { resetFails: { answer: resetFails.answer, list: resetFails.response.list }, countFails: { answer, ...(await state(b)) } })
+  })
+
+  it("a normal build (no replace) appends and leaves the old queue alone", async () => {
+    const u = await world(12)
+    rec("generate: append", await regenerate(u, ""))
+  })
+
+  it("a met row resurfaces 7 days on only with no like, pass, save or dismissal", async () => {
+    const old: Spec[] = [
+      { key: "n0", created: -9, seen: -8 }, // seen 8 days ago, nothing else: comes back
+      { key: "n1", created: -7, seen: -6 }, // still in the 7-day cooldown
+      { key: "n2", created: -9, seen: -8 }, // liked
+      { key: "n3", created: -9, seen: -8, skip: -8 }, // dismissed
+      { key: "n4", created: -9, seen: -8 }, // saved
+      { key: "n5", created: -9, seen: -8 }, // passed
+      { key: "n6", created: -9, expires: -2 }, // expired unseen: picked again
+    ]
+    const u = await world(10, { old, list: null })
+    await admin.from("feedback").insert([{ user_id: u.id, artist_id: u.ids.n2, signal: "thumbs_up" }, { user_id: u.id, artist_id: u.ids.n5, signal: "thumbs_down" }])
+    await admin.from("saves").insert({ user_id: u.id, artist_id: u.ids.n4, artist_name: "x" })
+    rec("generate: resurface", await regenerate(u, ""))
+  })
+})
+
+describe("the weekly job (cron/weekly-feed)", () => {
+  const run = async (u: U) => {
+    kit.clearCounts()
+    const answer = await call(weeklyFeed, "GET", "/api/cron/weekly-feed")
+    const requests = kit.counts("recommendation_cache", "users")
+    const lastGeneratedAt = label((await admin.from("users").select("last_generated_at").eq("id", u.id).single()).data!.last_generated_at, u.t0)
+    return { answer, ...(await state(u)), lastGeneratedAt, requests }
+  }
+
+  it("full build: the old queue goes after the whole build is in", async () => {
+    const u = await world(12)
+    rec("weekly: full", await run(u))
+  })
+
+  it("thin build (< 5): the old queue stays, the new cards stay, the list is not reset", async () => {
+    const u = await world(3)
+    rec("weekly: thin", await run(u))
+  })
+
+  it("D3 (F2): the job stamps 'done' before it works, so a build that throws is not tried again that week", async () => {
+    const u = await world(8)
+    kit.failing({ table: "seed_artists", method: "GET" })
+    const first = await run(u)
+    kit.reset(); kit.userId = u.id // clears the failure and the Last.fm fake; put them back
+    offer(u, "n", 1)
+    const second = await run(u)
+    rec("weekly: D3 failed build", { first, second: { answer: second.answer, lastGeneratedAt: second.lastGeneratedAt } })
+  })
+
+  it("D10: anyone who generated since Wednesday began is skipped, even if that build failed; so is someone still onboarding", async () => {
+    const u = await world(12)
+    await admin.from("users").update({ last_generated_at: new Date().toISOString() }).eq("id", u.id)
+    const generatedToday = await run(u)
+    await admin.from("users").update({ last_generated_at: null, onboarding_completed_at: null }).eq("id", u.id)
+    const onboarding = await run(u)
+    rec("weekly: skipped", { generatedToday, onboarding })
+  })
+})
+
+describe("races between builds and the person", () => {
+  it("two Regenerates overlap (the second tab retries after the cooldown): A's late rows land after B's replace", async () => {
+    const u = await world(10)
+    const first = await post("?replace=true")
+    const [bgA] = kit.takeBackground()
+    const afterA = await state(u)
+    // B starts later than A's rows: B asks Last.fm for other names and the cooldown has passed.
+    offer(u, "m", 10)
+    await cooldownOff(u)
+    const second = await post("?replace=true")
+    const [bgB] = kit.takeBackground()
+    const afterB = await state(u)
+    await bgA()
+    const afterBgA = await state(u)
+    await bgB()
+    rec("race: two Regenerates", { first, second, afterA, afterB, afterBgA, final: await state(u) })
+  })
+
+  it("rating an old card: before the build writes, before the drop, between drop and settle", async () => {
+    const u = await world(3) // thin: the settle restores what it can
+    kit.before({ table: "recommendation_cache", method: "POST" }, async () => void (await rateOne("o1", u)))
+    kit.before({ table: "recommendation_cache", method: "PATCH" }, async () => void (await rateOne("o2", u, "thumbs_down")))
+    const answer = await post("?replace=true")
+    const afterResponse = await state(u)
+    await rateOne("o3", u) // the card is expired by now and can still be rated
+    await kit.runBackground()
+    rec("race: rating during a replace", { answer, afterResponse, final: await state(u) })
+  })
+
+  it("D7: rating new cards fast during a thin build brings the old cards back", async () => {
+    const u = await world(7) // tier 1 writes 5; the user rates 3 of them before the settle counts, so 2 + the rest...
+    const answer = await post("?replace=true")
+    const newRows = Object.keys((await rowsOf(u))).filter((k) => k.startsWith("n"))
+    for (const k of newRows.slice(0, 3)) await call(feedback, "POST", "/api/feedback", { artistId: (await admin.from("artists").select("id").eq("name_lower", `${u.tag}-${k}`).single()).data!.id, signal: "thumbs_up" })
+    // finish() has NOT run yet: only the first batch is in, 3 of its cards are rated, so < 5 unseen remain
+    const [bg] = kit.takeBackground()
+    const afterRating = await state(u)
+    kit.background.push(bg)
+    await kit.runBackground()
+    rec("race: D7 rate new cards", { answer, rated: newRows.slice(0, 3), afterRating, final: await state(u) })
+  })
+
+  it("Return to Feed during a replace: the fresh created_at survives the drop, the changed expiry the restore", async () => {
+    const u = await world(3)
+    kit.before({ table: "recommendation_cache", method: "PATCH" }, async () => void (await call(returnToFeed, "DELETE", `/api/dismiss/${u.ids.oDismissed}`, undefined, { artistId: u.ids.oDismissed })))
+    const answer = await post("?replace=true")
+    const afterResponse = await state(u)
+    await kit.runBackground()
+    rec("race: Return to Feed during a replace", { answer, afterResponse, final: await state(u) })
+  })
+
+  it("weekly job during a visit: the old card is expired, still ratable, and the next load shows the new Feed", async () => {
+    const u = await world(12)
+    await call(weeklyFeed, "GET", "/api/cron/weekly-feed")
+    const afterJob = await state(u)
+    const like = await rateOne("o1", u)
+    const feed = (await call(readFeed, "GET", "/api/recommendations")).body as { recommendations: { name: string }[] }
+    rec("race: weekly job during a visit", { afterJob, like, rowAfterLike: (await rowsOf(u)).o1, firstCards: feed.recommendations.slice(0, 3).map((c) => c.name.slice(u.tag.length + 1)), list: await listOf(u) })
+  })
+
+  it("D11: a build running during a genre change writes old-genre cards afterwards", async () => {
+    const u = await world(8, { fields: { selected_genres: ["rock"] } })
+    kit.before({ table: "recommendation_cache", method: "POST" }, async () => void (await call(settings, "PATCH", "/api/settings", { selectedGenres: ["jazz"] })))
+    const answer = await post("?replace=true")
+    await kit.runBackground()
+    rec("race: D11 genre change during a build", { answer, ...(await state(u)) })
+  })
+
+  it("the account is deleted while after() runs: the writes fail and nothing throws", async () => {
+    const u = await world(8)
+    const answer = await post("?replace=true")
+    await admin.from("users").delete().eq("id", u.id)
+    await kit.runBackground() // resolves: errors are caught and logged
+    rec("race: account deleted during after()", { answer, rows: await rowsOf(u) })
+  })
+
+  it("the colour pass writes whole artist_data, so it undoes a change made after its read (a known shortcut)", async () => {
+    const u = await newUser()
+    await seedRows(u, [{ key: "a", image: "https://img.example.com/a.jpg" }]) // one row: with two, which write the hook meets first is a race
+    const name = async (k: string) => ((await admin.from("recommendation_cache").select("artist_data").eq("user_id", u.id).eq("artist_id", u.ids[k]).single()).data!.artist_data as { name: string; artist_color?: string })
+    kit.before({ table: "recommendation_cache", method: "PATCH" }, async () => void (await admin.from("recommendation_cache").update({ artist_data: { ...(await name("a")), name: "renamed meanwhile" } }).eq("user_id", u.id).eq("artist_id", u.ids.a)))
+    await runColorPass(createServiceClient(), u.id)
+    rec("race: colour pass vs rewrite", named(u, { a: await name("a") }))
+  })
+
+  it("D9: a failed read in the colour pass is ignored: no colours, no error", async () => {
+    const u = await newUser()
+    await seedRows(u, [{ key: "a", image: "https://img.example.com/a.jpg" }])
+    kit.failing({ table: "recommendation_cache", method: "GET", has: "select=artist_id,artist_data&" })
+    await runColorPass(createServiceClient(), u.id)
+    const { data } = await admin.from("recommendation_cache").select("artist_data").eq("user_id", u.id).eq("artist_id", u.ids.a).single()
+    rec("race: D9 colour pass read fails", { colour: (data!.artist_data as { artist_color?: string }).artist_color ?? null })
+  })
+})
