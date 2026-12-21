@@ -22,7 +22,7 @@ export function tierMultiplier(popularity: number, curveK = 0.95): number {
 }
 
 /** What a build's scoring depends on. */
-export interface ScoreOpts {
+interface ScoreOpts {
   popularityCurve: number
   undergroundMode?: boolean
   passCut?: PassCut

@@ -184,7 +184,7 @@ export function offerVia(u: U, pool: Pool, offered: string[], base: string[], { 
 // ── A build, read back ───────────────────────────────────────────────────────
 
 /** Reads of taste signals so far, as { "what": n }. Not the writer's own read, nor the artist lookups. */
-export function tasteReads(): Record<string, number> {
+function tasteReads(): Record<string, number> {
   const out: Record<string, number> = {}
   for (const r of kit.requests) {
     if (r.method !== "GET") continue

@@ -30,7 +30,7 @@ type ServiceClient = ReturnType<typeof createServiceClient>
 /** Where a candidate comes from: similar artists, neighbouring genres, or the far pool. One rule differs (T16). */
 export type Pool = "similar" | "bleed" | "far"
 
-export type HideReason = "favourite" | "picked" | "thumbs_down" | "listened" | "liked" | "cooldown" | "starting"
+type HideReason = "favourite" | "picked" | "thumbs_down" | "listened" | "liked" | "cooldown" | "starting"
 
 /** First matching reason, in the order of `HideReason`; null = showable. */
 export type Gate = (artist: { id: string; name: string }, pool: Pool) => HideReason | null

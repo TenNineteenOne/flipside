@@ -160,7 +160,7 @@ describe("buildRecommendations — happy path", () => {
     }
 
     const result = await buildRecommendations(baseInput())
-    // Tier 1 writes FIRST_BATCH_TARGET (8); drain the background pass for the rest.
+    // Tier 1 writes FIRST_BATCH_TARGET (5); drain the background pass for the rest.
     expect(result.count).toBeGreaterThan(0)
     await result.finish()
 
