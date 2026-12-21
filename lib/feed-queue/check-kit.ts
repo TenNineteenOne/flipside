@@ -84,7 +84,12 @@ export const kit = {
   lastfm: createFakeLastfm(),
   /** artist name -> iTunes answer; null = the lookup failed; default: one playable preview. */
   itunes,
-  itunesAnswer: async (name: string): Promise<Track[] | null> => (itunes.has(name) ? itunes.get(name)! : [previewTrack(name)]),
+  itunesAnswer: async (name: string): Promise<Track[] | null> => (kit.asked.push(`itunes ${name}`), itunes.has(name) ? itunes.get(name)! : [previewTrack(name)]),
+  /** The same for Deezer; default: it has nothing. */
+  deezer: new Map<string, Track[] | null>(),
+  deezerAnswer: async (name: string): Promise<Track[] | null> => (kit.asked.push(`deezer ${name}`), kit.deezer.has(name) ? kit.deezer.get(name)! : []),
+  /** Preview lookups so far, in order: "itunes <artist>", "deezer <artist>". */
+  asked: [] as string[],
   /** Run `fn` once, just before the next database request that matches is sent. */
   before(match: Match, fn: () => Promise<unknown>) {
     kit.hooks.push({ match, run: fn, done: false })
@@ -125,6 +130,8 @@ export const kit = {
     kit.mbLookups = []
     kit.lastfm.reset()
     itunes.clear()
+    kit.deezer.clear()
+    kit.asked = []
   },
   /** Requests so far, as { "table METHOD": n }, sorted, for the table(s) named (all when none). */
   counts(...tables: string[]): Record<string, number> {

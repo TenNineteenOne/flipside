@@ -1,0 +1,454 @@
+{
+ "build: answers": {
+  "first": {
+   "asked": {
+    "n0 iTunes has it": "itunes",
+    "n1 iTunes has it, one track without a preview": "itunes",
+    "n10 iTunes is down, Deezer only has tracks without a preview": "itunes, deezer",
+    "n11": "itunes",
+    "n12": "itunes",
+    "n13": "itunes",
+    "n14": "itunes",
+    "n15": "itunes",
+    "n16": "itunes",
+    "n17": "itunes",
+    "n18": "itunes",
+    "n2 only Deezer has it": "itunes, deezer",
+    "n3 iTunes only has tracks without a preview, Deezer has it": "itunes, deezer",
+    "n4 iTunes is down, Deezer has it": "itunes, deezer",
+    "n5 neither has it": "itunes, deezer",
+    "n6 neither has it with a preview": "itunes, deezer",
+    "n7 iTunes has nothing, Deezer is down": "itunes, deezer",
+    "n8 iTunes is down, Deezer has nothing": "itunes, deezer",
+    "n9 both are down": "itunes, deezer"
+   },
+   "feed": {
+    "n0 iTunes has it": [
+     "https://audio.example.com/a.m4a",
+     "https://audio.example.com/b.m4a"
+    ],
+    "n1 iTunes has it, one track without a preview": [
+     "https://audio.example.com/b.m4a"
+    ],
+    "n11": [
+     "https://audio.example.com/n11.m4a"
+    ],
+    "n12": [
+     "https://audio.example.com/n12.m4a"
+    ],
+    "n13": [
+     "https://audio.example.com/n13.m4a"
+    ],
+    "n14": [
+     "https://audio.example.com/n14.m4a"
+    ],
+    "n15": [
+     "https://audio.example.com/n15.m4a"
+    ],
+    "n16": [
+     "https://audio.example.com/n16.m4a"
+    ],
+    "n17": [
+     "https://audio.example.com/n17.m4a"
+    ],
+    "n18": [
+     "https://audio.example.com/n18.m4a"
+    ],
+    "n2 only Deezer has it": [
+     "/api/preview/deezer/a"
+    ],
+    "n3 iTunes only has tracks without a preview, Deezer has it": [
+     "/api/preview/deezer/a"
+    ],
+    "n4 iTunes is down, Deezer has it": [
+     "/api/preview/deezer/a"
+    ]
+   },
+   "requests": {
+    "artist_tracks_cache GET": 1,
+    "artist_tracks_cache POST": 1
+   },
+   "stored": {
+    "n0 iTunes has it": "itunes, now, [\"https://audio.example.com/a.m4a\",\"https://audio.example.com/b.m4a\"]",
+    "n1 iTunes has it, one track without a preview": "itunes, now, [\"https://audio.example.com/b.m4a\"]",
+    "n11": "itunes, now, [\"https://audio.example.com/n11.m4a\"]",
+    "n12": "itunes, now, [\"https://audio.example.com/n12.m4a\"]",
+    "n13": "itunes, now, [\"https://audio.example.com/n13.m4a\"]",
+    "n14": "itunes, now, [\"https://audio.example.com/n14.m4a\"]",
+    "n15": "itunes, now, [\"https://audio.example.com/n15.m4a\"]",
+    "n16": "itunes, now, [\"https://audio.example.com/n16.m4a\"]",
+    "n17": "itunes, now, [\"https://audio.example.com/n17.m4a\"]",
+    "n18": "itunes, now, [\"https://audio.example.com/n18.m4a\"]",
+    "n2 only Deezer has it": "deezer, now, [\"/api/preview/deezer/a\"]",
+    "n3 iTunes only has tracks without a preview, Deezer has it": "deezer, now, [\"/api/preview/deezer/a\"]",
+    "n4 iTunes is down, Deezer has it": "deezer, now, [\"/api/preview/deezer/a\"]",
+    "n5 neither has it": "none, now, []",
+    "n6 neither has it with a preview": "none, now, []"
+   }
+  },
+  "second": {
+   "asked": {
+    "n10 iTunes is down, Deezer only has tracks without a preview": "itunes, deezer",
+    "n8 iTunes is down, Deezer has nothing": "itunes, deezer",
+    "n9 both are down": "itunes, deezer"
+   },
+   "requests": {
+    "artist_tracks_cache GET": 1
+   }
+  }
+ },
+ "build: stored rows": {
+  "asked": {
+   "n10": "itunes",
+   "n11": "itunes",
+   "n4 none, 25 h ago": "itunes",
+   "n6": "itunes",
+   "n7": "itunes",
+   "n8": "itunes",
+   "n9": "itunes"
+  },
+  "feed": {
+   "n0 found 30 days ago": [
+    "https://audio.example.com/old.m4a"
+   ],
+   "n1 found 30 days ago, one track without a preview": [
+    "https://audio.example.com/old.m4a"
+   ],
+   "n10": [
+    "https://audio.example.com/n10.m4a"
+   ],
+   "n11": [
+    "https://audio.example.com/n11.m4a"
+   ],
+   "n2 found on Deezer 30 days ago": [
+    "/api/preview/deezer/old"
+   ],
+   "n4 none, 25 h ago": [
+    "https://audio.example.com/n4.m4a"
+   ],
+   "n6": [
+    "https://audio.example.com/n6.m4a"
+   ],
+   "n7": [
+    "https://audio.example.com/n7.m4a"
+   ],
+   "n8": [
+    "https://audio.example.com/n8.m4a"
+   ],
+   "n9": [
+    "https://audio.example.com/n9.m4a"
+   ]
+  },
+  "requests": {
+   "artist_tracks_cache GET": 1,
+   "artist_tracks_cache POST": 1
+  },
+  "stored": {
+   "n0 found 30 days ago": "itunes, 720 h ago, [\"https://audio.example.com/old.m4a\"]",
+   "n1 found 30 days ago, one track without a preview": "itunes, 720 h ago, [null,\"https://audio.example.com/old.m4a\"]",
+   "n10": "itunes, now, [\"https://audio.example.com/n10.m4a\"]",
+   "n11": "itunes, now, [\"https://audio.example.com/n11.m4a\"]",
+   "n2 found on Deezer 30 days ago": "deezer, 720 h ago, [\"/api/preview/deezer/old\"]",
+   "n3 none, 23 h ago": "none, 23 h ago, []",
+   "n4 none, 25 h ago": "itunes, now, [\"https://audio.example.com/n4.m4a\"]",
+   "n5 P3: only tracks without a preview": "itunes, 720 h ago, [null,\"\"]",
+   "n6": "itunes, now, [\"https://audio.example.com/n6.m4a\"]",
+   "n7": "itunes, now, [\"https://audio.example.com/n7.m4a\"]",
+   "n8": "itunes, now, [\"https://audio.example.com/n8.m4a\"]",
+   "n9": "itunes, now, [\"https://audio.example.com/n9.m4a\"]"
+  }
+ },
+ "feed: cards": {
+  "asked": [],
+  "cacheReads": {
+   "artist_tracks_cache GET": 1
+  },
+  "joining": {
+   "baked": [
+    "https://audio.example.com/baked.m4a"
+   ],
+   "bareGoodRow": [
+    "https://audio.example.com/row.m4a"
+   ],
+   "bareMixedRow": [
+    null,
+    "https://audio.example.com/row.m4a"
+   ],
+   "mixed": [
+    null,
+    "https://audio.example.com/b.m4a",
+    ""
+   ]
+  },
+  "listed": {
+   "baked": [
+    "https://audio.example.com/baked.m4a"
+   ],
+   "bareGoodRow": [
+    "https://audio.example.com/row.m4a"
+   ],
+   "bareMixedRow": [
+    null,
+    "https://audio.example.com/row.m4a"
+   ],
+   "mixed": [
+    null,
+    "https://audio.example.com/b.m4a",
+    ""
+   ]
+  }
+ },
+ "feed: the cache read fails": {
+  "none": "throws: artist_tracks_cache read failed: injected failure",
+  "some": {
+   "baked": [
+    "https://audio.example.com/baked.m4a"
+   ],
+   "mixed": [
+    null,
+    "https://audio.example.com/b.m4a",
+    ""
+   ]
+  }
+ },
+ "nightly: answers": {
+  "first": {
+   "asked": {
+    "n0 iTunes has it": "itunes",
+    "n1 iTunes has it, one track without a preview": "itunes",
+    "n10 iTunes is down, Deezer only has tracks without a preview": "itunes, deezer",
+    "n11": "itunes",
+    "n2 only Deezer has it": "itunes, deezer",
+    "n3 iTunes only has tracks without a preview, Deezer has it": "itunes, deezer",
+    "n4 iTunes is down, Deezer has it": "itunes, deezer",
+    "n5 neither has it": "itunes, deezer",
+    "n6 neither has it with a preview": "itunes, deezer",
+    "n7 iTunes has nothing, Deezer is down": "itunes, deezer",
+    "n8 iTunes is down, Deezer has nothing": "itunes, deezer",
+    "n9 both are down": "itunes, deezer"
+   },
+   "counted": {
+    "checked": 12,
+    "failed": 4,
+    "negative": 2,
+    "positive": 6
+   },
+   "requests": {
+    "artist_tracks_cache GET": 1,
+    "artist_tracks_cache POST": 1,
+    "artists GET": 2
+   },
+   "stored": {
+    "n0 iTunes has it": "itunes, now, [\"https://audio.example.com/a.m4a\",\"https://audio.example.com/b.m4a\"]",
+    "n1 iTunes has it, one track without a preview": "itunes, now, [\"https://audio.example.com/b.m4a\"]",
+    "n11": "itunes, now, [\"https://audio.example.com/n11.m4a\"]",
+    "n2 only Deezer has it": "deezer, now, [\"/api/preview/deezer/a\"]",
+    "n3 iTunes only has tracks without a preview, Deezer has it": "deezer, now, [\"/api/preview/deezer/a\"]",
+    "n4 iTunes is down, Deezer has it": "deezer, now, [\"/api/preview/deezer/a\"]",
+    "n5 neither has it": "none, now, []",
+    "n6 neither has it with a preview": "none, now, []"
+   }
+  },
+  "second": {
+   "asked": {
+    "n10 iTunes is down, Deezer only has tracks without a preview": "itunes, deezer",
+    "n8 iTunes is down, Deezer has nothing": "itunes, deezer",
+    "n9 both are down": "itunes, deezer"
+   }
+  }
+ },
+ "nightly: stored rows": {
+  "asked": {
+   "n10": "itunes",
+   "n11": "itunes",
+   "n6": "itunes",
+   "n7": "itunes",
+   "n8": "itunes",
+   "n9": "itunes"
+  },
+  "counted": {
+   "checked": 6,
+   "failed": 0,
+   "negative": 0,
+   "positive": 6
+  },
+  "stored": {
+   "n0 found 30 days ago": "itunes, 720 h ago, [\"https://audio.example.com/old.m4a\"]",
+   "n1 found 30 days ago, one track without a preview": "itunes, 720 h ago, [null,\"https://audio.example.com/old.m4a\"]",
+   "n10": "itunes, now, [\"https://audio.example.com/n10.m4a\"]",
+   "n11": "itunes, now, [\"https://audio.example.com/n11.m4a\"]",
+   "n2 found on Deezer 30 days ago": "deezer, 720 h ago, [\"/api/preview/deezer/old\"]",
+   "n3 none, 23 h ago": "none, 23 h ago, []",
+   "n4 none, 25 h ago": "none, 25 h ago, []",
+   "n5 P3: only tracks without a preview": "itunes, 720 h ago, [null,\"\"]",
+   "n6": "itunes, now, [\"https://audio.example.com/n6.m4a\"]",
+   "n7": "itunes, now, [\"https://audio.example.com/n7.m4a\"]",
+   "n8": "itunes, now, [\"https://audio.example.com/n8.m4a\"]",
+   "n9": "itunes, now, [\"https://audio.example.com/n9.m4a\"]"
+  }
+ },
+ "the cache read fails": {
+  "inBuild": {
+   "asked": {
+    "n0 found 30 days ago": "itunes",
+    "n1 found 30 days ago, one track without a preview": "itunes",
+    "n10": "itunes",
+    "n11": "itunes",
+    "n2 found on Deezer 30 days ago": "itunes",
+    "n3 none, 23 h ago": "itunes",
+    "n4 none, 25 h ago": "itunes",
+    "n5 P3: only tracks without a preview": "itunes",
+    "n6": "itunes",
+    "n7": "itunes",
+    "n8": "itunes",
+    "n9": "itunes"
+   },
+   "requests": {
+    "artist_tracks_cache GET": 1,
+    "artist_tracks_cache POST": 1
+   },
+   "stored": {
+    "n0 found 30 days ago": "itunes, now, [\"https://audio.example.com/n0.m4a\"]",
+    "n1 found 30 days ago, one track without a preview": "itunes, now, [\"https://audio.example.com/n1.m4a\"]",
+    "n10": "itunes, now, [\"https://audio.example.com/n10.m4a\"]",
+    "n11": "itunes, now, [\"https://audio.example.com/n11.m4a\"]",
+    "n2 found on Deezer 30 days ago": "itunes, now, [\"https://audio.example.com/n2.m4a\"]",
+    "n3 none, 23 h ago": "itunes, now, [\"https://audio.example.com/n3.m4a\"]",
+    "n4 none, 25 h ago": "itunes, now, [\"https://audio.example.com/n4.m4a\"]",
+    "n5 P3: only tracks without a preview": "itunes, now, [\"https://audio.example.com/n5.m4a\"]",
+    "n6": "itunes, now, [\"https://audio.example.com/n6.m4a\"]",
+    "n7": "itunes, now, [\"https://audio.example.com/n7.m4a\"]",
+    "n8": "itunes, now, [\"https://audio.example.com/n8.m4a\"]",
+    "n9": "itunes, now, [\"https://audio.example.com/n9.m4a\"]"
+   }
+  },
+  "night": {
+   "asked": {},
+   "counted": {
+    "checked": 0,
+    "failed": 0,
+    "negative": 0,
+    "positive": 0
+   }
+  }
+ },
+ "the same bad answer for everyone": {
+  "both are down": {
+   "inBuild": {
+    "asked": {
+     "n0": "itunes, deezer",
+     "n1": "itunes, deezer",
+     "n2": "itunes, deezer",
+     "n3": "itunes, deezer",
+     "n4": "itunes, deezer",
+     "n5": "itunes, deezer",
+     "n6": "itunes, deezer",
+     "n7": "itunes, deezer"
+    },
+    "body": {
+     "error": "Our music source isn't answering right now. Try again in a few minutes."
+    },
+    "status": 503,
+    "stored": {}
+   },
+   "nightly": {
+    "asked": {
+     "n0": "itunes, deezer",
+     "n1": "itunes, deezer",
+     "n2": "itunes, deezer",
+     "n3": "itunes, deezer",
+     "n4": "itunes, deezer",
+     "n5": "itunes, deezer",
+     "n6": "itunes, deezer",
+     "n7": "itunes, deezer"
+    },
+    "counted": {
+     "checked": 8,
+     "failed": 8,
+     "negative": 0,
+     "positive": 0
+    }
+   }
+  },
+  "Deezer is down, iTunes has none": {
+   "inBuild": {
+    "asked": {
+     "n0": "itunes, deezer",
+     "n1": "itunes, deezer",
+     "n2": "itunes, deezer",
+     "n3": "itunes, deezer",
+     "n4": "itunes, deezer",
+     "n5": "itunes, deezer",
+     "n6": "itunes, deezer",
+     "n7": "itunes, deezer"
+    },
+    "body": {
+     "error": "Our music source isn't answering right now. Try again in a few minutes."
+    },
+    "status": 503,
+    "stored": {}
+   },
+   "nightly": {
+    "asked": {
+     "n0": "itunes, deezer",
+     "n1": "itunes, deezer",
+     "n2": "itunes, deezer",
+     "n3": "itunes, deezer",
+     "n4": "itunes, deezer"
+    },
+    "counted": {
+     "checked": 5,
+     "failed": 5,
+     "negative": 0,
+     "positive": 0
+    }
+   }
+  },
+  "neither has any": {
+   "inBuild": {
+    "asked": {
+     "n0": "itunes, deezer, itunes, deezer",
+     "n1": "itunes, deezer, itunes, deezer",
+     "n2": "itunes, deezer, itunes, deezer",
+     "n3": "itunes, deezer, itunes, deezer",
+     "n4": "itunes, deezer, itunes, deezer",
+     "n5": "itunes, deezer, itunes, deezer",
+     "n6": "itunes, deezer, itunes, deezer",
+     "n7": "itunes, deezer, itunes, deezer"
+    },
+    "body": {
+     "error": "Our music source isn't answering right now. Try again in a few minutes."
+    },
+    "status": 503,
+    "stored": {
+     "n0": "none, now, []",
+     "n1": "none, now, []",
+     "n2": "none, now, []",
+     "n3": "none, now, []",
+     "n4": "none, now, []",
+     "n5": "none, now, []",
+     "n6": "none, now, []",
+     "n7": "none, now, []"
+    }
+   },
+   "nightly": {
+    "asked": {
+     "n0": "itunes, deezer",
+     "n1": "itunes, deezer",
+     "n2": "itunes, deezer",
+     "n3": "itunes, deezer",
+     "n4": "itunes, deezer",
+     "n5": "itunes, deezer",
+     "n6": "itunes, deezer",
+     "n7": "itunes, deezer"
+    },
+    "counted": {
+     "checked": 8,
+     "failed": 0,
+     "negative": 8,
+     "positive": 0
+    }
+   }
+  }
+ }
+}

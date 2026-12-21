@@ -20,4 +20,13 @@ describe("deezer breaker", () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ preview: "https://cdns-preview-a.dzcdn.net/a.mp3" })))
     expect(await fetchDeezerPreviewUrl("5")).toBe("https://cdns-preview-a.dzcdn.net/a.mp3")
   })
+
+  it("P5: five HTTP errors of any kind open it (iTunes's ignores 5xx)", async () => {
+    vi.resetModules() // a closed breaker
+    const { searchDeezerTracksByArtist: search } = await import("./deezer")
+    const f = vi.fn(async () => new Response("", { status: 503 }))
+    vi.stubGlobal("fetch", f)
+    for (let i = 0; i < 8; i++) expect(await search("X")).toBeNull()
+    expect(f).toHaveBeenCalledTimes(5)
+  })
 })
