@@ -93,42 +93,20 @@ describe("PATCH /api/settings selectedGenres", () => {
   })
 })
 
-describe("PATCH /api/settings Feed wipe (#243)", () => {
-  const queued = () => ({
-    users: [{ id: "u1", selected_genres: ["rock", "retired-tag", "jazz"], feed_artist_ids: ["waiting"] }],
-    recommendation_cache: [
+describe("PATCH /api/settings leaves the Feed alone (#294)", () => {
+  it.each([
+    ["changing genres", { selectedGenres: ["jazz"] }],
+    ["clearing genres", { selectedGenres: [] }],
+    ["how famous? (#205)", { fameLevel: 0, preferredMusicPlatform: "spotify" }],
+  ])("%s", async (_name, patch) => {
+    const rows = [
       { user_id: "u1", artist_id: "waiting", seen_at: null },
       { user_id: "u1", artist_id: "met", seen_at: "2026-10-01T00:00:00Z" },
-      { user_id: "u2", artist_id: "theirs", seen_at: null },
-    ],
-  })
-  const feed = () => ({ rows: db.tables.recommendation_cache.map((r) => r.artist_id), list: db.tables.users[0].feed_artist_ids })
-  const untouched = { rows: ["waiting", "met", "theirs"], list: ["waiting"] }
-
-  it.each([
-    ["dropping a retired genre", ["rock", "jazz"], false],
-    ["re-sending the list reordered", ["jazz", "retired-tag", "rock"], false],
-    ["removing a current genre", ["rock"], true],
-  ])("%s", async (_name, next, wipes) => {
-    db = createRouteFakeDb(queued())
-    expect((await call({ selectedGenres: next })).status).toBe(200)
-    expect(feed()).toEqual(wipes ? { rows: ["met", "theirs"], list: null } : untouched)
-  })
-
-  it("how famous? changes the next batch only (#205)", async () => {
-    db = createRouteFakeDb(queued())
-    expect((await call({ fameLevel: 0, preferredMusicPlatform: "spotify" })).status).toBe(200)
-    expect(feed()).toEqual(untouched)
-  })
-
-  it("a wipe that fails keeps the list, and the setting is saved all the same", async () => {
-    db = createRouteFakeDb(queued(), { recommendation_cache: "delete" })
-    const log = vi.spyOn(console, "error").mockImplementation(() => {})
-    expect((await call({ selectedGenres: ["rock"] })).status).toBe(200)
-    expect(db.tables.users[0].selected_genres).toEqual(["rock"])
-    expect(feed()).toEqual(untouched)
-    expect(log).toHaveBeenCalled()
-    log.mockRestore()
+    ]
+    db = createRouteFakeDb({ users: [{ id: "u1", selected_genres: ["rock"], feed_artist_ids: ["waiting"] }], recommendation_cache: structuredClone(rows) })
+    expect((await call(patch)).status).toBe(200)
+    expect(db.tables.recommendation_cache).toEqual(rows)
+    expect(db.tables.users[0].feed_artist_ids).toEqual(["waiting"])
   })
 })
 

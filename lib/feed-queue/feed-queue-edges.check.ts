@@ -11,7 +11,6 @@ import { POST as generate } from "@/app/api/recommendations/generate/route"
 import { POST as save } from "@/app/api/saves/route"
 import { POST as feedback } from "@/app/api/feedback/route"
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
-import { PATCH as settings } from "@/app/api/settings/route"
 import { GET as mbBackfill } from "@/app/api/cron/mb-backfill/route"
 import { GET as weeklyPlaylist } from "@/app/api/cron/weekly-playlist/route"
 import { getHistoryPage } from "@/lib/history/query"
@@ -90,7 +89,6 @@ describe("a failing request", () => {
     ["rpc_clear_dismiss_v2", { table: "rpc/rpc_clear_dismiss_v2" }, returnD],
     ["the writer's read", { table: "recommendation_cache", method: "GET", has: "select=artist_id,seen_at,skip_at" }, () => settle("")],
     ["the writer's rewrite", { table: "recommendation_cache", method: "PATCH", has: "skip_at=is.null" }, () => settle(""), { prefix: "n" }],
-    ["the genre wipe", { table: "recommendation_cache", method: "DELETE" }, () => call(settings, "PATCH", "/api/settings", { selectedGenres: ["jazz"] }), { fields: { selected_genres: ["rock"] } }],
     ["Return to Feed's stamp", { table: "recommendation_cache", method: "PATCH" }, returnD],
     ["the cap count", { table: "recommendation_cache", method: "HEAD" }, () => settle("")],
     ["the full-build count", { table: "recommendation_cache", method: "HEAD" }, () => settle("?replace=true"), { offered: 3 }],

@@ -253,8 +253,8 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
   cold-start seeds have no similar artists, `sourceDown` is set and the route answers 503. A 403 logs
   Last.fm's own reason once per process (`[lfm] refused ... error=10` is an invalid key).
 - `chain-walker.ts` (speculative multi-hop BFS) was deleted 2026-07-11 — it had zero callers.
-- Wander farther is no longer toggleable. Neither `adventurous` nor `fameLevel` wipes the
-  unseen queue (`FeedQueue.invalidate`); only `selectedGenres` does.
+- Wander farther is no longer toggleable. No setting clears the unseen queue: `fameLevel`
+  and `selectedGenres` are read at the start of the next build (#294).
 - Genre tags are slugs of the genre's name (`dutch-black-metal`, `r-b` for "r&b",
   `lo-fi-indie`) and may return 0 from Last.fm; `lastfm.tagTopArtists` retries once under the
   genre's real name (`lib/lastfm/tag-name.ts`: a leaf's picker label — "r&b", "lo-fi indie" —

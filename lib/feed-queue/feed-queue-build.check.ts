@@ -62,6 +62,43 @@ async function regenerate(u: U, q = "?replace=true") {
   return { answer, response, settled }
 }
 
+describe("the genres a build uses (#294)", () => {
+  /** Last.fm's top artist for each genre leads to eight new artists: jazz0.. or rock0.. */
+  function genreWorld(u: U) {
+    kit.lastfm.tags = (tag) => (["jazz", "rock"].includes(tag) ? [`${u.tag}-${tag}Top`] : [])
+    for (const g of ["jazz", "rock"]) kit.lastfm.similars.set(`${u.tag}-${g}Top`, Array.from({ length: 8 }, (_, i) => ({ name: `${u.tag}-${g}${i}`, match: 1 - i * 0.01 })))
+  }
+  const pick = (body: object) => call(settings, "PATCH", "/api/settings", body)
+  const newOf = async (u: U, genre: string) => Object.keys(await rowsOf(u)).filter((k) => new RegExp(`^${genre}\\d`).test(k)).length
+
+  it.each([
+    ["Regenerate", () => post("?replace=true")],
+    ["the automatic top-up", () => post()],
+    ["the weekly Feed", () => call(weeklyFeed, "GET", "/api/cron/weekly-feed")],
+  ])("%s after a genre change uses the new genres, not the old ones", async (_name, build) => {
+    const u = await newUser({ selected_genres: ["rock"] })
+    await seedRows(u, OLD)
+    genreWorld(u)
+    expect((await pick({ selectedGenres: ["jazz"] })).status).toBe(200)
+    expect(await newOf(u, "jazz")).toBe(0) // the change itself builds nothing
+    expect((await build()).status).toBe(200)
+    await kit.runBackground()
+    expect({ jazz: await newOf(u, "jazz"), rock: await newOf(u, "rock") }).toEqual({ jazz: 8, rock: 0 })
+  })
+
+  it("onboarding: genres picked with no queue yet give a first Feed of them", async () => {
+    const u = await newUser({ onboarding_completed_at: null })
+    genreWorld(u)
+    expect((await pick({ selectedGenres: ["jazz"], preferredMusicPlatform: "spotify" })).status).toBe(200)
+    expect((await pick({ onboardingCompleted: true })).status).toBe(200)
+    expect((await post()).status).toBe(200)
+    await kit.runBackground()
+    const { body } = await call(readFeed, "GET", "/api/recommendations")
+    const cards = (body as { recommendations: { name: string }[] }).recommendations.map((c) => c.name.slice(u.tag.length + 1))
+    expect(cards.sort()).toEqual(Array.from({ length: 8 }, (_, i) => `jazz${i}`))
+  })
+})
+
 describe("Regenerate (the Feed's replace mode)", () => {
   it("full build: new cards at once, the old queue set aside, the list reset", async () => {
     const u = await world(12)
@@ -246,7 +283,7 @@ describe("races between builds and the person", () => {
     rec("race: weekly job during a visit", { afterJob, like, rowAfterLike: (await rowsOf(u)).o1, firstCards: feed.recommendations.slice(0, 3).map((c) => c.name.slice(u.tag.length + 1)), list: await listOf(u) })
   })
 
-  it("D11: a build running during a genre change writes old-genre cards afterwards", async () => {
+  it("D11: a build running during a genre change writes old-genre cards, and the change wipes nothing", async () => {
     const u = await world(8, { fields: { selected_genres: ["rock"] } })
     kit.before({ table: "recommendation_cache", method: "POST" }, async () => void (await call(settings, "PATCH", "/api/settings", { selectedGenres: ["jazz"] })))
     const answer = await post("?replace=true")

@@ -1,4 +1,4 @@
-/** Reading the Feed, replacing it and the genre wipe: the rules no recorded result holds (#288). The rest is in the `*.check.ts` files. */
+/** Reading the Feed and replacing it: the rules no recorded result holds (#288). The rest is in the `*.check.ts` files. */
 import { describe, expect, it, vi } from "vitest"
 import { createRouteFakeDb, type Row } from "@/lib/api/__fixtures__/route-fake-db"
 import { FeedQueue } from "."
@@ -43,7 +43,7 @@ describe("FeedQueue.load", () => {
   it("after a reset, starts a new list", async () => {
     const db = make(20)
     await new FeedQueue(db.client, "u1").load()
-    await new FeedQueue(db.client, "u1").invalidate()
+    await new FeedQueue(db.client, "u1").replaceNow(Date.now())
     db.tables.recommendation_cache = [row(50), row(51)]
     expect(await new FeedQueue(db.client, "u1").load()).toMatchObject({ ids: ["a50", "a51"], filling: true })
   })
@@ -178,19 +178,19 @@ it("FeedQueue.paint: a colour that can't be stored is logged, never thrown into 
   log.mockRestore()
 })
 
-describe("FeedQueue.invalidate", () => {
+describe("FeedQueue.replaceNow resets the list", () => {
   const stamps = { last_generated_at: "2026-10-01T00:00:00Z", playlist_requested_at: "2026-10-01T00:00:00Z" }
 
-  it("clears the list and nothing else on the users row: no cooldown (#175 S1)", async () => {
+  it("and nothing else on the users row: no cooldown (#175 S1)", async () => {
     const db = make(2, { feed_artist_ids: ["a1"], ...stamps })
-    await new FeedQueue(db.client, "u1").invalidate()
+    await new FeedQueue(db.client, "u1").replaceNow(Date.now())
     expect(db.tables.users).toEqual([{ id: "u1", fame_level: 2, feed_artist_ids: null, ...stamps }])
   })
 
   it("a reset that fails is logged, never thrown", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {})
     const db = createRouteFakeDb({ users: [{ id: "u1", feed_artist_ids: ["a1"] }] }, { users: "update" })
-    await new FeedQueue(db.client, "u1").invalidate() // awaited: the function may be stopped once the answer is out
+    await new FeedQueue(db.client, "u1").replaceNow(Date.now()) // awaited: the function may be stopped once the answer is out
     expect(log).toHaveBeenCalledWith('[feed-list] reset failed err="fake users update failed"')
     log.mockRestore()
   })

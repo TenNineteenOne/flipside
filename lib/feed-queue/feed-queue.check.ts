@@ -1,8 +1,8 @@
 /**
  * What the Feed queue does TODAY, on the real schema (#288, design steps 1 and 2).
- * Every recorded result in recorded/feed-queue.json was produced by the old code and is the behaviour a new
- * module must reproduce. Where the code looks wrong it is recorded anyway, with the fix that will change it:
- *   F1 genre change expires instead of deleting   F2 weekly job retries after a failed build
+ * The results in recorded/feed-queue.json are the behaviour to keep; all but the genre change (#294) were produced
+ * by the code FeedQueue replaced. Where the code looks wrong it is recorded anyway, with the fix that will change it:
+ *   F1 done (#294): a genre change leaves the queue alone   F2 weekly job retries after a failed build
  *   F3 recovery after a cut-short Regenerate       F4 Settings stops saving on open
  *   F5 the cap counts only cards the Feed can show   #285 = the issue those came from
  * This file: reading the Feed, the 60-card cap, what the person does to a card, and the genre change.
@@ -178,7 +178,7 @@ describe("what the person does to a card", () => {
     live: [{ key: "card" }],
     expired: [{ key: "card", expires: -1 }],
     dismissed: [{ key: "card", seen: -1, skip: -1 }],
-    missing: "missing", // the artist exists, its queue row does not (a genre change, or the nightly prune, got there first)
+    missing: "missing", // the artist exists, its queue row does not (the nightly prune got there first)
   }
   const matrix = Object.keys(actions).flatMap((a) => Object.keys(states).map((s) => [a, s] as const))
 
@@ -191,7 +191,7 @@ describe("what the person does to a card", () => {
     const fb = (await admin.from("feedback").select("signal, deleted_at").eq("user_id", u.id)).data ?? []
     const sv = (await admin.from("saves").select("artist_name").eq("user_id", u.id)).data ?? []
     const history = await getHistoryPage(countingClient(), u.id, { offset: 0, limit: 10 })
-    // Known gaps (#285 item 1 / D1, closed by F1): on a missing row the RPC updates zero rows without a word, so a
+    // Known gap (#285 item 1): on a missing row the RPC updates zero rows without a word, so a
     // Dismiss is lost with a success reply, and a Like or Pass is stored but never reaches History.
     rec(`action: ${action} on a ${state} row`, {
       answer: named(u, answer),
@@ -209,7 +209,7 @@ describe("what the person does to a card", () => {
     await actions.like(u.ids.card)
     const undo = await call(unthumb, "DELETE", `/api/feedback/${u.ids.card}`, undefined, { artistId: u.ids.card })
     const fb = (await admin.from("feedback").select("signal, deleted_at").eq("user_id", u.id)).data ?? []
-    expect(Object.keys(await rowsOf(u))).toContain("waiting") // only a genre change wipes the queue
+    expect(Object.keys(await rowsOf(u))).toContain("waiting")
     rec("action: undo a like", { undo, row: (await rowsOf(u)).card, feedback: fb.map((f) => `${f.signal}${f.deleted_at ? " (undone)" : ""}`) })
   })
 
@@ -249,13 +249,18 @@ describe("a genre change", () => {
   }
   const patch = (body: unknown) => call(settings, "PATCH", "/api/settings", body)
 
-  it("deletes every unseen row, expired ones too, and resets the list (F1 changes this to expire)", async () => {
+  it("keeps the waiting cards, their order and the saved list (#294)", async () => {
     const u = await seedQueue()
+    const before = { rows: await rowsOf(u), list: await listOf(u), cards: await feedKeys(u) }
+    expect(before.cards).toEqual(["waiting1", "waiting2", "expired"])
+    kit.clearCounts()
     const answer = await patch({ selectedGenres: ["jazz"] })
+    expect({ rows: await rowsOf(u), list: await listOf(u) }).toEqual({ rows: before.rows, list: before.list })
     rec("genres: change", { answer, rows: await rowsOf(u), list: await listOf(u), requests: kit.counts("recommendation_cache", "users") })
+    expect(await feedKeys(u)).toEqual(before.cards)
   })
 
-  it("D1: cards open in another tab are lost: Dismiss succeeds and sticks nowhere, Like and Pass miss History, Save is not marked seen", async () => {
+  it("D1: a rating on a waiting card afterwards counts: Dismiss sticks, Like reaches History, Save marks it seen", async () => {
     const u = await seedQueue()
     await patch({ selectedGenres: ["jazz"] })
     const dismiss = await actions.dismiss(u.ids.waiting1)
@@ -263,6 +268,7 @@ describe("a genre change", () => {
     const saved = await actions.save(u.ids.expired)
     const history = await getHistoryPage(countingClient(), u.id, { offset: 0, limit: 10 })
     const fb = (await admin.from("feedback").select("signal").eq("user_id", u.id)).data ?? []
+    expect(await feedKeys(u)).toEqual([])
     rec("genres: D1 open cards", {
       answers: named(u, { dismiss, like, saved }),
       rows: await rowsOf(u),
@@ -284,7 +290,7 @@ describe("a genre change", () => {
     rec(`genres: no wipe for ${name}`, { answer, rows: await rowsOf(u), list: await listOf(u) })
   })
 
-  it("D4 (F4): two saves in a row, the later one wins and wipes again", async () => {
+  it("D4 (F4): two saves in a row, the later one wins and the queue stays", async () => {
     // A slow clean-up save from an old Settings page lands after a real edit: the server cannot tell them apart.
     const u = await seedQueue()
     const edit = await patch({ selectedGenres: ["jazz"] })

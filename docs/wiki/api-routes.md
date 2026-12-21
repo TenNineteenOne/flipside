@@ -48,9 +48,8 @@ All three authed wrappers turn a handler's 5xx (or throw) into 401 when the sign
 
 ## Feedback, saves, history
 
-Only a settings change to `selectedGenres` (a different set of current genres) wipes anything: the user's
-unseen Feed rows and the saved list (`FeedQueue.invalidate`). `fameLevel`, thumbs, saves, undismiss and seed
-changes reach the next batch through the engine's normal reads.
+None of these, and no settings change, clears the Feed queue. Genres (#294), `fameLevel`, thumbs, saves,
+undismiss and seed changes reach the next batch through the engine's normal reads.
 The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205).
 
 | Route | Method | Does |

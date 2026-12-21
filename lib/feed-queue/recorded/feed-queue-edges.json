@@ -627,33 +627,6 @@
    "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1/#336699"
   }
  },
- "failing: the genre wipe": {
-  "answer": {
-   "body": {
-    "success": true
-   },
-   "status": 200
-  },
-  "list": [
-   "n0",
-   "n1",
-   "n2"
-  ],
-  "requests": {
-   "recommendation_cache DELETE": 1,
-   "users GET": 1,
-   "users PATCH": 1
-  },
-  "rows": {
-   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
-   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
-   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
-   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
-   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
-   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
-   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
-  }
- },
  "failing: the list reset": {
   "answer": {
    "body": {

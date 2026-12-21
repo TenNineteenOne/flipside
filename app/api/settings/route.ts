@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache"
 import { createServiceClient } from "@/lib/supabase/server"
 import { apiError, apiUnauthorized, dbError } from "@/lib/errors"
 import { isMusicPlatform } from "@/lib/music-links"
-import { FeedQueue } from "@/lib/feed-queue"
 import { claimCooldown } from "@/lib/cooldown"
 import { decryptUsername, encryptUsername } from "@/lib/crypto/username"
 import { withAuthedJsonRoute } from "@/lib/api/with-authed-route"
@@ -13,7 +12,6 @@ import { pullHistory } from "@/lib/history/pull"
 import type { ListenSource } from "@/lib/history/ingest"
 import type { SourceStatus } from "@/lib/history/source-status"
 import { withinBudget } from "@/lib/within-budget"
-import { sameCurrentGenres } from "@/lib/genre/adjacency"
 
 /** A history pull goes on after the response. */
 export const maxDuration = 300
@@ -117,14 +115,6 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
     return apiError("No valid fields to update", 400)
   }
 
-  // Re-saving the same genres (e.g. Settings dropping a retired one) must not wipe the Feed (#243).
-  let sameGenres = false
-  if (update.selected_genres) {
-    const { data, error } = await supabase.from("users").select("selected_genres").eq("id", userId).maybeSingle()
-    if (error) return dbError(error, "settings/genres")
-    sameGenres = !!data && sameCurrentGenres(data.selected_genres ?? [], update.selected_genres as string[])
-  }
-
   const { data: updated, error } = await supabase.from("users").update(update).eq("id", userId).select("id")
 
   if (error) return dbError(error, "settings/update")
@@ -135,9 +125,7 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
   // re-render so navigating back doesn't resurrect stale toggle/slider values.
   revalidatePath("/settings")
 
-  // A genre-filter change wipes the unseen Feed queue; every other setting
-  // (fame) applies to the next batch only.
-  if (update.selected_genres && !sameGenres) await new FeedQueue(supabase, userId).invalidate()
+  // The Feed queue is left alone on purpose: genres and fame count from the next build (#294).
 
   if (connected.length === 0) return Response.json({ success: true })
   const history: Partial<Record<ListenSource, SourceStatus>> = {}

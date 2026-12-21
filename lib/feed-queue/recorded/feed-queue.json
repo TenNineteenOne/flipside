@@ -511,15 +511,20 @@
    },
    "status": 200
   },
-  "list": null,
+  "list": [
+   "waiting1",
+   "waiting2",
+   "expired"
+  ],
   "requests": {
-   "recommendation_cache DELETE": 1,
-   "users GET": 1,
-   "users PATCH": 2
+   "users PATCH": 1
   },
   "rows": {
    "dismissed": "c:now e:+30d s:-2d k:-2d sc:0.996 src:check why:src/ ad:30/indie/t1",
-   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1"
+   "expired": "c:now e:-1d s:- k:- sc:0.700 src:check why:src/ ad:30/indie/t1",
+   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1",
+   "waiting1": "c:now e:+30d s:- k:- sc:0.900 src:check why:src/ ad:30/indie/t1",
+   "waiting2": "c:now e:+30d s:- k:- sc:0.800 src:check why:src/ ad:30/indie/t1"
   }
  },
  "genres: D1 open cards": {
@@ -549,12 +554,18 @@
    "thumbs_up"
   ],
   "history": [
+   "expired:skip",
+   "waiting2:thumbs_up",
+   "waiting1:dismissed",
    "met:skip",
    "dismissed:dismissed"
   ],
   "rows": {
    "dismissed": "c:now e:+30d s:-2d k:-2d sc:0.996 src:check why:src/ ad:30/indie/t1",
-   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1"
+   "expired": "c:now e:-1d s:now k:- sc:0.700 src:check why:src/ ad:30/indie/t1",
+   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1",
+   "waiting1": "c:now e:+30d s:now k:now sc:0.900 src:check why:src/ ad:30/indie/t1",
+   "waiting2": "c:now e:+30d s:now k:- sc:0.800 src:check why:src/ ad:30/indie/t1"
   },
   "saves": 1
  },
@@ -570,7 +581,11 @@
   ],
   "rows": {
    "dismissed": "c:now e:+30d s:-2d k:-2d sc:0.996 src:check why:src/ ad:30/indie/t1",
-   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1"
+   "expired": "c:now e:-1d s:- k:- sc:0.700 src:check why:src/ ad:30/indie/t1",
+   "fresh": "c:now e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
+   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1",
+   "waiting1": "c:now e:+30d s:- k:- sc:0.900 src:check why:src/ ad:30/indie/t1",
+   "waiting2": "c:now e:+30d s:- k:- sc:0.800 src:check why:src/ ad:30/indie/t1"
   },
   "stale": {
    "body": {

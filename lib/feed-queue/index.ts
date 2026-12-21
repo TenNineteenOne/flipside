@@ -7,8 +7,8 @@
  * The one writer outside it is the SQL function `rpc_record_feedback_v2` (migration 0036): it stores a Like, Pass or
  * Dismiss, marks the row met and credits the weekly challenge in one transaction over three tables.
  *
- * It keeps the behaviour of the code it replaced (#288), the parts to fix later included: F1 to F5 in
- * feed-queue.check.ts, whose recorded results were made by that code.
+ * The parts still to fix (F2 to F5, #285) are listed in feed-queue.check.ts. The results recorded there are the
+ * behaviour to keep.
  */
 import "server-only"
 import type { PostgrestError } from "@supabase/supabase-js"
@@ -263,14 +263,6 @@ export class FeedQueue {
     if (stampErr) return { step: "stamp", error: stampErr }
     const { error } = await this.supabase.rpc("rpc_clear_dismiss_v2", { p_user_id: this.userId, p_artist_id: artistId })
     return error && { step: "clear-rpc", error }
-  }
-
-  /** The genres changed: every unseen row goes, and so does the list. If the rows can't be deleted, the list stays. */
-  async invalidate(): Promise<void> {
-    // F1 will expire them instead: a card open in another tab loses its row here, and with it the rating.
-    const { error } = await this.supabase.from("recommendation_cache").delete().eq("user_id", this.userId).is("seen_at", null)
-    if (error) console.error("[taste-change] feed-cache-wipe failed kind=settings", error.message)
-    else await this.resetList()
   }
 
   // ── Inside ─────────────────────────────────────────────────────────────────
