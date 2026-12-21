@@ -1,0 +1,107 @@
+{
+ "nightly: expiry": {
+  "a": {
+   "alreadyExpired": "c:-4325m e:-2d s:- k:-",
+   "dismissedOld": "c:-4325m e:+30d s:-4325m k:-4325m",
+   "inside": "c:-4315m e:+30d s:- k:-",
+   "outside": "c:-4325m e:now s:- k:-",
+   "seenOld": "c:-4325m e:+30d s:-4325m k:-",
+   "soon": "c:-4325m e:now s:- k:-"
+  },
+  "b": {
+   "inside": "c:-4315m e:+30d s:- k:-",
+   "outside": "c:-4325m e:now s:- k:-"
+  },
+  "status": 200
+ },
+ "nightly: expiry fails": {
+  "answer": {
+   "body": {
+    "error": "An unexpected error occurred"
+   },
+   "status": 500
+  },
+  "rows": {
+   "old": "c:-40d e:-43205m s:- k:-",
+   "outside": "c:-4325m e:+30d s:- k:-"
+  }
+ },
+ "nightly: expiry of 1100": {
+  "expiredAtLeast1100": true,
+  "states": {
+   "c:-4325m e:now s:- k:-": 1100
+  },
+  "status": 200
+ },
+ "nightly: prune": {
+  "rows": {
+   "dismissed": "c:-40d e:-43205m s:-35d k:-35d",
+   "inside": "c:-40d e:-43195m s:- k:-",
+   "liked": "c:-40d e:-43205m s:-35d k:-",
+   "passed": "c:-40d e:-43205m s:-35d k:-",
+   "saved": "c:-40d e:-43205m s:-35d k:-",
+   "skipOnly": "c:-40d e:-43205m s:- k:-35d"
+  },
+  "status": 200
+ },
+ "nightly: prune fails": {
+  "answer": {
+   "body": {
+    "deleted": 0,
+    "expired": 0,
+    "success": true
+   },
+   "status": 200
+  },
+  "rows": {
+   "dismissed": "c:-40d e:-43205m s:-35d k:-35d",
+   "inside": "c:-40d e:-43195m s:- k:-",
+   "liked": "c:-40d e:-43205m s:-35d k:-",
+   "outside": "c:-40d e:-43205m s:- k:-",
+   "passed": "c:-40d e:-43205m s:-35d k:-",
+   "saved": "c:-40d e:-43205m s:-35d k:-",
+   "seenNoVerdict": "c:-40d e:-43205m s:-35d k:-",
+   "skipOnly": "c:-40d e:-43205m s:- k:-35d",
+   "undone": "c:-40d e:-43205m s:-35d k:-",
+   "unseenLiked": "c:-40d e:-43205m s:- k:-"
+  }
+ },
+ "paging: exclusions": {
+  "errors": [
+   null,
+   null
+  ],
+  "requests": {
+   "recommendation_cache GET": 4
+  },
+  "seen": 1100,
+  "skipped": 1100
+ },
+ "paging: history": {
+  "beyond": {
+   "hasMore": false,
+   "n": 0
+  },
+  "boundary": {
+   "hasMore": false,
+   "n": 100
+  },
+  "first": {
+   "hasMore": true,
+   "n": 50
+  },
+  "past": {
+   "hasMore": false,
+   "n": 50
+  }
+ },
+ "paging: pass-cut": {
+  "cutIsAFunction": true,
+  "requests": {
+   "recommendation_cache GET": 2
+  }
+ },
+ "paging: stats": {
+  "totalDiscovered": 1100
+ }
+}

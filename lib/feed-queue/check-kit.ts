@@ -125,7 +125,6 @@ export const kit = {
 
 // ── Calling routes ───────────────────────────────────────────────────────────
 
-type Handler = (req: Request, ...rest: never[]) => Promise<Response>
 export interface Answer { status: number; body: unknown }
 
 /** Call a route handler as the signed-in `kit.userId` would (same-origin, JSON). */
@@ -141,7 +140,6 @@ export async function call(handler: unknown, method: string, url: string, body?:
   try { parsed = text ? JSON.parse(text) : null } catch { /* plain text */ }
   return { status: res.status, body: parsed }
 }
-export type { Handler }
 
 // ── Users, artists and rows ──────────────────────────────────────────────────
 

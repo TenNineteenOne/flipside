@@ -1,0 +1,918 @@
+{
+ "action: dismiss on a dismissed row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [],
+  "inHistory": [
+   "dismissed"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1,
+   "saves GET": 1
+  },
+  "row": "c:now e:+30d s:now k:now",
+  "saves": 0
+ },
+ "action: dismiss on a expired row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [],
+  "inHistory": [
+   "dismissed"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1,
+   "saves GET": 1
+  },
+  "row": "c:now e:-1d s:now k:now",
+  "saves": 0
+ },
+ "action: dismiss on a live row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [],
+  "inHistory": [
+   "dismissed"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1,
+   "saves GET": 1
+  },
+  "row": "c:now e:+30d s:now k:now",
+  "saves": 0
+ },
+ "action: dismiss on a missing row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [],
+  "inHistory": [],
+  "requests": {
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1
+  },
+  "row": "gone",
+  "saves": 0
+ },
+ "action: like on a dismissed row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [
+   "thumbs_up"
+  ],
+  "inHistory": [
+   "thumbs_up"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1,
+   "saves GET": 1
+  },
+  "row": "c:now e:+30d s:now k:-1d",
+  "saves": 0
+ },
+ "action: like on a expired row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [
+   "thumbs_up"
+  ],
+  "inHistory": [
+   "thumbs_up"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1,
+   "saves GET": 1
+  },
+  "row": "c:now e:-1d s:now k:-",
+  "saves": 0
+ },
+ "action: like on a live row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [
+   "thumbs_up"
+  ],
+  "inHistory": [
+   "thumbs_up"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1,
+   "saves GET": 1
+  },
+  "row": "c:now e:+30d s:now k:-",
+  "saves": 0
+ },
+ "action: like on a missing row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [
+   "thumbs_up"
+  ],
+  "inHistory": [],
+  "requests": {
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1
+  },
+  "row": "gone",
+  "saves": 0
+ },
+ "action: pass on a dismissed row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [
+   "thumbs_down"
+  ],
+  "inHistory": [
+   "thumbs_down"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1,
+   "saves GET": 1
+  },
+  "row": "c:now e:+30d s:now k:-1d",
+  "saves": 0
+ },
+ "action: pass on a expired row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [
+   "thumbs_down"
+  ],
+  "inHistory": [
+   "thumbs_down"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1,
+   "saves GET": 1
+  },
+  "row": "c:now e:-1d s:now k:-",
+  "saves": 0
+ },
+ "action: pass on a live row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [
+   "thumbs_down"
+  ],
+  "inHistory": [
+   "thumbs_down"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1,
+   "saves GET": 1
+  },
+  "row": "c:now e:+30d s:now k:-",
+  "saves": 0
+ },
+ "action: pass on a missing row": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [
+   "thumbs_down"
+  ],
+  "inHistory": [],
+  "requests": {
+   "recommendation_cache GET": 1,
+   "rpc/rpc_record_feedback_v2 POST": 1
+  },
+  "row": "gone",
+  "saves": 0
+ },
+ "action: returnToFeed on a dismissed row": {
+  "answer": {
+   "body": null,
+   "status": 204
+  },
+  "feedback": [],
+  "inHistory": [],
+  "requests": {
+   "recommendation_cache GET": 1,
+   "recommendation_cache PATCH": 1,
+   "rpc/rpc_clear_dismiss_v2 POST": 1
+  },
+  "row": "c:now e:+30d s:- k:-",
+  "saves": 0
+ },
+ "action: returnToFeed on a expired row": {
+  "answer": {
+   "body": null,
+   "status": 204
+  },
+  "feedback": [],
+  "inHistory": [],
+  "requests": {
+   "recommendation_cache GET": 1,
+   "recommendation_cache PATCH": 1,
+   "rpc/rpc_clear_dismiss_v2 POST": 1
+  },
+  "row": "c:now e:+30d s:- k:-",
+  "saves": 0
+ },
+ "action: returnToFeed on a live row": {
+  "answer": {
+   "body": null,
+   "status": 204
+  },
+  "feedback": [],
+  "inHistory": [],
+  "requests": {
+   "recommendation_cache GET": 1,
+   "recommendation_cache PATCH": 1,
+   "rpc/rpc_clear_dismiss_v2 POST": 1
+  },
+  "row": "c:now e:+30d s:- k:-",
+  "saves": 0
+ },
+ "action: returnToFeed on a missing row": {
+  "answer": {
+   "body": null,
+   "status": 204
+  },
+  "feedback": [],
+  "inHistory": [],
+  "requests": {
+   "recommendation_cache GET": 1,
+   "recommendation_cache PATCH": 1,
+   "rpc/rpc_clear_dismiss_v2 POST": 1
+  },
+  "row": "gone",
+  "saves": 0
+ },
+ "action: save on a dismissed row": {
+  "answer": {
+   "body": {
+    "playlistId": null,
+    "saved": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [],
+  "inHistory": [
+   "dismissed"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 2,
+   "recommendation_cache PATCH": 1,
+   "saves GET": 2,
+   "saves POST": 1
+  },
+  "row": "c:now e:+30d s:now k:-1d",
+  "saves": 1
+ },
+ "action: save on a expired row": {
+  "answer": {
+   "body": {
+    "playlistId": null,
+    "saved": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [],
+  "inHistory": [
+   "skip"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 2,
+   "recommendation_cache PATCH": 1,
+   "saves GET": 2,
+   "saves POST": 1
+  },
+  "row": "c:now e:-1d s:now k:-",
+  "saves": 1
+ },
+ "action: save on a live row": {
+  "answer": {
+   "body": {
+    "playlistId": null,
+    "saved": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [],
+  "inHistory": [
+   "skip"
+  ],
+  "requests": {
+   "feedback GET": 1,
+   "recommendation_cache GET": 2,
+   "recommendation_cache PATCH": 1,
+   "saves GET": 2,
+   "saves POST": 1
+  },
+  "row": "c:now e:+30d s:now k:-",
+  "saves": 1
+ },
+ "action: save on a missing row": {
+  "answer": {
+   "body": {
+    "playlistId": null,
+    "saved": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "feedback": [],
+  "inHistory": [],
+  "requests": {
+   "recommendation_cache GET": 2,
+   "recommendation_cache PATCH": 1,
+   "saves GET": 1,
+   "saves POST": 1
+  },
+  "row": "gone",
+  "saves": 1
+ },
+ "action: undo a like": {
+  "feedback": [
+   "thumbs_up (undone)"
+  ],
+  "row": "c:now e:+30d s:now k:-",
+  "undo": {
+   "body": null,
+   "status": 204
+  }
+ },
+ "action: unknown artist": {
+  "like": {
+   "body": {
+    "error": "Artist not found"
+   },
+   "status": 404
+  },
+  "save": {
+   "body": {
+    "error": "Artist not found"
+   },
+   "status": 404
+  }
+ },
+ "action: unsave": {
+  "row": "c:now e:+30d s:now k:-",
+  "un": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  }
+ },
+ "cap: 59 live rows pass": {
+  "answer": {
+   "body": {
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
+   },
+   "status": 503
+  },
+  "lastGeneratedAt": "now"
+ },
+ "cap: 60 live rows stop at 429 before the cooldown is claimed": {
+  "answer": {
+   "body": {
+    "error": "Your discovery queue is full. Please review some artists before generating more."
+   },
+   "status": 429
+  },
+  "lastGeneratedAt": "-"
+ },
+ "cap: an expired row does not count": {
+  "answer": {
+   "body": {
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
+   },
+   "status": 503
+  },
+  "lastGeneratedAt": "now"
+ },
+ "cap: cooldown": {
+  "first": {
+   "body": {
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
+   },
+   "status": 503
+  },
+  "lastGeneratedAt": "now",
+  "second": {
+   "body": {
+    "error": "Please wait before generating more recommendations"
+   },
+   "status": 429
+  }
+ },
+ "cap: D5: 60 rows that Underground only hides still count": {
+  "answer": {
+   "body": {
+    "error": "Your discovery queue is full. Please review some artists before generating more."
+   },
+   "status": 429
+  },
+  "lastGeneratedAt": "-",
+  "unratedFeed": 0
+ },
+ "cap: D8: a failed count lets the build go on": {
+  "answer": {
+   "body": {
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
+   },
+   "status": 503
+  },
+  "lastGeneratedAt": "now"
+ },
+ "cap: met and dismissed rows do not count": {
+  "answer": {
+   "body": {
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
+   },
+   "status": 503
+  },
+  "lastGeneratedAt": "now"
+ },
+ "cap: Regenerate skips the cap": {
+  "answer": {
+   "body": {
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
+   },
+   "status": 503
+  },
+  "lastGeneratedAt": "now"
+ },
+ "genres: change": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "list": null,
+  "requests": {
+   "recommendation_cache DELETE": 1,
+   "users GET": 1,
+   "users PATCH": 2
+  },
+  "rows": {
+   "dismissed": "c:now e:+30d s:-2d k:-2d",
+   "met": "c:now e:+30d s:-1d k:-"
+  }
+ },
+ "genres: D1 open cards": {
+  "answers": {
+   "dismiss": {
+    "body": {
+     "success": true
+    },
+    "status": 200
+   },
+   "like": {
+    "body": {
+     "success": true
+    },
+    "status": 200
+   },
+   "saved": {
+    "body": {
+     "playlistId": null,
+     "saved": true,
+     "success": true
+    },
+    "status": 200
+   }
+  },
+  "feedback": [
+   "thumbs_up"
+  ],
+  "history": [
+   "met:skip",
+   "dismissed:dismissed"
+  ],
+  "rows": {
+   "dismissed": "c:now e:+30d s:-2d k:-2d",
+   "met": "c:now e:+30d s:-1d k:-"
+  },
+  "saves": 1
+ },
+ "genres: D4 stale save": {
+  "edit": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "genres": [
+   "rock"
+  ],
+  "rows": {
+   "dismissed": "c:now e:+30d s:-2d k:-2d",
+   "met": "c:now e:+30d s:-1d k:-"
+  },
+  "stale": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  }
+ },
+ "genres: no wipe for a fame change only": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "list": [
+   "waiting1",
+   "waiting2",
+   "expired"
+  ],
+  "rows": {
+   "dismissed": "c:now e:+30d s:-2d k:-2d",
+   "expired": "c:now e:-1d s:- k:-",
+   "met": "c:now e:+30d s:-1d k:-",
+   "waiting1": "c:now e:+30d s:- k:-",
+   "waiting2": "c:now e:+30d s:- k:-"
+  }
+ },
+ "genres: no wipe for the same genres": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "list": [
+   "waiting1",
+   "waiting2",
+   "expired"
+  ],
+  "rows": {
+   "dismissed": "c:now e:+30d s:-2d k:-2d",
+   "expired": "c:now e:-1d s:- k:-",
+   "met": "c:now e:+30d s:-1d k:-",
+   "waiting1": "c:now e:+30d s:- k:-",
+   "waiting2": "c:now e:+30d s:- k:-"
+  }
+ },
+ "genres: no wipe for the same genres with a retired tag dropped (#243, D4)": {
+  "answer": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "list": [
+   "waiting1",
+   "waiting2",
+   "expired"
+  ],
+  "rows": {
+   "dismissed": "c:now e:+30d s:-2d k:-2d",
+   "expired": "c:now e:-1d s:- k:-",
+   "met": "c:now e:+30d s:-1d k:-",
+   "waiting1": "c:now e:+30d s:- k:-",
+   "waiting2": "c:now e:+30d s:- k:-"
+  }
+ },
+ "list: fill and stability": {
+  "afterFiveRated": [
+   "r05",
+   "r06",
+   "r07",
+   "r08",
+   "r09",
+   "r10",
+   "r11",
+   "r12",
+   "r13",
+   "r14",
+   "r15",
+   "r16",
+   "r17",
+   "r18",
+   "r19"
+  ],
+  "first": [
+   "r00",
+   "r01",
+   "r02",
+   "r03",
+   "r04",
+   "r05",
+   "r06",
+   "r07",
+   "r08",
+   "r09",
+   "r10",
+   "r11",
+   "r12",
+   "r13",
+   "r14",
+   "r15",
+   "r16",
+   "r17",
+   "r18",
+   "r19"
+  ],
+  "list": [
+   "r00",
+   "r01",
+   "r02",
+   "r03",
+   "r04",
+   "r05",
+   "r06",
+   "r07",
+   "r08",
+   "r09",
+   "r10",
+   "r11",
+   "r12",
+   "r13",
+   "r14",
+   "r15",
+   "r16",
+   "r17",
+   "r18",
+   "r19"
+  ],
+  "listAfterFirst": [
+   "r00",
+   "r01",
+   "r02",
+   "r03",
+   "r04",
+   "r05",
+   "r06",
+   "r07",
+   "r08",
+   "r09",
+   "r10",
+   "r11",
+   "r12",
+   "r13",
+   "r14",
+   "r15",
+   "r16",
+   "r17",
+   "r18",
+   "r19"
+  ],
+  "requests": {
+   "artists GET": 2,
+   "recommendation_cache GET": 3,
+   "users GET": 2,
+   "users PATCH": 1
+  }
+ },
+ "list: filling": {
+  "after": [
+   "r00",
+   "r01",
+   "r02",
+   "late"
+  ],
+  "before": [
+   "r00",
+   "r01",
+   "r02"
+  ],
+  "list": [
+   "r00",
+   "r01",
+   "r02",
+   "late"
+  ]
+ },
+ "list: keep": {
+  "filling": false,
+  "ids": [
+   "r00",
+   "r01",
+   "r02",
+   "r03",
+   "r04",
+   "r05",
+   "r06",
+   "r07",
+   "r08",
+   "r09",
+   "r10",
+   "r11",
+   "r12",
+   "r13",
+   "r14",
+   "r15",
+   "r16",
+   "r17",
+   "r18",
+   "r19"
+  ],
+  "list": [
+   "r00",
+   "r01",
+   "r02",
+   "r03",
+   "r04",
+   "r05",
+   "r06",
+   "r07",
+   "r08",
+   "r09",
+   "r10",
+   "r11",
+   "r12",
+   "r13",
+   "r14",
+   "r15",
+   "r16",
+   "r17",
+   "r18",
+   "r19"
+  ],
+  "unrated": [
+   "r13",
+   "r14",
+   "r15",
+   "r16",
+   "r17",
+   "r18",
+   "r19"
+  ]
+ },
+ "list: new list from the unrated plus the reserve": {
+  "cards": [
+   "r13",
+   "r14",
+   "r15",
+   "r16",
+   "r17",
+   "r18",
+   "r19",
+   "r20",
+   "r21",
+   "r22",
+   "r23",
+   "r24"
+  ],
+  "list": [
+   "r13",
+   "r14",
+   "r15",
+   "r16",
+   "r17",
+   "r18",
+   "r19",
+   "r20",
+   "r21",
+   "r22",
+   "r23",
+   "r24"
+  ]
+ },
+ "list: partial read": {
+  "cards": [
+   "baked1",
+   "baked2"
+  ],
+  "list": null
+ },
+ "list: reset mid-read": {
+  "cards": [
+   "r00",
+   "r01",
+   "r02",
+   "new1"
+  ],
+  "list": [
+   "r00",
+   "r01",
+   "r02",
+   "new1"
+  ],
+  "requests": {
+   "recommendation_cache GET": 3,
+   "users GET": 2,
+   "users PATCH": 2
+  },
+  "resets": 1
+ },
+ "list: underground": {
+  "after": [
+   "quiet1",
+   "quiet2"
+  ],
+  "cards": [
+   "quiet1",
+   "quiet2"
+  ],
+  "list": [
+   "quiet1",
+   "quiet2"
+  ]
+ },
+ "states: Feed read": {
+  "cards": [
+   "waiting1",
+   "waiting2"
+  ],
+  "list": [
+   "waiting1",
+   "waiting2"
+  ],
+  "requests": {
+   "artists GET": 1,
+   "recommendation_cache GET": 1,
+   "users GET": 1,
+   "users PATCH": 1
+  },
+  "rows": {
+   "dismissed": "c:now e:+30d s:-1d k:-1d",
+   "expired": "c:now e:-1d s:- k:-",
+   "met": "c:now e:+30d s:-1d k:-",
+   "skipOnly": "c:now e:+30d s:- k:-1d",
+   "waiting1": "c:now e:+30d s:- k:-",
+   "waiting2": "c:now e:+30d s:- k:-"
+  }
+ },
+ "states: listed expiry and delete": {
+  "afterDelete": [
+   "a",
+   "c"
+  ],
+  "afterExpiry": [
+   "a",
+   "b",
+   "c"
+  ],
+  "list": [
+   "a",
+   "c"
+  ]
+ }
+}

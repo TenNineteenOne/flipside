@@ -1,0 +1,1075 @@
+{
+ "generate: append": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "response": {
+   "list": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "requests": {
+    "recommendation_cache GET": 3,
+    "recommendation_cache HEAD": 1,
+    "recommendation_cache POST": 1,
+    "users GET": 2,
+    "users PATCH": 1
+   },
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "settled": {
+   "list": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "requests": {
+    "recommendation_cache GET": 2,
+    "recommendation_cache POST": 1
+   },
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n10": "c:now e:+30d s:- k:-",
+    "n11": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "n5": "c:now e:+30d s:- k:-",
+    "n6": "c:now e:+30d s:- k:-",
+    "n7": "c:now e:+30d s:- k:-",
+    "n8": "c:now e:+30d s:- k:-",
+    "n9": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  }
+ },
+ "generate: resurface": {
+  "answer": {
+   "body": {
+    "count": 4,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "response": {
+   "list": null,
+   "requests": {
+    "recommendation_cache GET": 4,
+    "recommendation_cache HEAD": 1,
+    "recommendation_cache PATCH": 2,
+    "recommendation_cache POST": 1,
+    "users GET": 2,
+    "users PATCH": 1
+   },
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:-7d e:+30d s:-6d k:-",
+    "n2": "c:-9d e:+30d s:-8d k:-",
+    "n3": "c:-9d e:+30d s:-8d k:-8d",
+    "n4": "c:-9d e:+30d s:-8d k:-",
+    "n5": "c:-9d e:+30d s:-8d k:-",
+    "n6": "c:now e:+30d s:- k:-",
+    "n7": "c:now e:+30d s:- k:-",
+    "n8": "c:now e:+30d s:- k:-",
+    "n9": "c:now e:+30d s:- k:-"
+   }
+  },
+  "settled": {
+   "list": null,
+   "requests": {
+    "recommendation_cache GET": 1
+   },
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:-7d e:+30d s:-6d k:-",
+    "n2": "c:-9d e:+30d s:-8d k:-",
+    "n3": "c:-9d e:+30d s:-8d k:-8d",
+    "n4": "c:-9d e:+30d s:-8d k:-",
+    "n5": "c:-9d e:+30d s:-8d k:-",
+    "n6": "c:now e:+30d s:- k:-",
+    "n7": "c:now e:+30d s:- k:-",
+    "n8": "c:now e:+30d s:- k:-",
+    "n9": "c:now e:+30d s:- k:-"
+   }
+  }
+ },
+ "race: account deleted during after()": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "rows": {}
+ },
+ "race: colour pass vs rewrite": {
+  "a": {
+   "artist_color": "#336699",
+   "genres": [
+    "indie"
+   ],
+   "id": "a",
+   "imageUrl": "https://img.example.com/a.jpg",
+   "name": "a",
+   "popularity": 30,
+   "topTracks": [
+    {
+     "albumImageUrl": null,
+     "albumName": "Album",
+     "durationMs": 30000,
+     "id": "it-a",
+     "name": "a preview",
+     "previewUrl": "https://audio.example.com/a.m4a",
+     "source": "itunes",
+     "spotifyTrackId": null
+    }
+   ]
+  }
+ },
+ "race: D11 genre change during a build": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "list": null,
+  "rows": {
+   "n0": "c:now e:+30d s:- k:-",
+   "n1": "c:now e:+30d s:- k:-",
+   "n2": "c:now e:+30d s:- k:-",
+   "n3": "c:now e:+30d s:- k:-",
+   "n4": "c:now e:+30d s:- k:-",
+   "n5": "c:now e:+30d s:- k:-",
+   "n6": "c:now e:+30d s:- k:-",
+   "n7": "c:now e:+30d s:- k:-",
+   "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+   "oMet": "c:-2d e:+30d s:-1d k:-"
+  }
+ },
+ "race: D7 rate new cards": {
+  "afterRating": {
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:now k:-",
+    "n1": "c:now e:+30d s:now k:-",
+    "n2": "c:now e:+30d s:now k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "final": {
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:now k:-",
+    "n1": "c:now e:+30d s:now k:-",
+    "n2": "c:now e:+30d s:now k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "n5": "c:now e:+30d s:- k:-",
+    "n6": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "rated": [
+   "n0",
+   "n1",
+   "n2"
+  ]
+ },
+ "race: D9 colour pass read fails": {
+  "colour": null
+ },
+ "race: rating during a replace": {
+  "afterResponse": {
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:+30d s:now k:-",
+    "o2": "c:-1d e:+30d s:now k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "answer": {
+   "body": {
+    "count": 3,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "final": {
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:+30d s:now k:-",
+    "o2": "c:-1d e:+30d s:now k:-",
+    "o3": "c:-1d e:now s:now k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  }
+ },
+ "race: Return to Feed during a replace": {
+  "afterResponse": {
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:now e:+30d s:- k:-",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "answer": {
+   "body": {
+    "count": 3,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "final": {
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:now e:+30d s:- k:-",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  }
+ },
+ "race: two Regenerates": {
+  "afterA": {
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "afterB": {
+   "list": null,
+   "rows": {
+    "m0": "c:now e:+30d s:- k:-",
+    "m1": "c:now e:+30d s:- k:-",
+    "m2": "c:now e:+30d s:- k:-",
+    "m3": "c:now e:+30d s:- k:-",
+    "m4": "c:now e:+30d s:- k:-",
+    "n0": "c:now e:now s:- k:-",
+    "n1": "c:now e:now s:- k:-",
+    "n2": "c:now e:now s:- k:-",
+    "n3": "c:now e:now s:- k:-",
+    "n4": "c:now e:now s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "afterBgA": {
+   "list": null,
+   "rows": {
+    "m0": "c:now e:+30d s:- k:-",
+    "m1": "c:now e:+30d s:- k:-",
+    "m2": "c:now e:+30d s:- k:-",
+    "m3": "c:now e:+30d s:- k:-",
+    "m4": "c:now e:+30d s:- k:-",
+    "n0": "c:now e:now s:- k:-",
+    "n1": "c:now e:now s:- k:-",
+    "n2": "c:now e:now s:- k:-",
+    "n3": "c:now e:now s:- k:-",
+    "n4": "c:now e:now s:- k:-",
+    "n5": "c:now e:+30d s:- k:-",
+    "n6": "c:now e:+30d s:- k:-",
+    "n7": "c:now e:+30d s:- k:-",
+    "n8": "c:now e:+30d s:- k:-",
+    "n9": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "final": {
+   "list": null,
+   "rows": {
+    "m0": "c:now e:+30d s:- k:-",
+    "m1": "c:now e:+30d s:- k:-",
+    "m2": "c:now e:+30d s:- k:-",
+    "m3": "c:now e:+30d s:- k:-",
+    "m4": "c:now e:+30d s:- k:-",
+    "m5": "c:now e:+30d s:- k:-",
+    "m6": "c:now e:+30d s:- k:-",
+    "m7": "c:now e:+30d s:- k:-",
+    "m8": "c:now e:+30d s:- k:-",
+    "m9": "c:now e:+30d s:- k:-",
+    "n0": "c:now e:now s:- k:-",
+    "n1": "c:now e:now s:- k:-",
+    "n2": "c:now e:now s:- k:-",
+    "n3": "c:now e:now s:- k:-",
+    "n4": "c:now e:now s:- k:-",
+    "n5": "c:now e:+30d s:- k:-",
+    "n6": "c:now e:+30d s:- k:-",
+    "n7": "c:now e:+30d s:- k:-",
+    "n8": "c:now e:+30d s:- k:-",
+    "n9": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "first": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "second": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  }
+ },
+ "race: weekly job during a visit": {
+  "afterJob": {
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n10": "c:now e:+30d s:- k:-",
+    "n11": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "n5": "c:now e:+30d s:- k:-",
+    "n6": "c:now e:+30d s:- k:-",
+    "n7": "c:now e:+30d s:- k:-",
+    "n8": "c:now e:+30d s:- k:-",
+    "n9": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "firstCards": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "like": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2",
+   "n3",
+   "n4",
+   "n5",
+   "n6",
+   "n7",
+   "n8",
+   "n9",
+   "n10",
+   "n11"
+  ],
+  "rowAfterLike": "c:-1d e:now s:now k:-"
+ },
+ "regenerate: D6 requeue only": {
+  "answer": {
+   "body": {
+    "count": 0,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "response": {
+   "list": null,
+   "requests": {
+    "recommendation_cache GET": 3,
+    "recommendation_cache PATCH": 6,
+    "users GET": 2,
+    "users PATCH": 2
+   },
+   "rows": {
+    "n0": "c:-1d e:now s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "n5": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "settled": {
+   "list": null,
+   "requests": {
+    "recommendation_cache GET": 2,
+    "recommendation_cache HEAD": 1,
+    "recommendation_cache PATCH": 1
+   },
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "n5": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  }
+ },
+ "regenerate: D8": {
+  "countFails": {
+   "answer": {
+    "body": {
+     "count": 5,
+     "pending": true,
+     "success": true
+    },
+    "status": 200
+   },
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n10": "c:now e:+30d s:- k:-",
+    "n11": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "n5": "c:now e:+30d s:- k:-",
+    "n6": "c:now e:+30d s:- k:-",
+    "n7": "c:now e:+30d s:- k:-",
+    "n8": "c:now e:+30d s:- k:-",
+    "n9": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "resetFails": {
+   "answer": {
+    "body": {
+     "count": 5,
+     "pending": true,
+     "success": true
+    },
+    "status": 200
+   },
+   "list": [
+    "o1",
+    "o2",
+    "o3"
+   ]
+  }
+ },
+ "regenerate: empty": {
+  "answer": {
+   "body": {
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
+   },
+   "status": 503
+  },
+  "response": {
+   "list": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "requests": {
+    "recommendation_cache GET": 2,
+    "users GET": 3,
+    "users PATCH": 1
+   },
+   "rows": {
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "settled": {
+   "list": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "requests": {
+    "recommendation_cache GET": 1
+   },
+   "rows": {
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  }
+ },
+ "regenerate: failed": {
+  "a read the engine needs fails and the build throws (the cooldown stays burned)": {
+   "answer": {
+    "body": {
+     "error": "Recommendation generation failed"
+    },
+    "status": 500
+   },
+   "lastGeneratedAt": "now",
+   "response": {
+    "list": [
+     "o1",
+     "o2",
+     "o3"
+    ],
+    "requests": {
+     "recommendation_cache GET": 2,
+     "users GET": 3,
+     "users PATCH": 1
+    },
+    "rows": {
+     "o1": "c:-1d e:+30d s:- k:-",
+     "o2": "c:-1d e:+30d s:- k:-",
+     "o3": "c:-1d e:+30d s:- k:-",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+     "oExpired": "c:-5d e:-1d s:- k:-",
+     "oMet": "c:-2d e:+30d s:-1d k:-"
+    }
+   },
+   "settled": {
+    "list": [
+     "o1",
+     "o2",
+     "o3"
+    ],
+    "requests": {},
+    "rows": {
+     "o1": "c:-1d e:+30d s:- k:-",
+     "o2": "c:-1d e:+30d s:- k:-",
+     "o3": "c:-1d e:+30d s:- k:-",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+     "oExpired": "c:-5d e:-1d s:- k:-",
+     "oMet": "c:-2d e:+30d s:-1d k:-"
+    }
+   }
+  },
+  "the cooldown read fails, so nothing is written": {
+   "answer": {
+    "body": {
+     "count": 0,
+     "pending": true,
+     "success": true
+    },
+    "status": 200
+   },
+   "lastGeneratedAt": "now",
+   "response": {
+    "list": [
+     "o1",
+     "o2",
+     "o3"
+    ],
+    "requests": {
+     "recommendation_cache GET": 3,
+     "users GET": 2,
+     "users PATCH": 1
+    },
+    "rows": {
+     "o1": "c:-1d e:+30d s:- k:-",
+     "o2": "c:-1d e:+30d s:- k:-",
+     "o3": "c:-1d e:+30d s:- k:-",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+     "oExpired": "c:-5d e:-1d s:- k:-",
+     "oMet": "c:-2d e:+30d s:-1d k:-"
+    }
+   },
+   "settled": {
+    "list": [
+     "o1",
+     "o2",
+     "o3"
+    ],
+    "requests": {
+     "recommendation_cache GET": 2
+    },
+    "rows": {
+     "o1": "c:-1d e:+30d s:- k:-",
+     "o2": "c:-1d e:+30d s:- k:-",
+     "o3": "c:-1d e:+30d s:- k:-",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+     "oExpired": "c:-5d e:-1d s:- k:-",
+     "oMet": "c:-2d e:+30d s:-1d k:-"
+    }
+   }
+  },
+  "the insert fails": {
+   "answer": {
+    "body": {
+     "count": 0,
+     "pending": true,
+     "success": true
+    },
+    "status": 200
+   },
+   "lastGeneratedAt": "now",
+   "response": {
+    "list": [
+     "o1",
+     "o2",
+     "o3"
+    ],
+    "requests": {
+     "recommendation_cache GET": 3,
+     "recommendation_cache POST": 1,
+     "users GET": 2,
+     "users PATCH": 1
+    },
+    "rows": {
+     "o1": "c:-1d e:+30d s:- k:-",
+     "o2": "c:-1d e:+30d s:- k:-",
+     "o3": "c:-1d e:+30d s:- k:-",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+     "oExpired": "c:-5d e:-1d s:- k:-",
+     "oMet": "c:-2d e:+30d s:-1d k:-"
+    }
+   },
+   "settled": {
+    "list": [
+     "o1",
+     "o2",
+     "o3"
+    ],
+    "requests": {
+     "recommendation_cache GET": 2,
+     "recommendation_cache POST": 1
+    },
+    "rows": {
+     "o1": "c:-1d e:+30d s:- k:-",
+     "o2": "c:-1d e:+30d s:- k:-",
+     "o3": "c:-1d e:+30d s:- k:-",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+     "oExpired": "c:-5d e:-1d s:- k:-",
+     "oMet": "c:-2d e:+30d s:-1d k:-"
+    }
+   }
+  }
+ },
+ "regenerate: full": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "response": {
+   "list": null,
+   "requests": {
+    "recommendation_cache GET": 3,
+    "recommendation_cache PATCH": 1,
+    "recommendation_cache POST": 1,
+    "users GET": 2,
+    "users PATCH": 2
+   },
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "settled": {
+   "list": null,
+   "requests": {
+    "recommendation_cache GET": 2,
+    "recommendation_cache HEAD": 1,
+    "recommendation_cache POST": 1
+   },
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n10": "c:now e:+30d s:- k:-",
+    "n11": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "n3": "c:now e:+30d s:- k:-",
+    "n4": "c:now e:+30d s:- k:-",
+    "n5": "c:now e:+30d s:- k:-",
+    "n6": "c:now e:+30d s:- k:-",
+    "n7": "c:now e:+30d s:- k:-",
+    "n8": "c:now e:+30d s:- k:-",
+    "n9": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  }
+ },
+ "regenerate: source down": {
+  "answer": {
+   "body": {
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
+   },
+   "status": 503
+  },
+  "response": {
+   "list": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "requests": {
+    "recommendation_cache GET": 2,
+    "users GET": 3,
+    "users PATCH": 1
+   },
+   "rows": {
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "settled": {
+   "list": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "requests": {
+    "recommendation_cache GET": 1
+   },
+   "rows": {
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  }
+ },
+ "regenerate: thin": {
+  "answer": {
+   "body": {
+    "count": 3,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "response": {
+   "list": null,
+   "requests": {
+    "recommendation_cache GET": 3,
+    "recommendation_cache PATCH": 1,
+    "recommendation_cache POST": 1,
+    "users GET": 2,
+    "users PATCH": 2
+   },
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:now s:- k:-",
+    "o2": "c:-1d e:now s:- k:-",
+    "o3": "c:-1d e:now s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "settled": {
+   "list": null,
+   "requests": {
+    "recommendation_cache GET": 1,
+    "recommendation_cache HEAD": 1,
+    "recommendation_cache PATCH": 1
+   },
+   "rows": {
+    "n0": "c:now e:+30d s:- k:-",
+    "n1": "c:now e:+30d s:- k:-",
+    "n2": "c:now e:+30d s:- k:-",
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  }
+ },
+ "weekly: D3 failed build": {
+  "first": {
+   "answer": {
+    "body": {
+     "due": 1,
+     "failed": 1,
+     "refreshed": 0,
+     "success": true
+    },
+    "status": 200
+   },
+   "lastGeneratedAt": "now",
+   "list": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "rows": {
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "second": {
+   "answer": {
+    "body": {
+     "due": 0,
+     "failed": 0,
+     "refreshed": 0,
+     "success": true
+    },
+    "status": 200
+   },
+   "lastGeneratedAt": "now"
+  }
+ },
+ "weekly: full": {
+  "answer": {
+   "body": {
+    "due": 1,
+    "failed": 0,
+    "refreshed": 1,
+    "success": true
+   },
+   "status": 200
+  },
+  "lastGeneratedAt": "now",
+  "list": null,
+  "rows": {
+   "n0": "c:now e:+30d s:- k:-",
+   "n1": "c:now e:+30d s:- k:-",
+   "n10": "c:now e:+30d s:- k:-",
+   "n11": "c:now e:+30d s:- k:-",
+   "n2": "c:now e:+30d s:- k:-",
+   "n3": "c:now e:+30d s:- k:-",
+   "n4": "c:now e:+30d s:- k:-",
+   "n5": "c:now e:+30d s:- k:-",
+   "n6": "c:now e:+30d s:- k:-",
+   "n7": "c:now e:+30d s:- k:-",
+   "n8": "c:now e:+30d s:- k:-",
+   "n9": "c:now e:+30d s:- k:-",
+   "o1": "c:-1d e:now s:- k:-",
+   "o2": "c:-1d e:now s:- k:-",
+   "o3": "c:-1d e:now s:- k:-",
+   "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+   "oExpired": "c:-5d e:-1d s:- k:-",
+   "oMet": "c:-2d e:+30d s:-1d k:-"
+  }
+ },
+ "weekly: skipped": {
+  "generatedToday": {
+   "answer": {
+    "body": {
+     "due": 0,
+     "failed": 0,
+     "refreshed": 0,
+     "success": true
+    },
+    "status": 200
+   },
+   "lastGeneratedAt": "now",
+   "list": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "rows": {
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  },
+  "onboarding": {
+   "answer": {
+    "body": {
+     "due": 0,
+     "failed": 0,
+     "refreshed": 0,
+     "success": true
+    },
+    "status": 200
+   },
+   "lastGeneratedAt": "-",
+   "list": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "rows": {
+    "o1": "c:-1d e:+30d s:- k:-",
+    "o2": "c:-1d e:+30d s:- k:-",
+    "o3": "c:-1d e:+30d s:- k:-",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+    "oExpired": "c:-5d e:-1d s:- k:-",
+    "oMet": "c:-2d e:+30d s:-1d k:-"
+   }
+  }
+ },
+ "weekly: thin": {
+  "answer": {
+   "body": {
+    "due": 1,
+    "failed": 1,
+    "refreshed": 0,
+    "success": true
+   },
+   "status": 200
+  },
+  "lastGeneratedAt": "now",
+  "list": [
+   "o1",
+   "o2",
+   "o3"
+  ],
+  "rows": {
+   "n0": "c:now e:+30d s:- k:-",
+   "n1": "c:now e:+30d s:- k:-",
+   "n2": "c:now e:+30d s:- k:-",
+   "o1": "c:-1d e:+30d s:- k:-",
+   "o2": "c:-1d e:+30d s:- k:-",
+   "o3": "c:-1d e:+30d s:- k:-",
+   "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
+   "oExpired": "c:-5d e:-1d s:- k:-",
+   "oMet": "c:-2d e:+30d s:-1d k:-"
+  }
+ }
+}
