@@ -28,7 +28,8 @@ full-height card per artist in a vertical snap scroller.
 Preconditions:
 
 - An account that finished onboarding, with `fv seed <name> feed` run before `/feed` was opened (12 unrated cards, The Beatles first).
-- Desktop recipes below use 1440x900. Journeys: `feed-render`, `feed-triage`, `feed-save`.
+- Desktop recipes below use 1440x900. Journeys: `feed-render`, `feed-triage`, `feed-save`; on a `FV_FAKES=1` stack also `feed-phone` (swipes, scrolling, end page, Regenerate), `feed-tablet` (768x720, then a resize to the other layouts), `feed-keys` (desktop, see shortcuts.md) and `feed-offline` (failed ratings, saves, Undo and Regenerate).
+- Before moving Feed code between layouts, `python3 feed_shots.py take` on both commits and `compare` them (its docstring has the steps).
 
 - **Queue (desktop).** `queue = p.get_by_role("list", name="Artist queue")`; `queue.get_by_role("listitem")` counts 12. `pane = p.get_by_role("region", name="Selected artist")` shows `heading "The Beatles"`.
 - **Cards (phone, 390x844).** `p.get_by_role("article")` counts 12 and `p.get_by_role("heading", name="The Beatles")` is visible; `navigation "Main"` is the bottom tab bar.
@@ -55,4 +56,5 @@ Preconditions:
 - Previews and artwork are real iTunes URLs fetched at seed time. With no network at first seed, cards have no previews and the Feed drops them (the seed prints a WARNING and exits 3).
 - The weekly challenge strip is created on first Feed load (a `user_challenges` row); its text depends on the calendar week.
 - The artwork play button exists only where the rows are hidden: a Snap page under 410px tall, or 560px and wider and under 290px tall. At 932x430 the page is tall enough for the rows, so there is no artwork button there.
-- The tablet layout (640 to 899px wide, at least 680px tall) is not driven yet.
+- The tablet layout is 640 to 899px wide and at least 680px tall; `feed-tablet` drives it.
+- What the layouts do today that looks unintended, recorded by the journeys and `components/feed/feed-recorded.test.tsx` until someone decides: V1 the desktop queue only scrolls to the selected row on `j` / `k`, the tablet list always centres it; V2 only desktop announces the end state (`aria-live`); V3 only desktop shows "N of M left"; V4 the tablet list does not mark a saved artist; V5 only on the phone does selecting another artist without rating move playback on; V6 a swipe right on a liked card does nothing, the button and `l` take the like back; V7 turning on reduced motion mid-visit is only half followed (not driven); V8 after Regenerate from the phone's end page focus lands on the top bar's button; V9 if reading the new list fails after a Regenerate and nothing was rated, the Feed says "You've heard all 0." until its poll succeeds. V10 (found while writing `feed-phone`, not driven, as some tries go right): on the phone, scrolling away from the artist whose clip is loaded makes the player bar appear when playback does not follow (a paused clip, or the end page). The scroller gets shorter and `align()` in `feed-snap.tsx` acts on the page selected before: a swipe skipped an artist in 11 of 16 tries with a paused clip (0 of 24 with none), and a jump to the end page was thrown back now and then.
