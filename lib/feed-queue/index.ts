@@ -10,9 +10,10 @@
  * Not used by the app yet (#288). It copies the old code's behaviour, the parts to fix later included (F1 to F5 in
  * feed-queue.check.ts); feed-queue-parity.check.ts holds the two together until the old code goes.
  */
+import "server-only"
 import type { PostgrestError } from "@supabase/supabase-js"
 import type { CardArtist } from "@/lib/cards/card-artist"
-import { interleave, isRenderableRow, loadFeedCards } from "@/lib/cards/feed-cards"
+import { interleave, loadFeedCards } from "@/lib/cards/feed-cards"
 import { FEED_LOW, FEED_SIZE, nextFeedList } from "@/lib/feed/list"
 import { UNDERGROUND_MAX_POPULARITY } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
@@ -93,7 +94,7 @@ export class FeedQueue {
       const alive = new Set(listed.map((r) => r.artist_id)) // a deleted artist must not hold a place
       const onList = new Set(saved)
       const reserve = queued.filter((r) => !onList.has(r.artist_id) && !(capped && tooFamous(r)))
-      const rows = [...listed, ...reserve].filter(isRenderableRow)
+      const rows = [...listed, ...reserve]
       let partial = false // the preview cache could not be read: some cards are left out
       const cards = new Map((await loadFeedCards(this.supabase, rows, () => { partial = true })).map((c) => [c.id, c]))
       const unrated = new Set(rows.filter((r) => isUnrated(r) && cards.has(r.artist_id)).map((r) => r.artist_id))

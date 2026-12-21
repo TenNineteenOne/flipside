@@ -11,10 +11,8 @@ export const expiryFrom = (now: Date) => new Date(now.getTime() + 30 * DAY_MS).t
 type State = { seen_at: string | null; skip_at: string | null }
 
 export class QueueWriter {
-  /** Rows re-written that were already waiting (`write` does not count them as new). */
-  requeued = 0
-  /** A read or a write failed. */
-  failed = false
+  private requeuedCount = 0
+  private hasFailed = false
   /** One clock for the run: a replace tells the build's rows from older ones by created_at. */
   private readonly now = new Date()
   private readonly written = new Set<string>()
@@ -24,6 +22,16 @@ export class QueueWriter {
     private readonly userId: string,
     private readonly source: string,
   ) {}
+
+  /** Rows re-written so far that were already waiting (`write` does not count them as new). */
+  get requeued(): number {
+    return this.requeuedCount
+  }
+
+  /** Did a read or a write fail so far? */
+  get failed(): boolean {
+    return this.hasFailed
+  }
 
   /** Did this run write the artist? */
   has(artistId: string): boolean {
@@ -53,7 +61,7 @@ export class QueueWriter {
     // Without this read every item looks new, and could be written over a dismissal: write nothing (#175 F17).
     if (readErr) {
       console.error(`[engine] cooldown_read_error source=${this.source} err=${readErr.message}`)
-      this.failed = true
+      this.hasFailed = true
       return 0
     }
     const before = new Map<string, State>(known.map((r) => [r.artist_id, r]))
@@ -80,7 +88,7 @@ export class QueueWriter {
 
     const inserted = await this.insert(inserts)
     const { resurfaced, requeued } = await this.rewrite(rewrites)
-    this.requeued += requeued
+    this.requeuedCount += requeued
     if (resurfaced > 0 || requeued > 0) {
       console.log(`[engine] rewritten source=${this.source} resurfaced=${resurfaced} requeued=${requeued}`)
     }
@@ -98,7 +106,7 @@ export class QueueWriter {
     const { error } = await this.supabase.from("recommendation_cache").upsert(rows, { onConflict: "user_id,artist_id" })
     if (error) {
       console.error(`[engine] upsert_error source=${this.source} err=${error.message}`)
-      this.failed = true
+      this.hasFailed = true
       return 0
     }
     for (const row of rows) this.written.add(row.artist_id as string)
@@ -123,7 +131,7 @@ export class QueueWriter {
         const { data, error } = await (seenAt ? q.eq("seen_at", seenAt) : q.is("seen_at", null)).select("artist_id")
         if (error) {
           console.error(`[engine] rewrite_error source=${this.source} err=${error.message}`)
-          this.failed = true
+          this.hasFailed = true
           return
         }
         if (data.length === 0) return // rated meanwhile

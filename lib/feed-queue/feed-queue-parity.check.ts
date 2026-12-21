@@ -167,7 +167,7 @@ async function side(open: (userId: string) => Queue, c: Case) {
   const u = await newUser(c.fields)
   await c.seed(u)
   kit.clearCounts()
-  const answer = await c.run(open(u.id), u).then((value) => ({ value }), (err: Error) => ({ threw: err.message }))
+  const answer = await c.run(open(u.id), u).then((value) => ({ value }), (err: Error & { code?: string }) => ({ threw: err.message, code: err.code }))
   const requests = kit.requests.filter(c.only ?? ((r) => [CACHE, "users"].includes(r.table) || r.table.startsWith("rpc/")))
   const names = new Map(Object.entries(u.ids).map(([k, id]) => [id, k]))
   const plain = (v: unknown) =>
@@ -207,6 +207,7 @@ const seeded = (specs: Spec[], list?: string[]) => async (u: U) => {
   await seedRows(u, specs)
   if (list) await setList(u, list)
 }
+const nameless = (u: U, key: string) => admin.from(CACHE).update({ artist_data: { id: u.ids[key] } }).eq("user_id", u.id).eq("artist_id", u.ids[key])
 /** Every state a row can be in, `a` and `c` waiting. No key starts with "b": those names are the bystander's own. */
 const STATES: Spec[] = [
   { key: "a", created: -1, score: 0.9, image: IMG }, { key: "c", created: -1, score: 0.8, image: IMG, from: "x" },
@@ -242,6 +243,10 @@ describe("load", () => {
     ["Underground: loud ones hidden unless rated, 60 rows read", { fields: { fame_level: 0 }, seed: seeded([...many(59, (i) => ({ pop: i === 1 ? 50 : 51, score: 1 - i / 1000, seen: i === 0 ? -1 : null })), { key: "q1", score: 0.2 }, { key: "q2", score: 0.1 }, { key: "q3", score: 0.05 }], ["r00", "r01", "r02"]), run: load }],
     ["the user row is gone", { seed: async (u) => { await seedRows(u, many(2)); await admin.from("users").delete().eq("id", u.id) }, run: load }],
     ["a partial preview read never saves", { seed: seeded([{ key: "a" }, { key: "legacy", bare: true }]), run: (q) => (fail({ table: "artist_tracks_cache", method: "GET" }), q.load()) }],
+    ["a list of 20 with a card left out of a partial read is not filling", { seed: seeded(many(20, (i) => ({ bare: i === 5 })), many(20).map((s) => s.key)), run: (q) => (fail({ table: "artist_tracks_cache", method: "GET" }), q.load()) }],
+    ["8 of 20 unrated, but one has no card to show: a new list", { seed: seeded(many(25, (i) => (i < 12 ? { seen: -1 } : { bare: i === 15 })), many(20).map((s) => s.key)), run: load }],
+    ["a row without a name, on the list", { seed: async (u) => { await seeded(many(6), ["r00", "r01"])(u); await nameless(u, "r01") }, run: load }],
+    ["a row without a name in the reserve does not take the last place", { seed: async (u) => { await seeded(many(21), many(19).map((s) => s.key))(u); await nameless(u, "r19") }, run: load }],
     ["the list is reset between read and save", { seed: seeded(many(4), ["r00", "r01"]), run: (q, u) => (kit.before({ table: "users", method: "PATCH" }, () => Promise.resolve(setList(u, null))), q.load()) }],
     ["another tab saved a first list meanwhile", { seed: seeded(many(3)), run: (q, u) => (kit.before({ table: "users", method: "PATCH" }, () => Promise.resolve(setList(u, ["r02"]))), q.load()) }],
     ["the list keeps changing: 3 tries", { seed: seeded(many(3)), run: (q, u) => { let n = 0; kit.beforeEvery({ table: "users", method: "PATCH" }, () => Promise.resolve(setList(u, [`r0${n++ % 3}`]))); return q.load() } }],
@@ -332,6 +337,7 @@ describe("writer", () => {
     ["every row state, and new artists", (q, u) => wrote(q.writer("s"), u, ALL)],
     ["nothing to write", (q, u) => wrote(q.writer("s"), u, []).then(async (r) => [r, await wrote(q.writer("s"), u, ["n1"])])],
     ["the best score wins when an artist comes twice", (q, u) => { const w = q.writer("s"); return w.write([item(u, "n1", 0.2), item(u, "n1", 0.6), item(u, "n1", 0.4), item(u, "a", 0.3), item(u, "a", 0.1)]).then((n) => [n, w.requeued]) }],
+    ["the first wins when an artist comes twice with the same score", (q, u) => q.writer("s").write(["first", "second"].map((from) => ({ ...item(u, "n1"), why: { sourceArtists: [from], genres: [], friendBoost: [] } })))],
     ["an artist written earlier in the run is left out", async (q, u) => { const w = q.writer("s"); return [await wrote(w, u, ["n1", "a"]), await wrote(w, u, ["n1", "a", "n2", "c"]), await wrote(w, u, ["n1"])] }],
     ["a second run writes them all again", async (q, u) => [await wrote(q.writer("s"), u, ALL), await wrote(q.writer("t"), u, ALL)]],
     ["the read fails: nothing is written, and the run stays marked", async (q, u) => { const w = q.writer("s"); fail(read); const first = await wrote(w, u, ALL); kit.fails = []; return [first, await wrote(w, u, ["n3"]), await wrote(q.writer("t"), u, ["n1"])] }],
@@ -470,10 +476,13 @@ describe("paint", () => {
   const only = (r: Req) => r.table === CACHE
   const seed = async (u: U) => {
     // `paint` reads newest first: no two live rows of the same age, or the order of the writes is up to the database.
-    await seedRows(u, [...STATES, { key: "coloured", image: IMG }, { key: "default", image: IMG }, { key: "has", image: IMG }, { key: "noImage" }].map((r, i) => ({ ...r, created: -1 - i })))
-    for (const [key, color] of [["coloured", "#112233"], ["default", "#8b5cf6"], ["has", "#336699"]]) await admin.from("artists").update({ artist_color: color }).eq("id", u.ids[key])
-    const { data } = await admin.from(CACHE).select("artist_data").eq("user_id", u.id).eq("artist_id", u.ids.has).single()
-    await admin.from(CACHE).update({ artist_data: { ...data!.artist_data, artist_color: "#336699" } }).eq("user_id", u.id).eq("artist_id", u.ids.has)
+    await seedRows(u, [...STATES, { key: "coloured", image: IMG }, { key: "default", image: IMG }, { key: "has", image: IMG }, { key: "changed", image: IMG }, { key: "defaultNoImage" }, { key: "noImage" }].map((r, i) => ({ ...r, created: -1 - i })))
+    for (const [key, color] of [["coloured", "#112233"], ["default", "#8b5cf6"], ["has", "#336699"], ["changed", "#445566"], ["defaultNoImage", "#8b5cf6"]]) await admin.from("artists").update({ artist_color: color }).eq("id", u.ids[key])
+    // `has` holds the artist's colour already; `changed` holds one the artist no longer has
+    for (const key of ["has", "changed"]) {
+      const { data } = await admin.from(CACHE).select("artist_data").eq("user_id", u.id).eq("artist_id", u.ids[key]).single()
+      await admin.from(CACHE).update({ artist_data: { ...data!.artist_data, artist_color: "#336699" } }).eq("user_id", u.id).eq("artist_id", u.ids[key])
+    }
   }
   // Two lines the old code does not log: `paint` hands its read error back, and logs a colour it could not write.
   const cases: [string, Case][] = [
