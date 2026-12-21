@@ -9,7 +9,7 @@ import { readNameKeys, type PreloadedRows } from './gate'
 import coldStartData from '@/data/cold-start-seeds.json'
 import { sampleLikes, shuffle, LIKE_SAMPLE_SIZE } from '@/lib/recommendation/window'
 import { shareSeedPlaces } from '@/lib/recommendation/seed-places'
-import { artistNameKey } from '@/lib/artist-identity/name-key'
+import { artistNameKey, leadArtistName } from '@/lib/artist-identity/name-key'
 import { currentFavourites, fillGenres, mergeLiked, sampleHistorySeeds, type StoredTaste } from '@/lib/history/taste'
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
@@ -76,7 +76,12 @@ export async function readStart(
       .then((res) => readNameKeys(supabase, rowsOrThrow('feedback', res).map((r) => r.artist_id)))
       .then((keys) => new Set(keys.values())),
   ])
-  const allowed = (name: string) => !disliked.has(artistNameKey(name))
+  // A credit a passed artist leads ("A B & C" for a passed "A B") is passed too, as in the gate (#290, T4 #313).
+  // Picks are not run through this on purpose: a pick that was passed on later still starts the Feed.
+  const allowed = (name: string) => {
+    const lead = leadArtistName(name)
+    return !disliked.has(artistNameKey(name)) && !(lead && disliked.has(artistNameKey(lead)))
+  }
 
   const sampledLikes = sampleLikes(likedIds, userId)
   const liked = mergeLiked(userRow?.lastfm_taste as StoredTaste | null, userRow?.statsfm_taste as StoredTaste | null)

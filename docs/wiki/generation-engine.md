@@ -20,7 +20,7 @@ far pool (step 10; always on).
    Artists with 100+ lifetime plays, or in the lifetime top 20 with 25+, that are not current are **old**
    favourites (score 0): known, never recommended back, and only used to start a Feed when places stay
    empty. Lifetime plays used to decide most slots, so people got artists they had stopped playing. A thumbs-down (by name key) removes a favourite, a save or a genre's
-   artist from the starting artists. Favourites also fill slots the rest leave empty. Curated
+   artist from the starting artists, and so does a joint credit the passed artist leads (#313, T4). A pick that was passed on later still starts the Feed on purpose: it is listed in Settings, where it is easy to remove. Favourites also fill slots the rest leave empty. Curated
    seeds join when all of these lead to fewer than 20 artists, unresolved names included. When fewer than 5 genres are picked, the
    genres of their current favourites fill in. Favourites are never recommended back, and a card whose sources are
    all favourites carries `why.played` ("Because you play X"). Then three parallel Supabase sources:

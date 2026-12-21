@@ -3,7 +3,7 @@
  * may show, and how hard "Less like this" cuts. The rules may move to a module, these results may not: recorded/ holds
  * them, right or wrong. Where two places disagree the comment says which row of the design's list it is:
  *   T1 (fixed) a pick's other spelling passed the neighbouring pool   T2 (fixed) a save didn't soften the pass cut
- *   T3 curated backups ignore passes   T4 a credit led by a passed artist still starts a build   T5 so does a passed pick
+ *   T3 curated backups ignore passes   T4 (fixed) a credit led by a passed artist still started a build   T5 so does a passed pick
  *   T6 a played credit makes its lead known, a favourite credit doesn't   T7 softening spares favourites and picks
  *   T8 a pass is dated by seen_at   T9 a changed username keeps the listened rows   T10 genres filled in from history
  *   T11 (fixed) failed reads that looked empty   T12 "met" is by id only   T13 Stats counts likes and saves apart
@@ -149,19 +149,20 @@ describe("who a build starts from", () => {
     expect(places(got.starts)).toEqual({ now: 7, old: 3 }) // the old ones only for places the current ones leave
   })
 
-  it("a passed artist never starts a build, whatever else speaks for them; a pick (T5) and a credit they lead (T4) still do", async () => {
+  it("a passed artist never starts a build, nor does a credit they lead, whatever else speaks for it; a pick still does (T5)", async () => {
     // the pass sits on one roster record, the like and the save on another of the same name (#168)
     const u = await world({
       passes: ["pick passed", "like passed", "save passed", "fav passed", "genre passed", "lead passed"],
-      picks: ["pick passed", "pick kept"], likes: ["like passed#2", "like kept"],
+      picks: ["pick passed", "pick kept", "~lead passed & ~pick guest"], likes: ["like passed#2", "like kept"],
       saves: ["save passed#2", "save kept", "~lead passed & ~saved guest"],
       lastfm: [{ key: "fav passed", score: 90, plays: 900 }, { key: "fav kept", score: 1, plays: 9 }, { key: "~lead passed & ~fav guest", score: 1, plays: 9 }],
       genres: ["shoegaze"],
     })
     seededRandom(4)
-    const got = await starts(u, { shoegaze: ["genre passed", "genre kept"] })
+    const got = await starts(u, { shoegaze: ["genre passed", "genre kept", "~lead passed & ~genre guest"] })
     rec("starts: passed artists", got)
-    expect([...got.starts].sort()).toEqual(["fav kept", "genre kept", "lead passed & fav guest", "lead passed & saved guest", "like kept", "pick kept", "pick passed", "save kept"])
+    // T4 (#313): the credits a passed artist leads are out, as a save, a favourite or a genre's artist; the picked one stays (T5)
+    expect([...got.starts].sort()).toEqual(["fav kept", "genre kept", "lead passed & pick guest", "like kept", "pick kept", "pick passed", "save kept"])
   })
 
   it("of more than ten likes and saves, a sample of ten that holds for the week", async () => {

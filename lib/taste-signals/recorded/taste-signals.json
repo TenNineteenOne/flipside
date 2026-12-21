@@ -1346,13 +1346,12 @@
    "shoegaze 20"
   ],
   "starts": [
-   "lead passed & fav guest",
    "fav kept",
-   "pick passed",
    "pick kept",
-   "like kept",
+   "pick passed",
+   "lead passed & pick guest",
    "save kept",
-   "lead passed & saved guest",
+   "like kept",
    "genre kept"
   ]
  },
