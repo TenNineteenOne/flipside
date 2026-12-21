@@ -2,7 +2,7 @@
 // the SQL functions and the functions the pages read with.
 import { createArtistFeedback, createArtistSaves, type ArtistFeedback } from "@/lib/client/artist-signals"
 import { hasFeedbackRow } from "@/components/history/history-client"
-import { getUnseenRecommendations } from "@/lib/recommendation/feed-query"
+import { FeedQueue } from "@/lib/feed-queue"
 import { getHistoryPage } from "@/lib/history/query"
 import { loadExclusions } from "@/lib/recommendation/exclusions"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
@@ -23,14 +23,14 @@ export const MODEL: Record<string, string> = { thumbs_up: "up", thumbs_down: "do
 
 /** Put the rows in a model state. `softDeleted` keeps a soft-deleted feedback row when fb is "none". */
 export async function setState([fb, seen, skip, saved]: Row, softDeleted?: "up" | "down") {
-  await sql("insert into users (id) values ($1) on conflict do nothing", [USER])
+  await sql("insert into users (id) values ($1) on conflict (id) do update set feed_artist_ids = null", [USER])
   await sql("insert into artists (id, name, name_lower) values ($1, 'Test Artist', 'test artist') on conflict do nothing", [ARTIST])
   for (const t of ["feedback", "saves", "recommendation_cache", "user_challenges"])
     await sql(`delete from ${t} where user_id = $1`, [USER])
   await sql(
     `insert into recommendation_cache (user_id, artist_id, artist_data, expires_at, seen_at, skip_at)
      values ($1, $2, $3, now() + interval '7 days', case when $4 then now() end, case when $5 then now() end)`,
-    [USER, ARTIST, JSON.stringify({ id: ARTIST, name: "Test Artist", genres: [], imageUrl: null, popularity: 10 }), seen, skip],
+    [USER, ARTIST, JSON.stringify({ id: ARTIST, name: "Test Artist", genres: [], imageUrl: null, popularity: 10, topTracks: [{ previewUrl: "https://p/x" }] }), seen, skip],
   )
   const signal = fb !== "none" ? fb : softDeleted
   if (signal)
@@ -56,12 +56,12 @@ export async function readState(): Promise<Row> {
 /** What the pages would show after a reload, through the functions the pages use. */
 export async function pages() {
   const supabase = createServiceClient() as never
-  const queue = await getUnseenRecommendations(supabase, USER, 20)
+  const feed = await new FeedQueue(supabase, USER).load()
   const { history } = await getHistoryPage(supabase, USER, { offset: 0, limit: 50 })
   const entry = history.find((h) => h.artist_id === ARTIST)
   const exclusions = await loadExclusions(supabase, USER, { playThreshold: FEED_PLAY_THRESHOLD, nameFallback: false, liked: true })
   return {
-    inQueue: queue.some((r) => r.artist_id === ARTIST),
+    inQueue: feed.unrated.some((c) => c.id === ARTIST),
     inHistory: !!entry,
     /** History's signal for the row: thumbs_up, thumbs_down, dismissed or skip ("Unrated"). */
     historySignal: entry?.signal,
