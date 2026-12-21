@@ -317,7 +317,7 @@ def less_like_this():
         r.expect(len(f2) == FEED_SIZE, f"Feed 2 has {FEED_SIZE} cards (got {len(f2)})")
         r.expect(not set(passed) & set(f2), "the four passed artists do not come back")
         after = count_in(f2, "SG")
-        r.expect(after <= len(sg) // 2, f"fewer artists like the passed ones: shoegaze artists went {len(sg)} -> {after} (at most half as many)")
+        r.expect(after <= 3 and after <= len(sg) - 2, f"fewer artists like the passed ones: shoegaze artists went {len(sg)} -> {after} (at most 3, and 2 fewer)")
         return r.finish(allow=(GEN_429,))
 
 
