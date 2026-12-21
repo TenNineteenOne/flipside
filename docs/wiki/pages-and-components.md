@@ -154,8 +154,8 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   show a shared track on one artist only.
   Also `save`, `share` (share sheet, else clipboard), `artistLink`, `playTrack` (a track index the
   artist lacks does nothing), and `tuning` (`lib/feed/tuning.ts`, genres deduped
-  case-insensitively, liked wins over passed). Tracks fetched on demand by the focus pane are
-  registered with `addTracks`.
+  case-insensitively, liked wins over passed). Tracks are only the card's own `topTracks`: no card reaches the
+  Feed without a playable one, so nothing fetches tracks on demand (removed in #288 V-2).
 - **Phone top bar** (`TopBarProgress` in `feed-snap.tsx`, `phone` prop on phones): wordmark, avatar and the regenerate button, plus the segment strip row. Phones show a regenerate icon button (lucide `RefreshCw`, `TopBarProgress` `phone` prop, spins while generating unless reduced-motion) in the shell top bar between the segment strip and the avatar; `EndState` keeps its `LoadMore`; the tablet keeps its header button.
 - **Focus pane (desktop)**: banner art (height `clamp(220px, 100vh - 362px, 560px)`) with the name
   and genres over its lower edge, the "Because you like" line, one row of six even icon columns with
@@ -239,8 +239,8 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   e.g. a phone held sideways at 844x390; #214) the artwork is a button (`.ev-m-play`, a 44px play /
   pause circle at its centre, named "Play {artist} preview" / "Pause {artist} preview") that calls
   `triage.togglePlay(a)`: the artist's first preview, then pause / resume. It is rendered only for
-  artists with a preview, shown by CSS only, and ignores the click that ends a drag. "Loading tracks…" / "No preview available" take the rows' place; artists without
-  tracks fetch them (`useArtistTracks`) only while selected. Measured at 375×690: art 329×267,
+  artists with a preview, shown by CSS only, and ignores the click that ends a drag. "No preview available" would take the rows' place (no
+  card reaches the Feed without a preview). Measured at 375×690: art 329×267,
   card bottom 10px above the tab bar.
   Short pages (container queries on the page, `ev-page`): below 470px the artwork may shrink to
   96px, below 410px the previews go, below 260px the why line goes (artwork down to 64px), so name,
@@ -300,9 +300,8 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
 
 | Hook | State | API |
 |---|---|---|
-| `useFeedTriage` | selection, verdicts (from `useArtistFeedback`), saves, playback, undo toast | the feed's single triage object for desktop, tablet and Snap: `judge`, `undoLast`, `select`, `move`, `becomeCurrent`, `togglePlay`, `playTrack`, `save`, `share`, `artistLink`, `addTracks`; derived `selected`, `visible`, `remaining`, `total`, `counts`, `tuning`, `nowPlayingArtist` (details under Shared components) |
+| `useFeedTriage` | selection, verdicts (from `useArtistFeedback`), saves, playback, undo toast | the feed's single triage object for desktop, tablet and Snap: `judge`, `undoLast`, `select`, `move`, `becomeCurrent`, `togglePlay`, `playTrack`, `save`, `share`, `artistLink`; derived `selected`, `visible`, `remaining`, `total`, `counts`, `tuning`, `nowPlayingArtist` (details under Shared components) |
 | `useFeedFill` | seen ids, counts | polls `GET /api/recommendations` (2.5s, assembled `CardArtist[]`) → append playable; stops at target (a whole Feed, 20) / 8 idle (a non-ok answer counts as 3) / 60s; a stopped or superseded run's in-flight poll never appends or counts (after one final poll, retried once after 1.5s if the fetch throws); a tick is skipped while a poll is in flight. The interval/ceiling/final-retry mechanics are `createPoller` (`lib/client/poll.ts`) |
-| `useArtistTracks` | tracks | `GET /api/artists/:id/tracks?name=` (only if no baked tracks); `isFetching` is derived (true from the first render until the request settles) |
 | `useArtistFeedback` | `Map<id,signal>` | POST/DELETE `/api/feedback`, DELETE `/api/dismiss`. Controller `lib/client/artist-signals.ts`: optimistic at tap time, per-artist serialized, falls back to last confirmed value when the last queued call fails. `restore(id, previous)` (feed Undo) is optimistic too and picks the request(s) from the visible → previous transition (see the comment in the controller; skip → thumbs is DELETE dismiss then a best-effort POST, done once the DELETE succeeds; thumbs → undecided is DELETE feedback then a best-effort DELETE dismiss that clears `seen_at`, skipped when `seen_at` was stamped before the thumbs: an un-like here, or a save reported through `markSeen`) |
 | `useArtistSaves` | `Set<id>` | POST/DELETE `/api/saves`; same artist-signal controller |
 | `useFeedGeneration` | generating | the only `POST /api/recommendations/generate` caller with a guard (`lib/client/feed-generation.ts`): `requestMore` (feed top-up appends; `{ replace: true }` regenerates via `?replace=true` and quietly retries a cooldown 429 every 3s for up to 35s). `release()` (unmount) reports generating=false and silences the abandoned run; the feed skips `router.refresh()` after unmount. Loader/onboarding use its `postGenerate` + `classifyGenerate` |

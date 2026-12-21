@@ -9,7 +9,6 @@ import { QueueColumns } from "@/components/feed/feed-skeleton"
 import { ShellSlot } from "@/components/shell/shell-context"
 import { artworkFor } from "@/lib/feed/artwork"
 import { listSeparator, whyParts, whyText } from "@/lib/feed/card-copy"
-import { useArtistTracks } from "@/lib/hooks/use-artist-tracks"
 import { useLeaving } from "@/lib/hooks/use-leaving"
 import { useReducedMotion } from "@/lib/hooks/use-reduced-motion"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
@@ -170,15 +169,8 @@ export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlist
 }
 
 function FocusCard({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
-  // Artists that arrived without tracks fetch them here, as the old card did (selected artist only).
-  const { tracks, isFetching } = useArtistTracks({ artistId: a.id, artistName: a.name, initialTracks: a.topTracks })
-  const { addTracks } = triage
-  useEffect(() => {
-    if (a.topTracks.length === 0 && tracks.length > 0) addTracks(a.id, tracks)
-  }, [a.id, a.topTracks.length, tracks, addTracks])
-
+  const tracks = a.topTracks
   const canPlay = tracks.some((t) => t.previewUrl)
-  const loading = !canPlay && isFetching
   const why = whyParts(a.why)
   const art = artworkFor({ imageUrl: a.imageUrl, topTracks: tracks })
 
@@ -207,7 +199,7 @@ function FocusCard({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
       {canPlay ? (
         <TrackList a={a} triage={triage} tracks={tracks} />
       ) : (
-        <p className="ev-tracks-empty">{loading ? "Loading tracks…" : "No preview available"}</p>
+        <p className="ev-tracks-empty">No preview available</p>
       )}
     </article>
   )
