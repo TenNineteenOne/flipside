@@ -3,7 +3,7 @@
  * may show, and how hard "Less like this" cuts. The rules may move to a module, these results may not: recorded/ holds
  * them, right or wrong. Where two places disagree the comment says which row of the design's list it is:
  *   T1 (fixed) a pick's other spelling passed the neighbouring pool   T2 (fixed) a save didn't soften the pass cut
- *   T3 curated backups ignore passes   T4 (fixed) a credit led by a passed artist still started a build   T5 so does a passed pick
+ *   T3 (fixed) curated backups ignored passes   T4 (fixed) a credit led by a passed artist still started a build   T5 so does a passed pick
  *   T6 a played credit makes its lead known, a favourite credit doesn't   T7 softening spares favourites and picks
  *   T8 a pass is dated by seen_at   T9 a changed username keeps the listened rows   T10 genres filled in from history
  *   T11 (fixed) failed reads that looked empty   T12 "met" is by id only   T13 Stats counts likes and saves apart
@@ -95,7 +95,7 @@ describe("who a build starts from", () => {
     expect(cards.map((c) => c.name)).toEqual(["hop"]) // the build ran to its end
     const n = asked.indexOf("hop")
     expect(n).toBeGreaterThan(0)
-    return { starts: asked.slice(0, n), genres, topUp: () => [...new Set(asked.slice(n))].filter((x) => x !== "hop") }
+    return { starts: asked.slice(0, n), genres, topUp: (every = false) => (every ? asked.slice(n) : [...new Set(asked.slice(n))]).filter((x) => x !== "hop") }
   }
   /** How many places each kind got: names are "<kind> 01". */
   const places = (names: string[]) => names.reduce<Record<string, number>>((n, s) => ({ ...n, [s.split(" ")[0]]: (n[s.split(" ")[0]] ?? 0) + 1 }), {})
@@ -185,7 +185,7 @@ describe("who a build starts from", () => {
     rec("starts: the like sample", { monday: week("2026-12-21"), sameWeek: week("2026-12-23T23:59Z"), nextWeek: week("2026-12-24T00:01Z"), otherUser: week("2026-12-21", "user-2") })
   })
 
-  it("T3: the curated backups skip a passed artist next to a save, but not on a cold start, a top-up or a softened build", async () => {
+  it("T3: the curated backups skip a passed artist: next to a save, on a cold start, a top-up and a softened build", async () => {
     const start = async (t: Taste) => { const u = await world(t); return { u, got: await starts(u) } }
     const cold = (await start({})).got.starts // with Math.random fixed at 0.5 every build draws these five
     await cleanup()
@@ -200,7 +200,8 @@ describe("who a build starts from", () => {
     await cleanup()
     out["with a save"] = (await starts(await passing({ saves: ["save 01"] }))).starts
     await cleanup()
-    out["top-up"] = (await starts(await passing({ lastfm: [{ key: "fav 01", score: 5, plays: 50 }] }))).topUp()
+    const toppedUp = await starts(await passing({ lastfm: [{ key: "fav 01", score: 5, plays: 50 }] }))
+    out["top-up"] = toppedUp.topUp()
     await cleanup()
     vi.mocked(kit.lastfm.similarArtists).mockRestore()
     const u = await passing({ picks: ["seed"], plays: { "p eleven": 11 } })
@@ -208,6 +209,27 @@ describe("who a build starts from", () => {
     const softened = await build(u)
     out.softened = { filters: softened.softened, asked: kit.lastfm.calls.similar.map((n) => plain(u, n)) }
     rec("starts: T3 curated", out)
+    const kept = cold.slice(1)
+    expect(out["cold start"]).toEqual(kept)
+    expect(out["with a save"]).not.toContain(cold[0])
+    // The passed artist is still asked about once: the pass cut looks up who resembles them. Not a second time as a backup.
+    const timesAsked = (names: string[]) => names.filter((n) => n === cold[0]).length
+    expect(toppedUp.topUp(true).filter((n) => cold.includes(n)).slice(-4)).toEqual(kept)
+    expect(timesAsked(toppedUp.topUp(true))).toBe(1)
+    expect(timesAsked((out.softened as { asked: string[] }).asked)).toBe(1)
+    expect((out.softened as { asked: string[] }).asked.slice(-4)).toEqual(kept)
+  })
+
+  it("T3: with all five curated artists passed on, the backups stay as they are", async () => {
+    const cold = (await world({}).then((u) => starts(u))).starts
+    await cleanup()
+    const ids = cold.map(() => crypto.randomUUID())
+    await put("artists", cold.map((name, i) => ({ id: ids[i], name, name_lower: name.toLowerCase(), genres: ["indie"], popularity: 30 })))
+    const u = await world({})
+    await put("feedback", ids.map((artist_id) => ({ user_id: u.id, artist_id, signal: "thumbs_down" })))
+    const got = (await starts(u)).starts
+    rec("starts: T3 curated, all passed", got)
+    expect(got).toEqual(cold)
   })
 })
 

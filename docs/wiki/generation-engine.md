@@ -49,8 +49,8 @@ far pool (step 10; always on).
    read behind them): a failed one fails the build rather than let blocked artists in (#284). The
    pass-cut and far-pool genre reads only lose a nicety and degrade with a log line.
 2. **Soften gate** (`runWithSoftening`) — if the run returns `count=0`, retry with
-   `playThreshold+5`, then fall back to `curatedArtists()` from
-   `data/cold-start-seeds.json`. A tier-1 *write error* (`PipelineRun.writeError`) is not an
+   `playThreshold+5`, then fall back to `curatedArtists(start.passed)` from
+   `data/cold-start-seeds.json` (the five drawn, minus any the user passed on, unless that leaves none: #313, T3; the same on a cold start and in the top-up). A tier-1 *write error* (`PipelineRun.writeError`) is not an
    empty pool and never softens (#175 R7). Nor does a preview-source outage
    (`PipelineRun.sourceDown`: tier 1 kept nothing and at least half of its iTunes lookups
    failed, as opposed to answering "no tracks" (one stray error among real "no tracks"
@@ -202,7 +202,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 |---|---|
 | `engine.ts` | the orchestrator above (fan-out, scoring, bleed, tiers, `finish()`) |
 | `lib/taste-signals/` | `readTasteSignals`: all a build reads about a person (start, gate, pass cut, genres played), with the hide lists, picks and favourites read once and shared by its soften runs. One object per build, never kept longer (#288). `start.ts` and `gate.ts` are its parts. |
-| `lib/taste-signals/start.ts` | `readStart`: the starting artists of a build, with all picks, favourites and genres; `curatedArtists`: five for someone with too little to start from |
+| `lib/taste-signals/start.ts` | `readStart`: the starting artists of a build, with all picks, favourites and genres; `curatedArtists(passed)`: five for someone with too little to start from, without the passed ones when one is left |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
 | `lib/taste-signals/gate.ts` | the one "never show this artist" policy: `loadGate(supabase, userId, { playThreshold, starting, picks, favourites })` gives `(artist, pool) => reason or null`. Every read is keyset-paged on `id` (`readAllRows` in `lib/supabase/read-all-rows.ts`, #175 R8); any failed read, a mid-read page error included, fails the build |
 | `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). The only code that touches them, apart from `rpc_record_feedback_v2`, the "playlist is out of date" reads of `feed_artist_ids` (`lib/playlist/state.ts`, the weekly playlist job) and the manual script `scripts/backfill-artist-genres.ts`. ESLint refuses the table's name anywhere else in the app |

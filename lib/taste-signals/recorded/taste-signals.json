@@ -1357,7 +1357,6 @@
  },
  "starts: T3 curated": {
   "cold start": [
-   "Lili Refrain",
    "Se So Neon",
    "Grouper",
    "Moor Mother",
@@ -1371,7 +1370,6 @@
     "Lili Refrain",
     "seed",
     "p eleven",
-    "Lili Refrain",
     "Se So Neon",
     "Grouper",
     "Moor Mother",
@@ -1397,6 +1395,13 @@
    "William Basinski"
   ]
  },
+ "starts: T3 curated, all passed": [
+  "Lili Refrain",
+  "Se So Neon",
+  "Grouper",
+  "Moor Mother",
+  "William Basinski"
+ ],
  "starts: the like sample": {
   "monday": "ifabemkhnl",
   "nextWeek": "hledkbmfij",

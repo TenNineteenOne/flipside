@@ -29,6 +29,14 @@ export interface Start {
   favourites: string[]
   /** Chosen, topped up from history. */
   genres: string[]
+  /** Name keys of the artists passed on: for `curatedArtists`. */
+  passed: ReadonlySet<string>
+}
+
+/** A credit a passed artist leads ("A B & C" for a passed "A B") is passed too, as in the gate (#290, T4 #313). */
+const isPassed = (passed: ReadonlySet<string>, name: string) => {
+  const lead = leadArtistName(name)
+  return passed.has(artistNameKey(name)) || (lead !== null && passed.has(artistNameKey(lead)))
 }
 
 /** A failed read must fail the build, not pass for "no picks" and give a generic Feed (#249). */
@@ -76,12 +84,8 @@ export async function readStart(
       .then((res) => readNameKeys(supabase, rowsOrThrow('feedback', res).map((r) => r.artist_id)))
       .then((keys) => new Set(keys.values())),
   ])
-  // A credit a passed artist leads ("A B & C" for a passed "A B") is passed too, as in the gate (#290, T4 #313).
   // Picks are not run through this on purpose: a pick that was passed on later still starts the Feed.
-  const allowed = (name: string) => {
-    const lead = leadArtistName(name)
-    return !disliked.has(artistNameKey(name)) && !(lead && disliked.has(artistNameKey(lead)))
-  }
+  const allowed = (name: string) => !isPassed(disliked, name)
 
   const sampledLikes = sampleLikes(likedIds, userId)
   const liked = mergeLiked(userRow?.lastfm_taste as StoredTaste | null, userRow?.statsfm_taste as StoredTaste | null)
@@ -134,10 +138,15 @@ export async function readStart(
     // Their own artists, old favourites too, before a genre's most famous ones.
     filler: [...sampleHistorySeeds(liked.filter((a) => !history.includes(a.name)), cap), ...genreNames(false), ...curated],
   })
-  return { names, picks: dbSeeds, favourites: liked.map((a) => a.name), genres: userGenres }
+  return { names, picks: dbSeeds, favourites: liked.map((a) => a.name), genres: userGenres, passed: disliked }
 }
 
-/** Five artists for someone who gave too little to start from. */
-export function curatedArtists(): string[] {
-  return shuffle([...coldStartData.seeds]).slice(0, 5).map((s) => s.name)
+/**
+ * Five artists for someone who gave too little to start from. Without those in `passed`, if at least one is left
+ * (T3, #313); the draw is the same either way.
+ */
+export function curatedArtists(passed: ReadonlySet<string> = new Set()): string[] {
+  const five = shuffle([...coldStartData.seeds]).slice(0, 5).map((s) => s.name)
+  const kept = five.filter((name) => !isPassed(passed, name))
+  return kept.length > 0 ? kept : five
 }

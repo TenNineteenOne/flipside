@@ -1055,7 +1055,7 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
     pinnedSeeds: start.picks,
     playedNames: start.favourites,
     taste,
-    topUpSeeds: start.favourites.length > 0 ? curatedArtists : undefined,
+    topUpSeeds: start.favourites.length > 0 ? () => curatedArtists(start.passed) : undefined,
     userId,
     playThreshold,
     popularityCurve,
@@ -1075,12 +1075,12 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
     )
     return withGather(await runWithSoftening(makeBaseOpts({}), {
       run: runPipeline,
-      coldStartSeeds: curatedArtists,
+      coldStartSeeds: () => curatedArtists(start.passed),
     }))
   }
 
   console.log(`[engine] cold_start userId=${userId}`)
-  const coldSeeds = curatedArtists()
+  const coldSeeds = curatedArtists(start.passed)
   const run = await runPipeline(makeBaseOpts({ seedNames: coldSeeds, source: 'cold_start', userGenres: [] }))
   return withGather(composeResult(run, [run]))
 }
