@@ -4,7 +4,7 @@ import type { createServiceClient } from "@/lib/supabase/server"
 
 const DAY_MS = 86_400_000
 /** A met artist may come back after this. */
-const COOLDOWN_DAYS = 7
+export const COOLDOWN_DAYS = 7
 /** A row written at `now` leaves the queue then, unless the nightly job takes it first. */
 export const expiryFrom = (now: Date) => new Date(now.getTime() + 30 * DAY_MS).toISOString()
 

@@ -18,7 +18,11 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { artistNameKey, leadArtistName } from "@/lib/artist-identity"
+import { COOLDOWN_DAYS, FeedQueue } from "@/lib/feed-queue"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
+import type { createServiceClient } from "@/lib/supabase/server"
+
+type ServiceClient = ReturnType<typeof createServiceClient>
 
 export type ExclusionReason = "thumbs_down" | "listened" | "liked" | "cooldown"
 
@@ -45,7 +49,6 @@ export interface Exclusions {
   reason(artist: { id: string; name: string }): ExclusionReason | null
 }
 
-const COOLDOWN_DAYS = 7
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
@@ -88,7 +91,7 @@ export interface PreloadedRows {
 }
 
 export async function loadExclusions(
-  supabase: Pick<SupabaseClient, "from">,
+  supabase: ServiceClient,
   userId: string,
   policy: ExclusionPolicy,
   now: Date = new Date(),
@@ -99,7 +102,7 @@ export async function loadExclusions(
     preloaded.listened ?? readListened(supabase, userId),
     preloaded.thumbsDown ?? readFeedbackIds(supabase, userId, "thumbs_down"),
     preloaded.seen ?? readSeen(supabase, userId, now),
-    preloaded.skipped ?? readSkipped(supabase, userId),
+    preloaded.skipped ?? new FeedQueue(supabase, userId).dismissed(),
     policy.liked ? (preloaded.thumbsUp ?? readFeedbackIds(supabase, userId, "thumbs_up")) : none,
     policy.liked ? (preloaded.saved ?? readSaved(supabase, userId)) : none,
   ])
@@ -180,7 +183,7 @@ export async function readNameKeys(supabase: Pick<SupabaseClient, "from">, ids: 
  * which differ only in play threshold — and with the seed gather (thumbs-up, thumbs-down, saves).
  */
 export function preloadExclusionRows(
-  supabase: Pick<SupabaseClient, "from">,
+  supabase: ServiceClient,
   userId: string,
   now: Date = new Date(),
 ): Required<PreloadedRows> & { thumbsUp: ReturnType<typeof readFeedbackIds>; saved: ReturnType<typeof readSaved> } {
@@ -188,29 +191,15 @@ export function preloadExclusionRows(
     listened: readListened(supabase, userId),
     thumbsDown: readFeedbackIds(supabase, userId, "thumbs_down"),
     seen: readSeen(supabase, userId, now),
-    skipped: readSkipped(supabase, userId),
+    skipped: new FeedQueue(supabase, userId).dismissed(),
     thumbsUp: readFeedbackIds(supabase, userId, "thumbs_up"),
     saved: readSaved(supabase, userId),
   }
 }
 
-function readSeen(supabase: Pick<SupabaseClient, "from">, userId: string, now: Date) {
-  const cooldownStart = new Date(now.getTime() - COOLDOWN_DAYS * DAY_MS).toISOString()
-  return readAllRows<{ id: string; artist_id: string }>(() =>
-    supabase
-      .from("recommendation_cache")
-      .select("id, artist_id")
-      .eq("user_id", userId)
-      .not("seen_at", "is", null)
-      .gte("seen_at", cooldownStart),
-  )
-}
-
-function readSkipped(supabase: Pick<SupabaseClient, "from">, userId: string) {
-  return readAllRows<{ id: string; artist_id: string }>(() =>
-    supabase.from("recommendation_cache").select("id, artist_id").eq("user_id", userId).not("skip_at", "is", null),
-  )
-}
+/** Artists the user met within the cooldown. */
+const readSeen = (supabase: ServiceClient, userId: string, now: Date) =>
+  new FeedQueue(supabase, userId).met(new Date(now.getTime() - COOLDOWN_DAYS * DAY_MS))
 
 export function readSaved(supabase: Pick<SupabaseClient, "from">, userId: string) {
   return readAllRows<{ id: string; artist_id: string }>(() =>

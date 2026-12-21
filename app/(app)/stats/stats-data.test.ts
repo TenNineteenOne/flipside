@@ -33,11 +33,12 @@ describe("loadStats", () => {
         { id: "r1", user_id: "u1", artist_id: "a1", seen_at: "2026-10-01T00:00:00Z" },
         { id: "r2", user_id: "u1", artist_id: "a2", seen_at: null },
         { id: "r3", user_id: "u2", artist_id: "a9", seen_at: "2026-10-01T00:00:00Z" },
+        { id: "r4", user_id: "u1", artist_id: "a6", seen_at: "2025-10-01T00:00:00Z" }, // met long ago, nothing else
       ],
       feedback: [fb("a1", "thumbs_up"), fb("a3", "thumbs_down"), fb("a4", "thumbs_up", "2026-10-02T00:00:00Z")],
       saves: [{ id: "s1", user_id: "u1", artist_id: "a5" }],
     })
-    expect((await loadStats(db.client, "u1")).totalDiscovered).toBe(4) // a1, a3, a4, a5
+    expect((await loadStats(db.client, "u1")).totalDiscovered).toBe(5) // a1, a3, a4, a5, a6
   })
 
   it("chunks the artists read at ≤500 ids", async () => {

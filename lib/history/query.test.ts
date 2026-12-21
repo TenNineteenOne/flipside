@@ -200,6 +200,14 @@ describe("getHistoryPage — failed reads", () => {
     supabase.from = (table: string) => (table === broken ? { select: () => failed } : from(table))
     await expect(getHistoryPage(supabase, "user-1", { offset: 0, limit: 5 })).rejects.toMatchObject({ message: "boom" })
   })
+
+  it("throws the database's own error when the queue cannot be read: the route looks at its code", async () => {
+    const supabase = makeSupabase({ cache: [] })
+    const error = { message: "boom", code: "57014" }
+    const failed = { eq: () => failed, not: () => failed, order: () => failed, range: async () => ({ data: null, error }) }
+    supabase.from = () => ({ select: () => failed })
+    await expect(getHistoryPage(supabase, "user-1", { offset: 0, limit: 5 })).rejects.toBe(error)
+  })
 })
 
 describe("getHistoryPage — empty result", () => {

@@ -2,11 +2,11 @@
  * "Less like this" (#247): artists similar to ones the user passed on score lower, so they show up less often.
  * Similar = on Last.fm's similar list of the passed artist. Never a block, and genre plays no part.
  */
-import type { SupabaseClient } from "@supabase/supabase-js"
+import type { createServiceClient } from "@/lib/supabase/server"
 import { artistNameKey } from "@/lib/artist-identity/name-key"
 import { lastfm } from "@/lib/lastfm"
 import { withinBudget } from "@/lib/within-budget"
-import { readAllRows } from "@/lib/supabase/read-all-rows"
+import { FeedQueue } from "@/lib/feed-queue"
 import type { PreloadedRows } from "./exclusions"
 
 /** Artist name → the share of its score to take off, 0 to 0.65. */
@@ -38,7 +38,7 @@ export const withoutCut = (score: number, cut = 0): number => score / (score > 0
 
 /** Never rejects: without its data the Feed is built as if nothing was passed. */
 export async function loadPassCut(
-  supabase: Pick<SupabaseClient, "from">,
+  supabase: ReturnType<typeof createServiceClient>,
   userId: string,
   rows: Pick<PreloadedRows, "thumbsDown" | "thumbsUp">,
   now: Date = new Date(),
@@ -50,13 +50,7 @@ export async function loadPassCut(
 
     // When each verdict was given: `seen_at`, as on History. `feedback.created_at` keeps the date of the
     // first verdict ever, also after an Undo or a Like turned into a pass, so it only fills in for a missing row.
-    const { data: seen } = await readAllRows<{ id: string; artist_id: string; seen_at: string }>(() =>
-      supabase
-        .from("recommendation_cache")
-        .select("id, artist_id, seen_at")
-        .eq("user_id", userId)
-        .gte("seen_at", new Date(now.getTime() - FADE_DAYS * DAY_MS).toISOString()),
-    )
+    const { data: seen } = await new FeedQueue(supabase, userId).met(new Date(now.getTime() - FADE_DAYS * DAY_MS))
     const at = new Map<string, number>()
     for (const r of [...passes, ...likes]) at.set(r.artist_id, r.created_at ? new Date(r.created_at).getTime() : 0)
     for (const r of seen) at.set(r.artist_id, new Date(r.seen_at).getTime())
