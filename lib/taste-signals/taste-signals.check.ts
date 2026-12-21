@@ -2,7 +2,7 @@
  * What a build knows about a person TODAY, on the real schema (#288 candidate 2, design PR 1): who it starts from, who it
  * may show, and how hard "Less like this" cuts. The rules may move to a module, these results may not: recorded/ holds
  * them, right or wrong. Where two places disagree the comment says which row of the design's list it is:
- *   T1 a pick's other spelling passes the neighbouring pool   T2 a save doesn't soften the pass cut
+ *   T1 (fixed) a pick's other spelling passed the neighbouring pool   T2 a save doesn't soften the pass cut
  *   T3 curated backups ignore passes   T4 a credit led by a passed artist still starts a build   T5 so does a passed pick
  *   T6 a played credit makes its lead known, a favourite credit doesn't   T7 softening spares favourites and picks
  *   T8 a pass is dated by seen_at   T9 a changed username keeps the listened rows   T10 genres filled in from history
@@ -232,7 +232,6 @@ describe("who a build hides", () => {
   }
   const cases = (["similar", "background", "neighbouring", "far"] as const).flatMap((pool) => Object.keys(groups).map((g) => [pool, g] as const))
 
-  // T1 is in "neighbouring: picked, liked, passed": "picked one!" is shown there and hidden in the other pools.
   it.each(cases)("%s: %s", async (pool, group) => {
     const { signals, taste } = groups[group]
     const u = await world({ ...taste, genres: ["shoegaze"] })
@@ -322,7 +321,7 @@ describe("whose signals, and how many", () => {
   it.each(["similar", "neighbouring", "far"] as const)("more picks and favourites than starting places: those left out are hidden too (%s)", async (pool) => {
     const picks = many("pick", 14), favourites = many("fav", 8)
     const u = await world({ picks, lastfm: favs(favourites, 5, 9), genres: ["shoegaze"] })
-    const spelled = (k: string) => (pool === "neighbouring" && k.startsWith("pick") ? k : `${k}!`) // T1
+    const spelled = (k: string) => `${k}!`
     const list = [...[...picks, ...favourites].map(spelled), "fresh"]
     await roster(u, [...list, "str a", ...many("other", 12)])
     offerVia(u, pool, list, many("other", 12), { from: [...picks, ...favourites], own: { shoegaze: [] } })

@@ -561,6 +561,7 @@
    "passed two",
    "picked one",
    "picked one & picked guest",
+   "picked one!",
    "picked two"
   ],
   "hiddenButPreviewed": [],
@@ -568,8 +569,7 @@
   "shown": {
    "liked guest & liked one": "adjacent_bleed",
    "passed guest & passed one": "adjacent_bleed",
-   "picked guest & picked one": "adjacent_bleed",
-   "picked one!": "adjacent_bleed"
+   "picked guest & picked one": "adjacent_bleed"
   },
   "softened": null
  },

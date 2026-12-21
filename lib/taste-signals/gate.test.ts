@@ -271,16 +271,18 @@ describe("loadGate — a played credit makes its lead known (#290)", () => {
 })
 
 describe("loadGate — the order of the reasons, and what differs by pool", () => {
-  it("favourite and picked come first; T1 and T16 (#313) are today's differences", async () => {
+  it("favourite and picked come first; T16 (#313) is today's one difference by pool", async () => {
     const played = (name: string) => ({ user_id: "u1", artist_id: null, lastfm_artist_name: name, play_count: 50 })
     const fake = createFakeSupabase({ listened_artists: [played("Fav One"), played("Like One")], saves: [{ user_id: "u1", artist_id: "like" }], artists: [{ id: "like", name: "Like One" }] })
     const gate = await loadGate(fake.client, "u1", { ...FEED, starting: ["Start One"], picks: ["Fav One", "Pick, One", "Duo One & Duo Two"], favourites: ["Fav One"] }, NOW)
     const per = (name: string) => (["similar", "bleed", "far"] as const).map((pool) => gate(a("x", name), pool))
     expect(per("fav one!")).toEqual(["favourite", "favourite", "favourite"]) // so it is not counted as listened in the log
     expect(per("Like One")).toEqual(["listened", "listened", "listened"]) // before liked, for the same reason
-    expect(per("Duo One & Duo Two!")).toEqual(["picked", null, "picked"]) // a credit by its whole name, not only by its lead
-    expect(per("Pick One")).toEqual(["picked", null, "picked"]) // T1: another spelling of a pick
-    expect(per("Pick, One")).toEqual(["picked", "starting", "picked"])
+    expect(per("Duo One & Duo Two!")).toEqual(["picked", "picked", "picked"]) // a credit by its whole name, not only by its lead
+    expect(per("Pick One")).toEqual(["picked", "picked", "picked"]) // another spelling of a pick: every pool (T1, #313)
+    expect(per("Pick, One")).toEqual(["picked", "picked", "picked"])
+    expect(per("Pick One & Guest")).toEqual(["picked", "picked", "picked"]) // a credit a pick leads
+    expect(per("Guest & Pick One")).toEqual([null, null, null]) // not one where the pick comes second
     expect(per("Start One & Guest")).toEqual([null, "starting", "starting"]) // T16
     expect(per("Start, One")).toEqual([null, null, null])
   })

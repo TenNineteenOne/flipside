@@ -27,7 +27,7 @@ import type { createServiceClient } from "@/lib/supabase/server"
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 
-/** Where a candidate comes from: similar artists, neighbouring genres, or the far pool. Two rules differ (T1, T16). */
+/** Where a candidate comes from: similar artists, neighbouring genres, or the far pool. One rule differs (T16). */
 export type Pool = "similar" | "bleed" | "far"
 
 export type HideReason = "favourite" | "picked" | "thumbs_down" | "listened" | "liked" | "cooldown" | "starting"
@@ -124,8 +124,7 @@ export async function loadGate(
     const leadKey = lead ? artistNameKey(lead) : null
     const named = (set: Set<string>) => set.has(key) || (leadKey !== null && set.has(leadKey))
     if (named(favouriteKeys)) return "favourite"
-    // T1 (#313): neighbouring genres know a pick by its exact name only (below), not by another spelling.
-    if (pool !== "bleed" && named(pickKeys)) return "picked"
+    if (named(pickKeys)) return "picked"
     if (thumbsDownIds.has(artist.id) || named(thumbsDownNames)) return "thumbs_down"
     if (listenedIds.has(artist.id) || named(listenedNames)) return "listened"
     if (likedIds.has(artist.id) || named(likedNames)) return "liked"

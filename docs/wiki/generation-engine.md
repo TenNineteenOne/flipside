@@ -101,9 +101,9 @@ far pool (step 10; always on).
    Listened artists match by name too (the row's `lastfm_artist_name` or the embedded roster
    name), and a joint credit ("Jorge Rivera-Herrans & Cast of EPIC") takes the verdict of its
    lead artist (`leadArtistName`, #290; a one-word lead before "&" / "," is not read as a
-   credit, so "Earth, Wind & Fire" survives). Two rules differ by pool, both on #313: the adjacent pool knows a
-   pick by its exact name only (T1), and a joint credit led by a starting artist passes among similar
-   artists only (T16). Cards already queued are not re-checked.
+   credit, so "Earth, Wind & Fire" survives). One rule differs by pool (#313, T16): a joint
+   credit led by a starting artist passes among similar artists only. A pick is known by its name
+   key (other spelling, joint credit) in every pool. Cards already queued are not re-checked.
    Exclusions start loading before the seed gather: every exclusion read (listened,
    thumbs-down, cooldown seen/skipped, thumbs-up, saves) runs once per build
    (`readTasteSignals`) and is shared by every soften run; the gather reuses the same
