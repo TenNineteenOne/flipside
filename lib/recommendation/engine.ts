@@ -661,6 +661,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const played = new Set(playedNames.map((n) => n.toLowerCase()))
   /** Same artist, other spelling: "Tyler the Creator" for "Tyler, The Creator". */
   const playedKeys = new Set(playedNames.map(artistNameKey))
+  /** Artists the user picked themselves (onboarding / Settings); genre and cold-start seeds are not in here. */
+  const pinnedKeys = new Set(pinnedSeeds.map(artistNameKey))
   /** The name, or the lead of a joint credit, is one of `keys` (#290). */
   const hasName = (keys: Set<string>, name: string) => {
     const lead = leadArtistName(name)
@@ -700,7 +702,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const filtListenedIds = new Set<string>()
   /** Every feed candidate gate: exclusions + underground cap. */
   const feedKeeps = (artist: Artist, countListened = false): boolean => {
-    if (hasName(playedKeys, artist.name)) return false
+    if (hasName(playedKeys, artist.name) || hasName(pinnedKeys, artist.name)) return false
     const why = exclusions.reason(artist)
     if (why) {
       if (countListened && why === 'listened') filtListenedIds.add(artist.id)

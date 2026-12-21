@@ -155,7 +155,13 @@ export async function loadExclusions(
     if (!policy.nameFallback) continue
     // Name-matched too, so a duplicate record or other spelling can't slip through (#168).
     const roster = Array.isArray(row.artists) ? row.artists[0] : row.artists
-    for (const n of [row.lastfm_artist_name, roster?.name]) if (n) listenedNames.add(artistNameKey(n))
+    for (const n of [row.lastfm_artist_name, roster?.name]) {
+      if (!n) continue
+      listenedNames.add(artistNameKey(n))
+      // A played credit makes its lead known too (#290).
+      const lead = leadArtistName(n)
+      if (lead) listenedNames.add(artistNameKey(lead))
+    }
   }
   const thumbsDownIds = new Set((thumbsDown.data ?? []).map((r) => r.artist_id as string))
   const cooldownIds = new Set<string>()

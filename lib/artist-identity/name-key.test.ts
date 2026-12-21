@@ -79,7 +79,21 @@ describe("leadArtistName (#290)", () => {
     ["Jorge Rivera-Herrans vs. Someone", "Jorge Rivera-Herrans"],
     ["Nick Cave & The Bad Seeds", "Nick Cave"],
     ["Drake feat. Future", "Drake"], // a feat. marker is never part of a band name
+    ["Lil Nas X & Jack Harlow", "Lil Nas X"],
+    ["Lil Nas X feat. Cardi B", "Lil Nas X"],
+    ["Malcolm X & Friends", "Malcolm X"],
+    ["Tyler, The Creator feat. Kali Uchis", "Tyler, The Creator"],
+    ["Simon & Garfunkel feat. Y", "Simon & Garfunkel"],
+    ["Drake & Future feat. Rihanna", "Drake & Future"],
+    ["Jorge Rivera-Herrans & Anna Lea feat. Z", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans \uff06 Cast of EPIC", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans\uff0c TROY", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans \u00d7 Someone", "Jorge Rivera-Herrans"],
+    ["Hank Williams, Jr.", null],
+    ["Hank Williams, Jr & Friends", "Hank Williams, Jr"],
+    ["Hank Williams, III", null],
   ])("%s -> %s", (name, lead) => expect(leadArtistName(name)).toBe(lead))
+
 
   it.each([
     "Jorge Rivera-Herrans",

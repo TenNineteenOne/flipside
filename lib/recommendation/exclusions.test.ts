@@ -299,3 +299,13 @@ describe("loadExclusions — joint credits follow their lead artist (#290)", () 
     expect(ex.reason(a("x", "Jorge Rivera-Herrans & Cast of EPIC"))).toBeNull()
   })
 })
+
+describe("loadExclusions — a played credit makes its lead known (#290)", () => {
+  it("hides the lead and its other credits, by the same threshold", async () => {
+    const tables = { listened_artists: [{ user_id: "u1", artist_id: null, lastfm_artist_name: "Jorge Rivera-Herrans & Cast of EPIC", play_count: 50 }] }
+    const ex = await load(tables, FEED)
+    expect(ex.reason(a("x", "Jorge Rivera-Herrans"))).toBe("listened")
+    expect(ex.reason(a("y", "Jorge Rivera-Herrans, TROY & Cast"))).toBe("listened")
+    expect((await load(tables, { ...FEED, playThreshold: 99 })).reason(a("x", "Jorge Rivera-Herrans"))).toBeNull()
+  })
+})
