@@ -55,7 +55,9 @@ class Query implements PromiseLike<Result> {
   }
   select(cols = "*", opts?: { head?: boolean }) {
     if (this.op === "select") {
-      this.cols = cols
+      // An embed, like `artists(name)` in the listened read, is left out: that read never finds a row here, because no
+      // scenario stores listened artists. One that does needs the join built, or its name match goes unchecked.
+      this.cols = cols.replace(/,\s*\w+\([^)]*\)/g, "")
       this.head = !!opts?.head
     } else this.returning = true
     return this
