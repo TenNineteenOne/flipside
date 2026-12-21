@@ -27,6 +27,7 @@ If you change behavior, update the relevant wiki page and its `updated:` date.
 
 Nothing merges to `Nick` or `main` without a passing `npm run check` on the exact commit being
 merged, and the pull request quotes its last lines (the commit hash and `CHECK PASSED`). The check
-runs types, lint, unit tests, `next build` and every browser journey, locally (no GitHub Actions).
+runs types, lint, unit tests, `next build`, the database checks (`lib/**/*.check.ts`, run by `fv test` against the
+stack's own database; `npm test` never collects them) and every browser journey, locally (no GitHub Actions).
 It fails on a dirty working tree, takes `~/.cache/flipside-verify.lock` itself and stops only the
 stack it started. If you already hold that lock, run it with `FLIPSIDE_LOCK_HELD=1`.
