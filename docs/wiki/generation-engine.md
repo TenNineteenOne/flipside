@@ -44,7 +44,10 @@ far pool (step 10; always on).
    recommended back), even past the cap. Each genre requests the default 20 artists (before
    #175 F15 a `.map(getTagArtistNames)` quirk passed the array index, 0..4, as the limit).
    A failed read of picked artists, the user row, liked ids or liked names throws, so the build
-   fails and the old queue stays, instead of passing for a user with no picks (#249).
+   fails and the old queue stays, instead of passing for a user with no picks (#249). The same holds
+   for every hide-list read (listened, thumbs-down, seen, dismissed, thumbs-up, saves, and the name
+   read behind them): a failed one fails the build rather than let blocked artists in (#284). The
+   pass-cut and far-pool genre reads only lose a nicety and degrade with a log line.
 2. **Soften gate** (`runWithSoftening`) — if the run returns `count=0`, retry with
    `playThreshold+5`, then fall back to `sampleColdStartSeeds()` from
    `data/cold-start-seeds.json`. A tier-1 *write error* (`PipelineRun.writeError`) is not an

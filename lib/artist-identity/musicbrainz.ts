@@ -191,7 +191,9 @@ export async function lookupArtistMbid(
       if (!res.ok) return TRANSIENT
       const data = (await res.json()) as MbSearchResponse
       if (data.error) return TRANSIENT
-      if (!Array.isArray(data.artists) || data.artists.length === 0) return { ok: true, value: null }
+      // No `artists` array is a changed shape, not "no match": the backfill would stamp it for 14 days (#284).
+      if (!Array.isArray(data.artists)) return TRANSIENT
+      if (data.artists.length === 0) return { ok: true, value: null }
 
       // Plain toLowerCase on purpose, NOT artistNameKey — the punctuation-
       // dropping key would tie "M.I.A." with "Mia" as exact and the backfill

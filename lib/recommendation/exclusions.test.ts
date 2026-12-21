@@ -214,3 +214,22 @@ describe("preloadExclusionRows", () => {
     expect(fake.queries.filter((q) => q.table === "listened_artists")).toHaveLength(3)
   })
 })
+
+describe("loadExclusions — failed reads (#284)", () => {
+  const tables: Tables = {
+    feedback: [{ user_id: "u1", artist_id: "down", signal: "thumbs_down", deleted_at: null }],
+    artists: [{ id: "down", name: "Passed Artist" }],
+  }
+  const loadWith = (fail: Record<string, "error">) => {
+    const fake = createFakeSupabase({ listened_artists: [], recommendation_cache: [], saves: [], ...tables }, { fail })
+    return loadExclusions(fake.client, "u1", { ...FEED, liked: true }, NOW)
+  }
+
+  it.each(["listened_artists", "feedback", "recommendation_cache", "saves"])("a %s read error fails the load", async (table) => {
+    await expect(loadWith({ [table]: "error" })).rejects.toThrow("exclusions read failed")
+  })
+
+  it("a failed name read fails the load instead of blocking by id only", async () => {
+    await expect(loadWith({ artists: "error" })).rejects.toThrow("name read failed")
+  })
+})

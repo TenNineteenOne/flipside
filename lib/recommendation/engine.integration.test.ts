@@ -32,6 +32,8 @@ const h = vi.hoisted(() => ({
   /** artist name → iTunes tracks (or null). Default: one playable track. */
   itunes: new Map<string, Track[] | null>(),
   calls: { itunes: [] as string[] },
+  /** What Deezer answers: `[]` = no match, null = it failed. */
+  deezer: [] as Track[] | null,
 }))
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -50,8 +52,9 @@ vi.mock("@/lib/music-provider/itunes", () => ({
   },
 }))
 
-// Deezer is the preview fallback (#280); keep it off the network and answering "failed".
-vi.mock("@/lib/music-provider/deezer", () => ({ searchDeezerTracksByArtist: async () => null }))
+// Deezer is the preview fallback (#280); keep it off the network. By default it answers "no match", so an
+// iTunes [] is a definitive "no preview"; set h.deezer = null to make it fail (#284).
+vi.mock("@/lib/music-provider/deezer", () => ({ searchDeezerTracksByArtist: async () => h.deezer }))
 
 const lf = lastfm as FakeLastfm
 /** tag → Last.fm tag.gettopartists names (default: none). */
@@ -59,6 +62,7 @@ const tagArtists = new Map<string, string[]>()
 
 // Imported AFTER mocks are registered.
 import { buildRecommendations } from "./engine"
+import { forgetUnansweredPreviews } from "@/lib/music-provider/previews"
 import { getUnseenRecommendations } from "./feed-query"
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -125,6 +129,8 @@ beforeEach(() => {
   tagArtists.clear()
   h.itunes.clear()
   h.calls.itunes = []
+  h.deezer = []
+  forgetUnansweredPreviews()
 })
 
 afterEach(() => {
@@ -568,6 +574,22 @@ describe("buildRecommendations — preview source outage", () => {
     expect(h.fake.tables.artist_tracks_cache).toEqual([]) // a failure is never cached as "no preview"
   })
 
+  it("iTunes finding nothing while Deezer fails writes no 'no preview' row and is not an outage: the Feed still softens (#284)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    const names = Array.from({ length: 12 }, (_, i) => `Fresh${i}`)
+    lf.similars.set("SeedA", similarRefs(names))
+    for (const n of names) h.itunes.set(n, [])
+    h.deezer = null
+    vi.spyOn(console, "error").mockImplementation(() => {})
+
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+
+    expect(result.softenedFilters?.playThreshold).toBe(true)
+    expect(lf.calls.similar.filter((n) => n === "SeedA").length).toBeGreaterThan(1) // it ran again, widened
+    expect(h.fake.tables.artist_tracks_cache).toEqual([])
+  })
+
   it("one failed lookup among genuine no-preview answers is an empty pool: it still softens", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
     const names = Array.from({ length: 12 }, (_, i) => `Fresh${i}`)
@@ -622,6 +644,35 @@ describe("buildRecommendations — one row per artist in a write", () => {
     const secondary = cacheRows().filter((r) => r.source === "multi_source_secondary")
     expect(secondary.filter((r) => r.artist_data.name === "Sigur Rós")).toHaveLength(1)
     expect(secondary.some((r) => r.artist_data.name === "Later0")).toBe(true)
+  })
+})
+
+describe("buildRecommendations — failed secondary resolve (#284)", () => {
+  it("keeps the cards already confirmed and leaves no unhandled rejection", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(["Later0", "Later1", ...Array.from({ length: 36 }, (_, i) => `Base${i}`)]))
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const orig = PlayableCandidates.prototype.resolve
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
+      this: InstanceType<typeof PlayableCandidates>,
+      names,
+      o = {},
+    ) {
+      if (names.includes("Later0")) throw new Error("secondary boom")
+      return orig.call(this, names, o)
+    })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const unhandled = vi.fn()
+    process.on("unhandledRejection", unhandled)
+    try {
+      const result = await buildRecommendations(baseInput())
+      await result.finish()
+      await new Promise((r) => setTimeout(r, 20))
+    } finally {
+      process.off("unhandledRejection", unhandled)
+    }
+    expect(unhandled).not.toHaveBeenCalled()
+    expect(cacheRows().length).toBeGreaterThan(0)
   })
 })
 
@@ -1223,6 +1274,18 @@ describe("buildRecommendations — failed seed reads (#249)", () => {
       { fail: { [table]: "error" } },
     )
     await expect(buildRecommendations(baseInput())).rejects.toThrow(`${table} read failed`)
+    expect(cacheRows()).toEqual([])
+  })
+})
+
+describe("buildRecommendations — failed thumbs-down read (#284)", () => {
+  it("fails the build instead of seeding from passed artists", async () => {
+    const id = "00000001-0000-4000-8000-000000000001"
+    h.fake = createFakeSupabase(
+      { feedback: [{ id: "f1", user_id: "u1", artist_id: id, signal: "thumbs_down", deleted_at: null }] },
+      { fail: { feedback: (rows) => rows.some((r) => r.signal === "thumbs_down") } },
+    )
+    await expect(buildRecommendations(baseInput())).rejects.toThrow("feedback read failed")
     expect(cacheRows()).toEqual([])
   })
 })

@@ -391,6 +391,57 @@ describe("single result delivered as an object, not an array", () => {
   })
 })
 
+describe("a changed answer shape is not 'not found' (#284)", () => {
+  it("getInfo: a body with no artist and no error is transient, not cached; error 6 still is", async () => {
+    const { fn } = fakeFetch(json({}), json({ error: 6 }))
+    const { lf, cache } = make(fn)
+    expect(await lf.artistInfo(uniq("shape"))).toBeNull()
+    expect(cache.rows.size).toBe(0)
+    expect(await lf.artistInfo(uniq("gone"))).toBeNull()
+    expect(cache.rows.size).toBe(1)
+  })
+
+  it("getInfo: error 6 is a remembered not-found with HTTP 200 and with HTTP 404; other 404s are not", async () => {
+    const { fn } = fakeFetch(json({ error: 6 }, 200), json({ error: 6 }, 404), json({ error: 29 }, 404), new Response("nope", { status: 404 }))
+    const { lf, cache } = make(fn)
+    expect(await lf.artistInfo(uniq("ok"), { throwOnFailure: true })).toBeNull()
+    expect(cache.rows.size).toBe(1)
+    expect(await lf.artistInfo(uniq("404"), { throwOnFailure: true })).toBeNull()
+    expect(cache.rows.size).toBe(2)
+    await expect(lf.artistInfo(uniq("other"), { throwOnFailure: true })).rejects.toThrow()
+    await expect(lf.artistInfo(uniq("html"), { throwOnFailure: true })).rejects.toThrow()
+    expect(cache.rows.size).toBe(2)
+  })
+
+  it("tag top artists: a body with no topartists is not cached as an empty tag", async () => {
+    const { fn } = fakeFetch(json({ unexpected: true }))
+    const { lf, cache } = make(fn)
+    expect(await lf.tagTopArtists(uniq("shape"), 30)).toEqual([])
+    expect(cache.rows.size).toBe(0)
+  })
+
+  it("search: a body with no matches object fails and is not cached; an empty match list is cached", async () => {
+    const { fn } = fakeFetch(json({ unexpected: true }), json({ results: { artistmatches: { artist: [] } } }))
+    const { lf, cache } = make(fn)
+    await expect(lf.searchArtists(uniq("shape"))).rejects.toThrow("unexpected shape")
+    expect(cache.rows.size).toBe(0)
+    expect(await lf.searchArtists(uniq("none"))).toEqual([])
+    expect(cache.rows.size).toBe(1)
+  })
+
+  it("search: a failed call with nothing stored throws instead of returning no artists", async () => {
+    const { fn } = fakeFetch(json({}, 503))
+    await expect(make(fn).lf.searchArtists(uniq("down"))).rejects.toThrow("503")
+  })
+
+  it("getInfo with throwOnFailure throws on a failed call; without it the answer is null", async () => {
+    const { fn } = fakeFetch(json({}, 500), json({}, 500))
+    const { lf } = make(fn)
+    await expect(lf.artistInfo(uniq("down"), { throwOnFailure: true })).rejects.toThrow("500")
+    expect(await lf.artistInfo(uniq("down"))).toBeNull()
+  })
+})
+
 describe("tagTopArtists error body", () => {
   it("an error body with HTTP 200 is transient: [] and NOT cached", async () => {
     const { fn } = fakeFetch(json({ error: 29, message: "Rate limit exceeded" }))
