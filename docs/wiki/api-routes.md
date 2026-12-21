@@ -102,4 +102,5 @@ search URL. The `open/[platform]` route 400s on anything but `apple_music`. See
 - `history/accumulate` passes `""` as the Spotify token when client-creds is null → silent
   401s during a throttle.
 - `after()` background work (secondary pool + color extraction) is bounded by the function's
-  max duration.
+  max duration (300 s from the request). A Regenerate stops waiting for it at 270 s, so the step that brings the old
+  queue back after a thin build always runs (#285).

@@ -7,8 +7,7 @@
  * The one writer outside it is the SQL function `rpc_record_feedback_v2` (migration 0036): it stores a Like, Pass or
  * Dismiss, marks the row met and credits the weekly challenge in one transaction over three tables.
  *
- * The part still to fix (F3, #285) is listed in feed-queue.check.ts. The results recorded there are the
- * behaviour to keep.
+ * The results recorded in the `*.check.ts` files are the behaviour to keep.
  */
 import "server-only"
 import type { PostgrestError } from "@supabase/supabase-js"

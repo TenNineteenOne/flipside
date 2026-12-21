@@ -6,8 +6,7 @@
  * A build has two halves: the request (tier 1, then the response) and `after()` (finish, the restore, colours).
  * Records hold the queue after each half. Rows are keyed by name; `n0..` are the candidates Last.fm offers.
  *
- * Not covered here: a `finish()` that rejects (feed-queue-edges.check.ts, M2), one that never ends (F3, not tested),
- * and a real Last.fm (a Regenerate is only ever run against the fake one; see the design, section 5).
+ * Not covered here: a `finish()` that rejects (feed-queue-edges.check.ts, M2) and a real Last.fm (a Regenerate is only ever run against the fake one; see the design, section 5).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { admin, call, cleanup, kit, label, listOf, named, newUser, offer, recorded, rowsOf, seedRows, type Spec, type U } from "./check-kit"
@@ -107,13 +106,46 @@ describe("Regenerate (the Feed's replace mode)", () => {
     rec("regenerate: full", await regenerate(u))
   })
 
-  it("thin build (3 cards, < 5): the old queue comes back after, the list stays reset (F3 hardens the recovery)", async () => {
+  it("thin build (3 cards, < 5): the old queue comes back after, the list stays reset", async () => {
     const u = await world(3)
     const r = await regenerate(u)
     rec("regenerate: thin", r)
     // The restore only touches rows whose expiry is the drop stamp: the ones that were waiting, not the expired or met ones.
     expect(r.response.rows.o1).toContain("e:now")
     expect(r.settled.rows.o1).toContain("e:+30d")
+  })
+
+  it.each([
+    ["3 cards so far: the old queue comes back", 3, "restored"],
+    ["5 cards so far: the new Feed stands", 12, "set aside"],
+  ])("F3: a background part that never ends still reaches the restore inside the 300 seconds; %s", async (_name, offered, expected) => {
+    const u = await world(offered)
+    const start = Date.now()
+    kit.finishHangs = true
+    // The person waited 200 s for the first cards; the 300 s run from the request.
+    vi.useFakeTimers({ toFake: ["Date"], now: start })
+    kit.before({ table: "recommendation_cache", method: "POST" }, async () => void vi.setSystemTime(start + 200_000))
+    try {
+      expect((await post("?replace=true")).status).toBe(200)
+      const waiting = async () => {
+        const { data } = await admin.from("recommendation_cache").select("expires_at").eq("user_id", u.id).eq("artist_id", u.ids.o1).single()
+        return Date.parse(data!.expires_at) > start + 86_400_000 ? "restored" : "set aside"
+      }
+      expect(await waiting()).toBe("set aside")
+
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: start + 200_000 })
+      const [background] = kit.takeBackground()
+      const done = background().then(() => "done")
+      await vi.advanceTimersByTimeAsync(60_000)
+      vi.setSystemTime(start + 260_000)
+      expect(kit.counts("recommendation_cache")["recommendation_cache HEAD"]).toBeUndefined() // still leaves the build its time
+      await vi.advanceTimersByTimeAsync(15_000)
+      vi.useRealTimers()
+      expect(await Promise.race([done, new Promise((r) => setTimeout(() => r("never"), 5000))])).toBe("done")
+      expect(await waiting()).toBe(expected)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // Last.fm offers 4 artists and none has a preview; the build softens down to the cold start, whose empty answer reads as an outage

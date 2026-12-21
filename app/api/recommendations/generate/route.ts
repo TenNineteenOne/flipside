@@ -9,14 +9,18 @@ import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 import { resetCalls, snapshotCalls } from "@/lib/metrics/api-call-counter"
 import { runColorPass } from "@/lib/recommendation/refresh-feed"
+import { withinBudget } from "@/lib/within-budget"
 import { after, type NextRequest } from "next/server"
 
 // The blocking buildRecommendations() call plus after()'s background
 // finish()/color-extraction work can run long; give it the full
 // Hobby/Fluid function budget (F-hardening).
 export const maxDuration = 300
+/** The background part gets until this long after the request began; the rest is for the restore below (#285). */
+const FINISH_BY_MS = 270_000
 
 export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
+  const started = Date.now()
   const req = request as NextRequest
 
   const supabase = createServiceClient()
@@ -139,7 +143,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       // confirmed preview — across all soften runs — to artist_tracks_cache
       // (#162). The flush runs even when the secondary pass throws.
       try {
-        await finish()
+        const left = Math.max(0, started + FINISH_BY_MS - Date.now())
+        const finished = await withinBudget(finish().then(() => true), left)
+        if (!finished) console.error(`[generate] background-cut after=${Date.now() - started}ms`)
       } catch (err) {
         console.error(`[generate] background-fail err=${err instanceof Error ? err.message : err}`)
       }
