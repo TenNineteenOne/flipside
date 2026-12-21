@@ -3,6 +3,9 @@
 // PASS/FAIL line per step plus every FAIL line of the journeys. Exit code 1 if any step failed.
 //
 // - Types, lint and unit tests run side by side; the browser half follows, so load can't skew it.
+// - Inside the browser half, once the stack is up and before the journeys, `fv test` runs the database
+//   checks (lib/**/*.check.ts, vitest.db.config.mts). They have their own PASS/FAIL line, and the journeys
+//   run whether or not they pass.
 // - Steps keep going after a failure, except journeys, which are skipped when the stack didn't start.
 // - `next build` is the one `fv launch` makes (stand-in backend URL inlined); it is not run twice.
 //   Unit tests run once, here: `npm run build` (Vercel) is untouched and still runs vitest itself.
@@ -66,10 +69,13 @@ console.log(held ? "--- browser half (lock already held by the caller)" : `--- b
 const browser = held
   ? spawnSync("node", [process.argv[1], "--locked"], { stdio: "inherit" })
   : spawnSync("flock", [LOCK, "node", process.argv[1], "--locked"], { stdio: "inherit" })
-// Inner exit code: 0 ok, 1 next build failed, 2 launch failed, 3 journeys failed, 4 another stack exists.
+// Inner exit code: 0 ok, 1 next build failed, 2 launch failed, 3 journeys failed, 4 another stack exists,
+// 5 database checks failed, 6 database checks and journeys both failed.
 const code = browser.status ?? 99
-record("next build (via fv launch)", code === 0 || code === 3, code === 4 ? "not run: another stack is running" : code === 2 ? "fv launch failed before the stack was up" : "")
-record("browser journeys", code === 0, code === 1 || code === 2 || code === 4 ? "skipped: stack did not start" : "")
+const ran = [0, 3, 5, 6].includes(code)
+record("next build (via fv launch)", ran, code === 4 ? "not run: another stack is running" : code === 2 ? "fv launch failed before the stack was up" : "")
+record("database checks (fv test)", code === 0 || code === 3, ran ? "" : "skipped: stack did not start")
+record("browser journeys", code === 0 || code === 5, ran ? "" : "skipped: stack did not start")
 
 if (dirty() !== "" && results[0].ok) record("working tree still matches after the run", false, dirty())
 if (git("rev-parse", "HEAD") !== commit) record("HEAD unchanged during the run", false)
@@ -115,8 +121,16 @@ async function browserHalf() {
       console.log("FAIL  fv launch failed (logs: ~/.cache/flipside-verify/evidence/last-failed-launch/)")
       return 2
     }
-    const j = await sh("python3", [JOURNEYS, "all"], true)
     mkdirSync(join(HOME, "evidence"), { recursive: true })
+    // Database checks first: they only need the database, and the journeys look for "the newest account", so
+    // nothing they leave behind may be there. They clean up after themselves. A failure here does not skip the journeys.
+    const db = await sh(FV, ["test"], true)
+    const dbLog = join(HOME, "evidence", `check-db-${Date.now()}.log`)
+    writeFileSync(dbLog, db.stdout)
+    const dbLines = db.stdout.split("\n")
+    console.log(dbLines.filter((l) => /^\s*(Test Files|Tests|Duration)\b|^\s*(×|FAIL)\b/.test(l)).join("\n"))
+    console.log(`database checks: ${db.status === 0 ? "passed" : `FAILED (exit ${db.status})`}; full log ${dbLog}`)
+    const j = await sh("python3", [JOURNEYS, "all"], true)
     const log = join(HOME, "evidence", `check-journeys-${Date.now()}.log`)
     writeFileSync(log, j.stdout)
     const lines = j.stdout.split("\n")
@@ -124,7 +138,8 @@ async function browserHalf() {
     console.log(lines.filter((l) => /^(=== |FAILED|ALL PASSED)/.test(l)).join("\n"))
     for (const l of bad) console.log(l)
     console.log(`journeys: ${bad.length} FAIL/ERROR lines; full log ${log}`)
-    return j.status === 0 && bad.length === 0 ? 0 : 3
+    const journeysOk = j.status === 0 && bad.length === 0
+    return db.status === 0 ? (journeysOk ? 0 : 3) : journeysOk ? 5 : 6
   } finally {
     stop()
   }
