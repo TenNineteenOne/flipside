@@ -2,7 +2,6 @@
 
 The desktop Feed can be driven from the keyboard: move through the queue, play previews, rate,
 save, share, open, undo, and open a sheet that lists the keys. Keys do nothing while a dialog is open.
-Mapped from the 2026-11-22 sweep scripts, not yet re-driven through this skill.
 
 ## Sub-features
 
@@ -24,7 +23,7 @@ Mapped from the 2026-11-22 sweep scripts, not yet re-driven through this skill.
 Preconditions:
 
 - An onboarded account with `fv seed <name> feed`, at 1440x900, on `/feed` after `networkidle`.
-- No journey yet. The sweep script was `sweep-ui/kb.py`.
+- Journey: `feed-keys` presses every key below, and also checks that a held or doubled key rates once, that leaving the Feed takes its keys along, and focus after Regenerate. The other layouts take the same keys: `feed-phone` and `feed-tablet` press a few.
 
 - **Handles.** `pane = p.get_by_role("region", name="Selected artist")`, `queue = p.get_by_role("list", name="Artist queue")`; the selected artist is `pane.get_by_role("heading").first.inner_text()`.
 - **Move.** `p.keyboard.press("j")` twice: The Cure, then The Smiths. `k`: The Cure. `ArrowDown` / `ArrowUp` do the same.
@@ -43,4 +42,5 @@ Preconditions:
 - `Space` on a focused button activates that button; it does not toggle the preview.
 - Wait about half a second after a rating key before reading the queue: rows animate out, and a second advancing decision within 350ms is ignored.
 - With the default platform and a seeded artist, the link is a Spotify search URL (`https://open.spotify.com/search/The%20Cure`).
-- The dismiss key was only pressed inside the Regenerate dialog during the sweep (where it must do nothing); read `components/feed/feed-shortcuts.tsx` for the full key list before asserting on it.
+- `d` is Dismiss this artist. The full key list is in `components/feed/feed-shortcuts.tsx`.
+- Rating and Undo never scroll the queue, so the selected row can be out of sight; only `j` / `k` bring it into view (V1 in feed.md).

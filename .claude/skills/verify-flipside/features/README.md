@@ -66,5 +66,5 @@ sections: `Sub-features`, `How to get to it (user POV)`, `Driving it with Playwr
 - [Stats](./stats.md): totals, top genres, the taste-profile table and its sort. Mapped from the 2026-11-22 sweep, not yet re-driven.
 - [Landing page](./landing.md): the signed-out hero player and the username hand-off to sign-in. Mapped from the 2026-11-22 sweep, not yet re-driven.
 
-Not mapped yet: the Regenerate dialog (beyond its focus handling in shortcuts.md), the tablet Feed
-layout, Settings' seeds / genres / "How famous?" editors.
+Not mapped yet: the Regenerate dialog (beyond its focus handling in shortcuts.md),
+Settings' seeds / genres / "How famous?" editors.

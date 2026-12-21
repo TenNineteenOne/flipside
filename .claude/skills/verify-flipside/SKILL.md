@@ -91,7 +91,8 @@ artwork, and refuses everything else. Edit `world.mjs` or the fake, then restart
 `preload.mjs` needs a relaunch. Re-run `record.mjs` after adding artists to the world.
 
 `python3 journeys.py all` (what `npm run check` runs, on a `FV_FAKES=1` stack) runs the older journeys first, each with
-the fake's Last.fm switched off so the app meets what a keyless one does, then the promise journeys (`promise-*`),
+the fake's Last.fm switched off so the app meets what a keyless one does, then the four Feed journeys of
+`journeys_feed.py` (#288), then the promise journeys (`promise-*`),
 `promise-itunes-429` last because it opens the app's iTunes breaker. `journeys.py promises` runs only the promise journeys.
 `promise-settings-genres` shows a known break (a genre pick wipes the unseen Feed) and
 is left out of `all` and `promises` until the app keeps the Feed; run it by name. A Last.fm artist outside the world is answered
@@ -205,6 +206,7 @@ every failed attempt too. `.next/` stays (see "Cost" above).
 |---|---|---|
 | `scripts/fv` | `fv install \| launch \| doctor \| stop \| sql \| seed` | the launcher; ports and versions are at its top |
 | `scripts/journeys.py` | `python3 journeys.py list \| <name>... \| all` | scripted journeys with DB checks |
+| `scripts/feed_shots.py` | `python3 feed_shots.py take`, then `compare <commit> <commit>` | screenshots and timings of the Feed on two commits, outside the repo |
 | `scripts/fvdrive.py` | `from fvdrive import Run, PHONE, DESKTOP` | Playwright helper (see its docstring) |
 | `scripts/seed.cjs` | via `fv seed <username> [feed\|history\|saved\|all]` | seeds a user's queue, history, saves; real iTunes previews, cached |
 | `scripts/pg.cjs` | via `fv sql -c "..."` / `fv sql -f file.sql` | SQL client (there is no psql) |
