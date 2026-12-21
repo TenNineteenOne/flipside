@@ -131,7 +131,7 @@ far pool (step 10; always on).
     top few:
     - **Always on, one mode:** 10 slots (5 for a user with history favourites, #242) from position 3, filled from the **far pool** first,
       adjacent bleed covering any shortfall. A base of 6 has places for 3 only (the merge replaces items past the first three);
-      the artists with no place go to the reserve of step 15, as do those past the slots and those the 25% cap swaps out. The far pool (`lib/recommendation/far-picks.ts`)
+      the artists with no place are replacements for planned cards that have no preview (step 15), as are those past the slots and those the 25% cap swaps out. The far pool (`lib/recommendation/far-picks.ts`)
       is the retired Explore page's Uncharted Territory + Curveballs logic, ported into Feed: 4 anchors the
       user hasn't touched (selected genres / listened genres via `artists`) and 4 leaves
       sampled across the genre tree minus the top-2 listened anchors, mid-list (positions
@@ -187,15 +187,18 @@ far pool (step 10; always on).
 14. **Return fast** — the result carries `count`, `pending`, one `finish()` continuation,
     and `metrics`.
 15. **Background** (`finish()` via `after()`) — confirm the rest of the primary pool
-    (Tier 2, up to 20 in all) then the secondary pool (≤20), writing each batch. Then, only if the Feed
-    is still under 20 (rows written plus rows only re-queued), the **reserve** (#302): far and adjacent artists
-    that found no place in step 10 (slots used up, a base too short for them, or swapped out by the 25% cap)
-    are tried, best first, at most 20 of them, and only up to the build's slots (10, or 5 with history
-    favourites) of cards from outside the usual in all tiers together. Those already written by another tier are
-    left out, genres at the 25% cap come last, and late cards score below every card the build wrote.
-    A thin account can still end under 20. The weekly Feed refresh and the weekly playlist build run this step
-    too, since they call the same `buildRecommendations`. Then flush every soften run's confirm outcomes to
-    `artist_tracks_cache` (even if the secondary pass threw).
+    (Tier 2, up to 20 in all) then the secondary pool (≤20), writing each batch. Then the **reserve** (#302),
+    only if the Feed is still under 20 (rows written plus rows only re-queued): it **replaces** far and adjacent
+    cards that were planned and did not land (no preview). "Planned" is the far and adjacent picks step 10 placed in the top
+    (after the 25% cap swap); at most planned minus landed are asked for, so a build where every preview works
+    writes what it always did, and the slots (10, or 5 with history favourites) are never exceeded. A thin account
+    is not filled up. The replacements are the far and adjacent artists that found no place: past the slots, a short
+    base's surplus, a base of three or fewer, those the cap swapped out. Those written by another tier are left out;
+    genres at the 25% cap come last, counted as the reserve takes each card; late cards score below every
+    card the build wrote, best first, and keep their far label. The far pool is read with no wait, so one that missed
+    step 10's wait is used if it has arrived. The weekly Feed refresh and the weekly playlist build run this step
+    too (same `buildRecommendations`). A wider rule (fill any short Feed up to the slots) was left out, awaiting the owner's decision. Then flush every soften
+    run's confirm outcomes to `artist_tracks_cache` (even if the secondary pass threw).
 
 **Replace mode** (`POST /api/recommendations/generate?replace=true`, the Feed's Regenerate):
 the route drops the old queue only after `buildRecommendations` returns, and only if the
