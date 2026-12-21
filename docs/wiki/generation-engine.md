@@ -120,7 +120,8 @@ far pool (step 10; always on).
    with few other candidates, similar artists still show. A pass counts fully for 30 days, half until
    day 90, then not at all; its date is `recommendation_cache.seen_at` (`feedback.created_at` keeps the
    first verdict's date, so it is only used when there is no such row). The cut is halved for an artist also similar to a liked or saved one (#313, T2; a save is dated by
-   `seen_at` like a like, and a saved artist passed on later is a pass). Only the 20 newest
+   `seen_at` like a like, else by its own `created_at`; an artist both liked and saved takes the newer
+   date; a saved artist passed on later is a pass). Only the 20 newest
    passes and the 10 newest likes and saves together are looked up, through the 7-day `lastfm_cache`; without passes nothing is
    read. The lookups start after the similarity hops; a list slower than 1.5 s is left out of that build. Undoing a pass takes effect in the next build;
    queued cards keep their score. Dismiss (`skip`) has no such effect.

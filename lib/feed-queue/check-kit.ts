@@ -23,7 +23,7 @@ const DAY = 86_400_000
 // ── Database access ──────────────────────────────────────────────────────────
 
 /** `has`: part of the query string, or a test of it. */
-export interface Match { table: string; method?: string; has?: string | ((query: string) => boolean) }
+export interface Match { table: string; method?: string; has?: string | ((query: string) => boolean); bare?: boolean }
 export interface Req { method: string; table: string; query: string; body: string }
 export const matches = (m: Match, r: Req) =>
   m.table === r.table && (!m.method || m.method === r.method) && (!m.has || (typeof m.has === "string" ? r.query.includes(m.has) : m.has(r.query)))
@@ -43,7 +43,10 @@ async function dbFetch(input: string | URL | Request, init?: RequestInit): Promi
     await h.run()
   }
   kit.requests.push(req)
-  if (kit.fails.some((m) => matches(m, req))) {
+  const hit = kit.fails.find((m) => matches(m, req))
+  // `bare`: an empty 404, which postgrest-js turns into `error: null, count: null` on a HEAD request.
+  if (hit && "bare" in hit) return new Response(null, { status: 404 })
+  if (hit) {
     return new Response(JSON.stringify({ message: "injected failure", code: "XX000", details: "", hint: "" }), {
       status: 500,
       headers: { "content-type": "application/json" },
@@ -103,8 +106,8 @@ export const kit = {
   /** Artist names the mb-backfill job looked up, in order. */
   mbLookups: [] as string[],
   /** Every request that matches fails with a 500 until `reset()`. */
-  failing(match: Match) {
-    kit.fails.push(match)
+  failing(match: Match, opts: { bare?: boolean } = {}) {
+    kit.fails.push(opts.bare ? { ...match, bare: true } : match)
   },
   /** Take the after() callbacks so far, to run them one at a time and in an order of the check's choosing. */
   takeBackground(): (() => Promise<void>)[] {
