@@ -579,6 +579,8 @@ JOURNEYS = {
     "signin": signin, "disabled-buttons": disabled_buttons, "feed-render": feed_render, "feed-triage": feed_triage, "feed-landscape": feed_landscape, "feed-save": feed_save, "history-return": history_return,
     "history-filters": history_filters, "saved": saved, "settings-delete": settings_delete, "onboarding-seeds-fail": onboarding_seeds_fail,
 }
+from journeys_promises import PROMISES, KNOWN_BROKEN  # noqa: E402  (#287: need `FV_FAKES=1 fv launch`)
+JOURNEYS.update(PROMISES)
 
 if __name__ == "__main__":
     names = sys.argv[1:]
@@ -586,8 +588,11 @@ if __name__ == "__main__":
         for k, f in JOURNEYS.items():
             print(f"{k:24} {f.__doc__}")
         sys.exit(0)
+    # `all` is the keyless stack's set; `promises` is the fake-backed set (#287), which a Last.fm key would upset the older seeded queues
     if names == ["all"]:
-        names = list(JOURNEYS)
+        names = [n for n in JOURNEYS if n not in PROMISES]
+    if names == ["promises"]:
+        names = [n for n in PROMISES if n not in KNOWN_BROKEN]
     failed = []
     for n in names:
         print(f"=== {n}")
