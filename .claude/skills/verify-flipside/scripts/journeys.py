@@ -551,6 +551,33 @@ def settings_delete():
         return r.passed()
 
 
+def settings_retired_genre():
+    """Opening Settings with a genre the app no longer has saves nothing and says nothing; the next genre change drops it (#285 F4)."""
+    with Run(f"settings-retired-genre-{STAMP}") as r:
+        p = r.page
+        _, u = new_account_with(r, "retired", "feed")
+        r.sql(f"update users set selected_genres = array['no-such-genre-xyz', 'shoegaze'] where id = '{u}'")
+        genres = lambda: r.sql(f"select selected_genres from users where id = '{u}'")
+        before = genres()
+        sent = len(r.requests)            # leaving onboarding saved settings too
+        patches = lambda: [q for q in r.requests[sent:] if q.startswith("PATCH") and "/api/settings" in q]
+        p.goto(r.url("/settings"))
+        section = p.get_by_role("button", name=re.compile("^Genres"))
+        click_hydrated(section)
+        p.wait_for_timeout(3000)          # the clean-up used to run, and toast, right after the page loaded
+        r.shot("opened")
+        toasts = p.locator("[data-sonner-toast]").all_inner_texts()
+        r.expect(not toasts, f"opening Settings shows no message ({toasts})")
+        r.expect(not patches() and genres() == before, f"opening Settings saves nothing ({patches()}, {genres()})")
+        r.expect(section.inner_text().split() == ["Genres", "1"], f"the picker works and counts only the genre that still exists ({section.inner_text()!r})")
+        p.get_by_placeholder("Search genres").fill("bebop")
+        with p.expect_response(lambda s: "/api/settings" in s.url and s.request.method == "PATCH") as saved:
+            p.get_by_role("button", name=re.compile("^Bebop", re.I)).first.click()
+        r.expect(saved.value.ok and '["shoegaze","bebop"]' in genres(), f"picking a genre saves the list without the old one ({genres()})")
+        r.shot("after-a-pick")
+        return r.passed()
+
+
 def onboarding_seeds_fail():
     """Onboarding with POST /api/onboarding/seeds failing: stays put, error toast, button usable (features/onboarding.md)."""
     with Run(f"onboarding-seeds-fail-{STAMP}") as r:
@@ -609,7 +636,7 @@ def onboarding_seeds_fail():
 
 JOURNEYS = {
     "signin": signin, "disabled-buttons": disabled_buttons, "feed-render": feed_render, "feed-triage": feed_triage, "feed-landscape": feed_landscape, "feed-save": feed_save, "history-return": history_return,
-    "history-filters": history_filters, "saved": saved, "settings-delete": settings_delete, "onboarding-seeds-fail": onboarding_seeds_fail,
+    "history-filters": history_filters, "saved": saved, "settings-delete": settings_delete, "settings-retired-genre": settings_retired_genre, "onboarding-seeds-fail": onboarding_seeds_fail,
 }
 from journeys_promises import PROMISES  # noqa: E402  (#287: need `FV_FAKES=1 fv launch`)
 JOURNEYS.update(PROMISES)

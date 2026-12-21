@@ -65,16 +65,11 @@ export interface LibraryEditorProps {
 export function LibraryEditor({ initialGenreTags, initialSeedArtists }: LibraryEditorProps) {
   const tagLookup = useMemo(() => buildTagLookup(ALL_GENRES), [])
 
-  const { initialGenreNodes, orphanCount } = useMemo(() => {
-    const nodes: GenreNode[] = []
-    let orphans = 0
-    for (const tag of initialGenreTags) {
-      const node = tagLookup.get(normalizeGenre(tag))
-      if (node) nodes.push(node)
-      else orphans += 1
-    }
-    return { initialGenreNodes: nodes, orphanCount: orphans }
-  }, [initialGenreTags, tagLookup])
+  // A tag the genre tree no longer has is left out here, and goes from the account with the next genre change (#285).
+  const initialGenreNodes = useMemo(
+    () => initialGenreTags.flatMap((tag) => tagLookup.get(normalizeGenre(tag)) ?? []),
+    [initialGenreTags, tagLookup],
+  )
 
   const [genres, setGenres] = useState<GenreNode[]>(initialGenreNodes)
   const [artists, setArtists] = useState<SpotifyArtist[]>(initialSeedArtists)
@@ -84,32 +79,6 @@ export function LibraryEditor({ initialGenreTags, initialSeedArtists }: LibraryE
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [writeGenres] = useState(() => createGenreWriter(initialGenreNodes, setGenres))
   const [inTapOrder] = useState(createKeyedSerializer)
-  const orphanNoticeShown = useRef(false)
-
-  // When the genre taxonomy rebuild dropped some of the user's previously-
-  // selected tags, PATCH the pruned list back right away so subsequent loads
-  // don't keep flagging the same orphans — and surface a one-shot confirmation.
-  useEffect(() => {
-    if (orphanCount <= 0 || orphanNoticeShown.current) return
-    orphanNoticeShown.current = true
-    const valid = initialGenreNodes.map((g) => g.lastfmTag)
-    const aborter = new AbortController()
-    void (async () => {
-      try {
-        await patchSettings({ selectedGenres: valid }, { signal: aborter.signal })
-        toast.info(
-          `Cleaned up ${orphanCount} old genre tag${orphanCount === 1 ? "" : "s"} from the updated taxonomy.`,
-        )
-      } catch (err) {
-        if ((err as { name?: string } | null)?.name === "AbortError") return
-        // Fall back to the old "heads up" toast if the auto-prune didn't land.
-        toast.info(
-          `${orphanCount} old genre tag${orphanCount === 1 ? "" : "s"} will be removed on your next save.`,
-        )
-      }
-    })()
-    return () => aborter.abort()
-  }, [orphanCount, initialGenreNodes])
 
   // Leaving Settings inside the debounce window sends the pending save now (keepalive, so the
   // navigation doesn't cancel it) instead of dropping it. A save already in flight is left to land.

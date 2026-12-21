@@ -14,7 +14,8 @@ shape the next build, whichever it is: Regenerate, the automatic top-up or the W
 reads them from the `users` row when it starts (Flux, 2026-12-21, #294; until then a genre change
 deleted the waiting cards). So cards picked under the old genres stay until they are rated or replaced,
 and the reserve is used up before a top-up runs. The slider saves only when its value differs from the
-last saved one.
+last saved one. Opening Settings saves nothing (#285): a chosen genre that a rebuilt genre tree no longer has
+is left out of the picker and its count, and leaves `selected_genres` with the next genre change.
 
 ## The settings
 

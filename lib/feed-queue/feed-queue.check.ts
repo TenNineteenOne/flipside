@@ -3,7 +3,7 @@
  * The results in recorded/feed-queue.json are the behaviour to keep; all but the genre change (#294) were produced
  * by the code FeedQueue replaced. Where the code looks wrong it is recorded anyway, with the fix that will change it:
  *   F1 done (#294): a genre change leaves the queue alone   F2 weekly job retries after a failed build
- *   F3 recovery after a cut-short Regenerate       F4 Settings stops saving on open
+ *   F3 recovery after a cut-short Regenerate       F4 done: Settings saves nothing on open (journey settings-retired-genre)
  *   F5 the cap counts only cards the Feed can show   #285 = the issue those came from
  * This file: reading the Feed, the 60-card cap, what the person does to a card, and the genre change.
  * feed-queue-build.check.ts: Regenerate, the weekly job and the races. feed-queue-nightly.check.ts: cron and paging.
@@ -291,7 +291,7 @@ describe("a genre change", () => {
   })
 
   it("D4 (F4): two saves in a row, the later one wins and the queue stays", async () => {
-    // A slow clean-up save from an old Settings page lands after a real edit: the server cannot tell them apart.
+    // A slow clean-up save from a Settings page loaded before F4 lands after a real edit: the server cannot tell them apart.
     const u = await seedQueue()
     const edit = await patch({ selectedGenres: ["jazz"] })
     await seedRows(u, [{ key: "fresh" }])
