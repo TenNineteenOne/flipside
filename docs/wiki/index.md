@@ -45,7 +45,6 @@ graph TD
 
   subgraph API[api-routes]
     R_GEN[/recommendations/generate/]
-    R_TRK[/artists/:id/tracks/]
     R_FB[/feedback · /saves · /dismiss/]
     R_SRCH[/onboarding/search/]
     R_OPEN[/open/:platform/:id/]

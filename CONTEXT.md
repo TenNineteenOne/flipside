@@ -45,8 +45,9 @@
   never weld a disposable cache onto a forever row.** (Why the fold absorbed `artist_search_cache`
   — a metadata *duplicate* of `artists` — but never `artist_tracks_cache`, a distinct concern.)
   Owned by ONE module, `PreviewStore` (`lib/recommendation/preview-store.ts`): no row = unknown,
-  `[]` = confirmed-empty negative, `[..]` = playable; one 24h TTL policy; every write passes the
-  name/id poisoning guard.
+  `[]` = confirmed-empty negative (counts for 24h), `[..]` = playable (kept for good); written only
+  by the confirm step, for generation and the nightly warm-up; the warm-up's writes pass the name/id
+  poisoning guard.
 
 ## The Feed (#288)
 

@@ -192,6 +192,16 @@ describe("PreviewStore.collector", () => {
     expect(fake.queries.map((q) => q.table)).toEqual(["artist_tracks_cache"])
     expect(rows(fake)).toHaveLength(2)
   })
+
+  it("poison guard (the warm-up's collector(true)): a name that disagrees with the artist's row is not written", async () => {
+    const fake = createFakeSupabase({ artists: [{ id: UUID_A, name: "Real Name" }, { id: UUID_B, name: "Artist" }] })
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const c = new PreviewStore(fake.client).collector(true)
+    c.onConfirmOutcome(positive(UUID_A, "Imposter"))
+    c.onConfirmOutcome(positive(UUID_B))
+    await c.flush()
+    expect(rows(fake).map((r) => r.artist_id)).toEqual([UUID_B])
+  })
 })
 
 // The failure-never-writes-a-negative rule lives in confirmPlayableTracks (no
@@ -205,82 +215,5 @@ describe("PreviewStore — failure never writes a negative", () => {
     c.onConfirmOutcome(positive(UUID_A))
     await c.flush()
     expect((fake.tables.artist_tracks_cache ?? []).find((r) => r.artist_id === UUID_B)).toBeUndefined()
-  })
-})
-
-// ── tracks route path ────────────────────────────────────────────────────────
-describe("PreviewStore.serveTracks", () => {
-  const live = [track("live")]
-
-  it("fresh positive → cached tracks, no live call", async () => {
-    const fake = createFakeSupabase({ artist_tracks_cache: [cacheRow(UUID_A, [track("c")], iso(HOUR))] })
-    const search = vi.fn()
-    const out = await new PreviewStore(fake.client).serveTracks(UUID_A, "X", search)
-    expect(out).toEqual({ tracks: [track("c")] })
-    expect(search).not.toHaveBeenCalled()
-  })
-
-  it("fresh negative → [] (not a cache miss), no live call", async () => {
-    const fake = createFakeSupabase({ artist_tracks_cache: [cacheRow(UUID_A, [], iso(HOUR))] })
-    const search = vi.fn()
-    expect(await new PreviewStore(fake.client).serveTracks(UUID_A, "X", search)).toEqual({ tracks: [] })
-    expect(search).not.toHaveBeenCalled()
-  })
-
-  it("stale positive (> TTL) refreshes from iTunes and writes back", async () => {
-    const fake = createFakeSupabase({
-      artist_tracks_cache: [cacheRow(UUID_A, [track("old")], iso(PREVIEW_TTL_MS + HOUR))],
-      artists: [{ id: UUID_A, name: "X" }],
-    })
-    const out = await new PreviewStore(fake.client).serveTracks(UUID_A, "X", async () => live)
-    expect(out).toEqual({ tracks: live })
-    expect(fake.tables.artist_tracks_cache[0].tracks).toEqual(live)
-    expect(fake.tables.artist_tracks_cache[0].source).toBe("itunes")
-  })
-
-  it("#175 F-H: stale positive + iTunes failure / empty → the stored tracks, row not rewritten", async () => {
-    const fetched = iso(PREVIEW_TTL_MS + HOUR)
-    const fake = createFakeSupabase({ artist_tracks_cache: [cacheRow(UUID_A, [track("old")], fetched)] })
-    vi.spyOn(console, "error").mockImplementation(() => {})
-    const store = new PreviewStore(fake.client)
-    expect(await store.serveTracks(UUID_A, "X", async () => null)).toEqual({ tracks: [track("old")] })
-    expect(await store.serveTracks(UUID_A, "X", async () => { throw new Error("down") })).toEqual({ tracks: [track("old")] })
-    expect(await store.serveTracks(UUID_A, "X", async () => [])).toEqual({ tracks: [track("old")] })
-    expect(fake.tables.artist_tracks_cache[0].fetched_at).toBe(fetched)
-    // A stale NEGATIVE is still a cache miss.
-    const neg = createFakeSupabase({ artist_tracks_cache: [cacheRow(UUID_A, [], fetched)] })
-    expect(await new PreviewStore(neg.client).serveTracks(UUID_A, "X", async () => null)).toEqual({ tracks: [], cacheMiss: true })
-  })
-
-  it("no row + live result → written; no row + empty live → cache miss, nothing written", async () => {
-    const fake = createFakeSupabase()
-    expect(await new PreviewStore(fake.client).serveTracks(UUID_A, "X", async () => live)).toEqual({ tracks: live })
-    expect(fake.tables.artist_tracks_cache).toHaveLength(1)
-    expect(await new PreviewStore(fake.client).serveTracks(UUID_B, "Y", async () => [])).toEqual({ tracks: [], cacheMiss: true })
-    expect(fake.tables.artist_tracks_cache).toHaveLength(1)
-  })
-
-  it("no row and no name → cache miss without a live call", async () => {
-    const fake = createFakeSupabase()
-    const search = vi.fn()
-    expect(await new PreviewStore(fake.client).serveTracks(UUID_A, null, search)).toEqual({ tracks: [], cacheMiss: true })
-    expect(search).not.toHaveBeenCalled()
-  })
-
-  it("poison guard: serves live tracks to the caller but skips the shared write on a name mismatch", async () => {
-    const fake = createFakeSupabase({ artists: [{ id: UUID_A, name: "Real Name" }] })
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    const out = await new PreviewStore(fake.client).serveTracks(UUID_A, "Imposter", async () => live)
-    expect(out).toEqual({ tracks: live })
-    expect(fake.tables.artist_tracks_cache ?? []).toHaveLength(0)
-  })
-
-  it("DB read error → null; a throwing live search → cache miss", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {})
-    const bad = createFakeSupabase({}, { fail: { artist_tracks_cache: "error" } })
-    expect(await new PreviewStore(bad.client).serveTracks(UUID_A, "X", async () => live)).toBeNull()
-    const fake = createFakeSupabase()
-    const out = await new PreviewStore(fake.client).serveTracks(UUID_A, "X", async () => { throw new Error("down") })
-    expect(out).toEqual({ tracks: [], cacheMiss: true })
   })
 })

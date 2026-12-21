@@ -152,7 +152,7 @@ class Run:
         substrings of the lines this journey causes on purpose), then says whether every expectation held."""
         bad = self.problems(ignore=allow)
         self.expect(not bad, f"no unexpected console errors, page errors or failed requests: {bad}")
-        # No card reaches the Feed without a playable track, so no layout ever has to fetch tracks (#288, before the route goes).
+        # No card reaches the Feed without a playable track; the route that fetched tracks on demand is gone (#288 V-2, P-2).
         tracks = [q for q in self.requests if re.search(r"/api/artists/[^/]+/tracks", q)]
         self.expect(not tracks, f"no page asked for an artist's tracks: {tracks}")
         return all(ok for ok, _ in self.results)
