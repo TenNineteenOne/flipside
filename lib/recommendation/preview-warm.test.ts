@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { createFakeSupabase } from "./__fixtures__/fake-supabase"
 import { warmPreviews } from "./preview-warm"
 import type { Track } from "@/lib/music-provider/types"
+import { UNSURE } from "./confirm-previews"
 
 const id = (n: number) => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, "0")}`
 const trk = (): Track => ({ id: "1", spotifyTrackId: null, name: "n", previewUrl: "/api/preview/deezer/1", durationMs: 1, albumName: "", albumImageUrl: null, source: "deezer" })
@@ -70,5 +71,20 @@ describe("warmPreviews", () => {
     })
     expect(r.checked).toBe(2)
     expect(f.tables.artist_tracks_cache.map((x) => x.artist_id)).toContain(id(2))
+  })
+
+  it("stops after five answers in a row that Deezer did not give, so they cannot use up every night (#284)", async () => {
+    const f = createFakeSupabase({
+      artists: Array.from({ length: 12 }, (_, i) => ({ id: id(i + 1), name: `Stuck${i}`, created_at: ago(1 + i / 100) })),
+    })
+    const asked: string[] = []
+    const r = await warmPreviews(f.client, {
+      search: async (name) => (asked.push(name), UNSURE),
+      deadline: Date.now() + 1e9,
+      sleep: async () => {},
+    })
+    expect(asked).toHaveLength(5)
+    expect(r.checked).toBe(5)
+    expect(f.tables.artist_tracks_cache ?? []).toEqual([])
   })
 })

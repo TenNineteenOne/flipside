@@ -10,6 +10,7 @@ import {
 } from './types'
 import { isEligibleForCooldown, loadExclusions, preloadExclusionRows, readSaved, readFeedbackIds, readNameKeys, type PreloadedRows } from './exclusions'
 import { PlayableCandidates, livePlayablePorts } from './playable-candidates'
+import type { ResolveResult } from './resolve-candidates'
 import { ArtistIdentity } from '@/lib/artist-identity'
 import { normalizeGenre } from '@/lib/genre/normalize'
 import { adjacentGenres } from '@/lib/genre/adjacency'
@@ -872,6 +873,11 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     : candidates.resolve(secondaryNames, {
         keep: (a) => feedKeeps(a),
         ...(short ? { concurrency: RESOLVE_CONCURRENCY, delayMs: RESOLVE_DELAY_MS } : {}),
+      }).catch((err): Awaited<ReturnType<typeof candidates.resolve>> => {
+        // A failed secondary resolve must neither go unhandled (a zero-top run never awaits it) nor
+        // take the cards already confirmed down with it (#284).
+        console.error(`[engine] secondary_resolve_fail source=${source} err=${err instanceof Error ? err.message : err}`)
+        return { artists: new Map(), stats: { resolved: new Map() } as ResolveResult }
       })
 
   // Adjacent-genre bleed, phase 2: merge into the pick (positions past the

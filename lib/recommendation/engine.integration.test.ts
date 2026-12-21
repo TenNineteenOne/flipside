@@ -574,7 +574,7 @@ describe("buildRecommendations — preview source outage", () => {
     expect(h.fake.tables.artist_tracks_cache).toEqual([]) // a failure is never cached as "no preview"
   })
 
-  it("iTunes finding nothing while Deezer fails is not cached as 'no preview', and counts as a failed lookup (#284)", async () => {
+  it("iTunes finding nothing while Deezer fails writes no 'no preview' row and is not an outage: the Feed still softens (#284)", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
     const names = Array.from({ length: 12 }, (_, i) => `Fresh${i}`)
     lf.similars.set("SeedA", similarRefs(names))
@@ -585,8 +585,8 @@ describe("buildRecommendations — preview source outage", () => {
     const result = await buildRecommendations(baseInput())
     await result.finish()
 
-    expect(result.count).toBe(0)
-    expect(result.sourceDown).toBe(true)
+    expect(result.softenedFilters?.playThreshold).toBe(true)
+    expect(lf.calls.similar.filter((n) => n === "SeedA").length).toBeGreaterThan(1) // it ran again, widened
     expect(h.fake.tables.artist_tracks_cache).toEqual([])
   })
 
@@ -644,6 +644,35 @@ describe("buildRecommendations — one row per artist in a write", () => {
     const secondary = cacheRows().filter((r) => r.source === "multi_source_secondary")
     expect(secondary.filter((r) => r.artist_data.name === "Sigur Rós")).toHaveLength(1)
     expect(secondary.some((r) => r.artist_data.name === "Later0")).toBe(true)
+  })
+})
+
+describe("buildRecommendations — failed secondary resolve (#284)", () => {
+  it("keeps the cards already confirmed and leaves no unhandled rejection", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(["Later0", "Later1", ...Array.from({ length: 36 }, (_, i) => `Base${i}`)]))
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const orig = PlayableCandidates.prototype.resolve
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
+      this: InstanceType<typeof PlayableCandidates>,
+      names,
+      o = {},
+    ) {
+      if (names.includes("Later0")) throw new Error("secondary boom")
+      return orig.call(this, names, o)
+    })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const unhandled = vi.fn()
+    process.on("unhandledRejection", unhandled)
+    try {
+      const result = await buildRecommendations(baseInput())
+      await result.finish()
+      await new Promise((r) => setTimeout(r, 20))
+    } finally {
+      process.off("unhandledRejection", unhandled)
+    }
+    expect(unhandled).not.toHaveBeenCalled()
+    expect(cacheRows().length).toBeGreaterThan(0)
   })
 })
 

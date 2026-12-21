@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({ it: vi.fn(), dz: vi.fn() }))
 vi.mock("./itunes", () => ({ searchTracksByArtist: h.it }))
 vi.mock("./deezer", () => ({ searchDeezerTracksByArtist: h.dz }))
 import { forgetUnansweredPreviews, searchPreviews } from "./previews"
+import { UNSURE } from "@/lib/recommendation/confirm-previews"
 
 const t = (source: Track["source"]): Track => ({
   id: "1", spotifyTrackId: null, name: "n", previewUrl: "u", durationMs: 1, albumName: "", albumImageUrl: null, source,
@@ -19,7 +20,7 @@ describe("searchPreviews result rules", () => {
     expect(await searchPreviews("A")).toEqual(DZ)
     h.it.mockResolvedValue([{ ...t("itunes"), previewUrl: null }])
     h.dz.mockResolvedValue(null)
-    expect(await searchPreviews("A")).toBeNull() // Deezer failed: not a definitive none (#284)
+    expect(await searchPreviews("A")).toBe(UNSURE) // Deezer failed: not a definitive none (#284)
   })
 
   beforeEach(() => {
@@ -32,7 +33,7 @@ describe("searchPreviews result rules", () => {
     ["iTunes null, Deezer tracks", null, DZ, DZ, true],
     ["iTunes [], Deezer tracks", [], DZ, DZ, true],
     ["iTunes [], Deezer []", [], [], [], true],
-    ["iTunes [], Deezer null: not definitive (#284)", [], null, null, true],
+    ["iTunes [], Deezer null: not definitive, not a failure (#284)", [], null, UNSURE, true],
     ["iTunes null, Deezer []: not definitive", null, [], null, true],
     ["both null", null, null, null, true],
   ])("%s", async (_n, it, dz, want, asksDeezer) => {
@@ -54,8 +55,8 @@ describe("searchPreviews during a Deezer outage (#284)", () => {
     try {
       h.it.mockResolvedValue([])
       h.dz.mockResolvedValue(null)
-      expect(await searchPreviews("Quiet Band")).toBeNull()
-      expect(await searchPreviews("quiet band")).toBeNull()
+      expect(await searchPreviews("Quiet Band")).toBe(UNSURE)
+      expect(await searchPreviews("quiet band")).toBe(UNSURE)
       expect(h.it).toHaveBeenCalledTimes(1)
       vi.advanceTimersByTime(11 * 60_000)
       h.dz.mockResolvedValue([])

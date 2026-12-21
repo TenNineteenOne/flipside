@@ -25,7 +25,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Artist, Track } from "@/lib/music-provider/types"
 import { isValidArtistId } from "@/lib/spotify-ids"
-import type { ConfirmOutcome } from "./confirm-previews"
+import type { ConfirmOutcome, PreviewAnswer } from "./confirm-previews"
 
 /** Anything with `.from()` — the real service client or the test fake. */
 export type PreviewStoreClient = Pick<SupabaseClient, "from">
@@ -209,7 +209,7 @@ export class PreviewStore {
   async serveTracks(
     artistId: string,
     name: string | null,
-    searchItunes: (name: string) => Promise<Track[] | null>,
+    searchItunes: (name: string) => Promise<PreviewAnswer>,
   ): Promise<{ tracks: Track[]; cacheMiss?: true } | null> {
     const { data: cached, error } = await this.client
       .from(TABLE)
@@ -229,7 +229,7 @@ export class PreviewStore {
     if (name) {
       try {
         const liveTracks = await searchItunes(name)
-        if (liveTracks && liveTracks.length > 0) {
+        if (Array.isArray(liveTracks) && liveTracks.length > 0) {
           await this.upsertGuarded(
             [{ artist_id: artistId, tracks: liveTracks, source: liveTracks[0].source, fetched_at: new Date().toISOString(), name }],
             "tracks",

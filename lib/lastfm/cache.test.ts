@@ -296,3 +296,47 @@ describe("expired rows while Last.fm is failing", () => {
     expect([...s.rows.values()].every((r) => r.fetched_at === fetched_at)).toBe(true)
   })
 })
+
+describe("cachedArtistEnrichment: overlapping strict and lenient lookups (#284)", () => {
+  const store = (): CacheStore => ({ read: async () => null, write: async () => {} })
+  const gate = () => {
+    let release!: () => void
+    const wait = new Promise<void>((r) => { release = r })
+    return { wait, release }
+  }
+
+  it("a lenient caller joining a failing strict lookup gets null, not its rejection", async () => {
+    const g = gate()
+    const fetchFn = vi.fn(async (): Promise<ArtistEnrichment | null> => { await g.wait; throw new Error("503") })
+    const strict = cachedArtistEnrichment("overlap-a", fetchFn, store(), true)
+    const lenient = cachedArtistEnrichment("overlap-a", fetchFn, store())
+    g.release()
+    await expect(strict).rejects.toThrow("503")
+    expect(await lenient).toBeNull()
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it("a strict caller joining a failing lenient lookup still hears about the failure", async () => {
+    const g = gate()
+    const fetchFn = vi.fn(async (): Promise<ArtistEnrichment | null> => { await g.wait; throw new Error("503") })
+    const lenient = cachedArtistEnrichment("overlap-b", fetchFn, store())
+    const strict = cachedArtistEnrichment("overlap-b", fetchFn, store(), true)
+    g.release()
+    expect(await lenient).toBeNull()
+    await expect(strict).rejects.toThrow("503")
+  })
+
+  it("one resolve of two names survives a strict lookup of the first failing", async () => {
+    const g = gate()
+    const fetchFn = async (name: string): Promise<ArtistEnrichment | null> => {
+      await g.wait
+      if (name === "Shared") throw new Error("503")
+      return { genres: ["rock"], popularity: 5 }
+    }
+    const strict = cachedArtistEnrichment("Shared", fetchFn, store(), true)
+    const both = Promise.all(["Shared", "Fine"].map((n) => cachedArtistEnrichment(n, fetchFn, store())))
+    g.release()
+    await expect(strict).rejects.toThrow()
+    expect(await both).toEqual([null, { genres: ["rock"], popularity: 5 }])
+  })
+})

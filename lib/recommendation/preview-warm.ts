@@ -4,16 +4,21 @@
  * instead of a rate-limited live lookup.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"
-import type { Track } from "@/lib/music-provider/types"
-import { confirmPlayableTracks, type ConfirmOutcome } from "./confirm-previews"
+import { confirmPlayableTracks, UNSURE, type ConfirmOutcome, type PreviewAnswer } from "./confirm-previews"
 import { PreviewStore } from "./preview-store"
 
 const PAGE = 500
 const WINDOW_MS = 14 * 86_400_000
+/**
+ * This many UNSURE answers in a row (iTunes found nothing and Deezer did not answer) mean Deezer is
+ * down: the pass stops, so names stuck in that state at the head of the newest-first list cannot use up
+ * every night while others wait. They get their answer on the first night Deezer is up.
+ */
+const DEEZER_DOWN_AFTER = 5
 
 export interface WarmOpts {
   /** Preview lookup (iTunes first, Deezer fallback). */
-  search: (name: string) => Promise<Track[] | null>
+  search: (name: string) => Promise<PreviewAnswer>
   /** No new lookup starts after this epoch ms. */
   deadline: number
   /** Gap between lookups; 4 s keeps iTunes near 15 calls/min. */
@@ -37,9 +42,11 @@ export async function warmPreviews(supabase: Pick<SupabaseClient, "from">, opts:
   const since = new Date(now() - WINDOW_MS).toISOString()
   const r: WarmResult = { checked: 0, positive: 0, negative: 0, failed: 0 }
   let errors = 0
+  let unsure = 0 // UNSURE answers in a row
+  let deezerDown = false
 
   // ponytail: skips artists whose negative row merely expired; add them if the nightly pass proves cheap.
-  for (let from = 0; now() < deadline && errors < 3; from += PAGE) {
+  for (let from = 0; now() < deadline && errors < 3 && !deezerDown; from += PAGE) {
     // One collector per page: flushed at the page's end, so an error later loses at most this page.
     const collector = store.collector(true) // names are canonical, but the guard is cheap insurance
     let rows = 0
@@ -64,7 +71,11 @@ export async function warmPreviews(supabase: Pick<SupabaseClient, "from">, opts:
         await confirmPlayableTracks(
           { id: a.id as string, name: a.name as string },
           {
-            searchItunes: search,
+            searchItunes: async (name) => {
+              const answer = await search(name)
+              unsure = answer === UNSURE ? unsure + 1 : 0
+              return answer
+            },
             onConfirmOutcome: (o) => {
               outcome = o
               collector.onConfirmOutcome(o)
@@ -75,6 +86,11 @@ export async function warmPreviews(supabase: Pick<SupabaseClient, "from">, opts:
         if (!outcome) r.failed++
         else if (outcome.definitiveEmpty) r.negative++
         else r.positive++
+        if (unsure >= DEEZER_DOWN_AFTER) {
+          deezerDown = true
+          console.log(`[preview-warm] stopping: ${unsure} lookups in a row had no answer from Deezer`)
+          break
+        }
       }
     } catch (err) {
       errors++

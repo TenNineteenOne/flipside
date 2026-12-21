@@ -401,6 +401,18 @@ describe("a changed answer shape is not 'not found' (#284)", () => {
     expect(cache.rows.size).toBe(1)
   })
 
+  it("getInfo: error 6 is a remembered not-found with HTTP 200 and with HTTP 404; other 404s are not", async () => {
+    const { fn } = fakeFetch(json({ error: 6 }, 200), json({ error: 6 }, 404), json({ error: 29 }, 404), new Response("nope", { status: 404 }))
+    const { lf, cache } = make(fn)
+    expect(await lf.artistInfo(uniq("ok"), { throwOnFailure: true })).toBeNull()
+    expect(cache.rows.size).toBe(1)
+    expect(await lf.artistInfo(uniq("404"), { throwOnFailure: true })).toBeNull()
+    expect(cache.rows.size).toBe(2)
+    await expect(lf.artistInfo(uniq("other"), { throwOnFailure: true })).rejects.toThrow()
+    await expect(lf.artistInfo(uniq("html"), { throwOnFailure: true })).rejects.toThrow()
+    expect(cache.rows.size).toBe(2)
+  })
+
   it("tag top artists: a body with no topartists is not cached as an empty tag", async () => {
     const { fn } = fakeFetch(json({ unexpected: true }))
     const { lf, cache } = make(fn)

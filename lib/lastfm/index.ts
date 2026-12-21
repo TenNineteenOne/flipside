@@ -292,19 +292,18 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
     url.searchParams.set("format", "json")
 
     const res = await live(url.toString(), GETINFO_TIMEOUT_MS, incLastfmGetInfo)
-    if (!res.ok) throw new Error(`lastfm getInfo ${res.status}`)
-
-    const data = (await res.json()) as {
+    // Error 6 is a definitive "not found" whatever the HTTP status (Last.fm has sent it with a 404).
+    const data = (await res.json().catch(() => null)) as {
       artist?: {
         stats?: { listeners?: string }
         tags?: { tag?: { name?: string } | Array<{ name?: string }> }
       }
       error?: number
-    }
-    if (data.error) {
-      if (data.error === 6) return null // Genuine "artist not found" — negative-cacheable.
-      throw new Error(`lastfm getInfo error ${data.error}`) // Transient/service error — do not cache.
-    }
+    } | null
+    if (data?.error === 6) return null // Genuine "artist not found" — negative-cacheable.
+    if (!res.ok) throw new Error(`lastfm getInfo ${res.status}`)
+    if (!data) throw new Error("lastfm getInfo unreadable body")
+    if (data.error) throw new Error(`lastfm getInfo error ${data.error}`) // Transient/service error — do not cache.
     // Last.fm answers a real "not found" with error 6 (#244). A body with neither is a changed shape: don't cache it as one.
     if (!data.artist) throw new Error("lastfm getInfo unexpected shape")
 

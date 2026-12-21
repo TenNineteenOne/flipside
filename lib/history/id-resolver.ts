@@ -202,6 +202,7 @@ async function resolveLastFmBatch(params: {
     if (!artist && confirmed.has(row.lastfm_artist_name)) {
       // Mint failed → treat as no-match (degrade, don't throw).
       console.log(`[resolveLastFmArtistIds] mint-failed name="${row.lastfm_artist_name}" → unresolved`)
+      failed.add(row.lastfm_artist_name) // the database failed, not Last.fm's answer: retry in a day
     }
 
     // Write result (resolved uuid or null) + update timestamp.

@@ -342,6 +342,23 @@ describe("resolveUnresolvedArtistIds — failed lookups are retried soon (#284)"
   })
 })
 
+describe("resolveUnresolvedArtistIds — a failed mint is retried soon too (#284)", () => {
+  it("Last.fm confirmed the name but the database could not save the artist: stamped for one more day, not seven", async () => {
+    const listened = [baseRow({})]
+    artistInfo.mockResolvedValue({ genres: ["rock"], popularity: 90 })
+    const supabase = makeSupabase(listened, [])
+    const from = supabase.from.bind(supabase)
+    supabase.from = (table: string) => {
+      const t = from(table)
+      if (table === "artists") t.insert = () => ({ select: () => ({ single: async () => ({ data: null, error: { message: "db down" } }) }) })
+      return t
+    }
+    await resolveUnresolvedArtistIds({ supabase, userId: "user-1" })
+    expect(listened[0].artist_id).toBeNull()
+    expect((Date.now() - new Date(listened[0].id_resolution_attempted_at!).getTime()) / 86_400_000).toBeGreaterThan(5.9)
+  })
+})
+
 describe("resolveUnresolvedArtistIds — 23505 merge path on artist_id", () => {
   it("merges into the existing row (higher play_count, not the sum) and deletes the orphan", async () => {
     const orphan = baseRow({ id: "orphan", play_count: 40, lastfm_artist_name: "Radiohead" })
