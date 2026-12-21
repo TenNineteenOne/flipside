@@ -1360,3 +1360,47 @@ describe("buildRecommendations — likes, saves and genres as starting artists (
     expect(seeds).toHaveLength(6)
   })
 })
+
+// ── #290: a known artist never appears inside a joint credit ────────────────
+describe("buildRecommendations — joint credits (#290)", () => {
+  it("never writes a credit led by a known artist, and still fills the feed", async () => {
+    const fresh = Array.from({ length: 30 }, (_, i) => `Fresh${i}`)
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      listened_artists: [{ id: "l1", user_id: "u1", artist_id: null, lastfm_artist_name: "Jorge Rivera-Herrans", play_count: 99 }],
+    })
+    // Tail-first round robin: the credits come last in the list so they are the first picked.
+    lf.similars.set("SeedA", similarRefs([
+      ...fresh,
+      "Jorge Rivera-Herrans & Cast of EPIC: The Musical",
+      "Jorge Rivera-Herrans, TROY & Cast of EPIC: The Musical",
+    ]))
+
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+
+    const names = cacheRows().map((r) => String(r.artist_data?.name))
+    expect(names.filter((n) => n.startsWith("Jorge Rivera-Herrans"))).toEqual([])
+    expect(names.length).toBeGreaterThanOrEqual(20)
+  })
+})
+
+describe("buildRecommendations — joint credits of a picked artist (#290)", () => {
+  it("never writes a credit led by an artist the user picked, with no listening history", async () => {
+    const fresh = Array.from({ length: 30 }, (_, i) => `Fresh${i}`)
+    seed({ seed_artists: [{ user_id: "u1", name: "Jorge Rivera-Herrans" }, { user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs([
+      ...fresh,
+      "Jorge Rivera-Herrans & Cast of EPIC: The Musical",
+      "Jorge Rivera-Herrans, TROY & Cast of EPIC: The Musical",
+    ]))
+    lf.similars.set("Jorge Rivera-Herrans", similarRefs(fresh.slice(0, 5)))
+
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+
+    const names = cacheRows().map((r) => String(r.artist_data?.name))
+    expect(names.filter((n) => n.startsWith("Jorge Rivera-Herrans"))).toEqual([])
+    expect(names.length).toBeGreaterThanOrEqual(20)
+  })
+})

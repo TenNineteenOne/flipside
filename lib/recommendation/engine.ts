@@ -21,7 +21,7 @@ import { splitResolvePools } from './resolve-pools'
 import { shareSeedPlaces } from './seed-places'
 import { fetchFarNames, loadListenedGenres, type FarName } from './far-picks'
 import { loadPassCut, withCut, withoutCut, type PassCut } from './pass-cut'
-import { artistNameKey } from '@/lib/artist-identity/name-key'
+import { artistNameKey, leadArtistName } from '@/lib/artist-identity/name-key'
 import { currentFavourites, fillGenres, mergeLiked, sampleHistorySeeds, type LikedArtist, type StoredTaste } from '@/lib/history/taste'
 import { withinBudget } from '@/lib/within-budget'
 
@@ -661,6 +661,13 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const played = new Set(playedNames.map((n) => n.toLowerCase()))
   /** Same artist, other spelling: "Tyler the Creator" for "Tyler, The Creator". */
   const playedKeys = new Set(playedNames.map(artistNameKey))
+  /** Artists the user picked themselves (onboarding / Settings); genre and cold-start seeds are not in here. */
+  const pinnedKeys = new Set(pinnedSeeds.map(artistNameKey))
+  /** The name, or the lead of a joint credit, is one of `keys` (#290). */
+  const hasName = (keys: Set<string>, name: string) => {
+    const lead = leadArtistName(name)
+    return keys.has(artistNameKey(name)) || (lead !== null && keys.has(artistNameKey(lead)))
+  }
   // Provenance keyed by the SAME lowercase key buildRoundRobinNames dedupes on
   // (#175 F20): "Boards of Canada" (seed A) and "Boards Of Canada" (seed B)
   // are one candidate, so both seeds must be credited. Read via seedsOf().
@@ -695,7 +702,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const filtListenedIds = new Set<string>()
   /** Every feed candidate gate: exclusions + underground cap. */
   const feedKeeps = (artist: Artist, countListened = false): boolean => {
-    if (playedKeys.has(artistNameKey(artist.name))) return false
+    if (hasName(playedKeys, artist.name) || hasName(pinnedKeys, artist.name)) return false
     const why = exclusions.reason(artist)
     if (why) {
       if (countListened && why === 'listened') filtListenedIds.add(artist.id)
@@ -705,7 +712,10 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     return true
   }
   /** A picked or capped seed is never recommended back — the bleed and far pools skip round-robin's check. */
-  const notSeed = (artist: Artist) => !knownNames.has(artist.name.toLowerCase()) && !playedKeys.has(artistNameKey(artist.name))
+  const notSeed = (artist: Artist) => {
+    const lead = leadArtistName(artist.name)
+    return !knownNames.has(artist.name.toLowerCase()) && !(lead && knownNames.has(lead.toLowerCase())) && !hasName(playedKeys, artist.name)
+  }
 
   // Far pool (#205): resolved + gated in parallel with the primary resolve, so
   // only a far fetch slower than the whole primary path can block tier 1.
