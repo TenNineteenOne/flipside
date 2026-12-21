@@ -5,6 +5,7 @@ import {
   backfillToTarget,
   runDeepHop,
   augmentWithAdjacent,
+  bleedLeftovers,
   fetchAdjacentPool,
   runWithSoftening,
   FAR_WAIT_BUDGET_MS,
@@ -471,6 +472,47 @@ describe("augmentWithAdjacent", () => {
       expect(result.some((r) => r.source === "adjacent_bleed")).toBe(false)
       for (const p of farPicks) expect(p.why.outsideUsual).toBe("black metal")
       for (let i = 0; i < 3; i++) expect(result[i].source).toBe("test")
+    })
+
+    describe("bleedLeftovers (#302)", () => {
+      const farNames = (n: number) => Array.from({ length: n }, (_, i) => `far${i}`)
+      const opts = (over: object = {}) => ({ userGenres: [], popularityCurve: 0.95, far: far(farNames(12)), ...over })
+      const idsOf = (list: ScoredArtist[]) => new Set(list.map((r) => r.artist.id))
+      const names = (list: ScoredArtist[]) => list.map((r) => r.artist.id.replace("id_", "")).sort()
+
+      it("gives the far artists past the 10 slots, with their label", async () => {
+        const result = await augmentWithAdjacent(makeBase(20), opts())
+        const left = await bleedLeftovers(idsOf(result), opts())
+        expect(names(left)).toEqual(["far10", "far11"])
+        for (const r of left) expect(r.why.outsideUsual).toBe("black metal")
+      })
+
+      it("a short base has fewer places than slots: the surplus picks are leftovers, not lost", async () => {
+        const result = await augmentWithAdjacent(makeBase(6), opts()) // 3 places (positions 3 to 5), 10 picks
+        const left = await bleedLeftovers(idsOf(result), opts())
+        expect(result.filter((r) => r.source === "far_pool")).toHaveLength(3)
+        expect(left).toHaveLength(9)
+        expect(idsOf([...result, ...left]).size).toBe(6 + 9)
+      })
+
+      it("a base of three or fewer is returned as it was, and every far artist is a leftover", async () => {
+        const base = makeBase(3)
+        expect(await augmentWithAdjacent(base, opts())).toBe(base)
+        expect(await bleedLeftovers(idsOf(base), opts())).toHaveLength(12)
+      })
+
+      it("includes the adjacent pool, best first, and leaves out artists above the underground limit", async () => {
+        const mixed = async (ns: string[]) => new Map(ns.map((n) => [n, mkArtist(`id_${n}`, n === "far11" ? 60 : 30, "black-metal")] as [string, Artist]))
+        const left = await bleedLeftovers(new Set(["id_far0"]), {
+          ...opts({ undergroundMode: true, far: { resolved: mixed(farNames(12)), labelOf: () => "black metal" } }),
+          userGenres: ["indie-rock"],
+          adjacentPool: poolOf(["adj0", "adj1"]),
+        })
+        expect(names(left)).not.toContain("far11")
+        expect(names(left)).not.toContain("far0")
+        expect(names(left)).toContain("adj1")
+        expect(left.map((r) => r.score)).toEqual([...left.map((r) => r.score)].sort((a, b) => b - a))
+      })
     })
 
     it("adjacent bleed covers a far shortfall and is never marked", async () => {
