@@ -431,7 +431,7 @@ describe("the Feed read's limits", () => {
     return u
   }
   const cardsOf = async (u: U) => named(u, ((await call(readFeed, "GET", "/api/recommendations")).body as { recommendations: { id: string }[] }).recommendations.map((c) => c.id))
-  it("Underground with loud artists above quiet ones: the read looks at the top 60 rows only", async () => {
+  it("Underground with loud artists above quiet ones: the quiet ones show, however many loud ones score higher (F5)", async () => {
     const out: Record<string, unknown> = {}
     for (const [loud, quiet] of [[25, 5], [59, 5], [60, 5]]) {
       const u = await setup(loud, quiet)

@@ -184,6 +184,45 @@ describe("Regenerate (the Feed's replace mode)", () => {
   })
 })
 
+describe("F5: a queue full of cards Underground only hides", () => {
+  const live = async (u: U) => (await admin.from("recommendation_cache").select("id", { count: "exact", head: true }).eq("user_id", u.id).is("seen_at", null).gt("expires_at", new Date().toISOString())).count
+  const feed = async () => ((await call(readFeed, "GET", "/api/recommendations")).body as { recommendations: unknown[] }).recommendations.length
+
+  it("the build runs and its cards show, and the queue still stops growing", async () => {
+    const loud = Array.from({ length: 60 }, (_, i): Spec => ({ key: `loud${i}`, pop: 70, score: 0.95 }))
+    const u = await world(25, { old: loud, list: null, fields: { fame_level: 0 } })
+    expect(await feed()).toBe(0) // what puts "Building your feed" on screen
+    expect((await post()).status).toBe(200)
+    await kit.runBackground()
+    expect(await feed()).toBe(20)
+    expect((await post()).status).toBe(429) // no second build, and no second round of Last.fm calls, within 30 seconds
+
+    // More builds, each with other artists: they stop once 60 cards it can show are waiting.
+    const statuses: number[] = []
+    for (const prefix of ["p", "q", "r", "s"]) {
+      offer(u, prefix, 25)
+      await cooldownOff(u)
+      statuses.push((await post()).status)
+      await kit.runBackground()
+    }
+    expect(statuses).toEqual([200, 200, 429, 429])
+    expect(await live(u)).toBe(60 + 60)
+
+    // Back at Balanced every one of them can be shown, so every one counts.
+    await admin.from("users").update({ fame_level: 2, last_generated_at: null }).eq("id", u.id)
+    const asked = kit.lastfm.calls.similar.length
+    expect((await post()).status).toBe(429)
+    expect(kit.lastfm.calls.similar.length).toBe(asked)
+  })
+
+  it("a build that finds nobody ends with an answer, not another build", async () => {
+    const loud = Array.from({ length: 60 }, (_, i): Spec => ({ key: `loud${i}`, pop: 70 }))
+    await world(0, { old: loud, list: null, fields: { fame_level: 0 } })
+    expect((await post()).status).toBe(503) // the fake's cold start is empty, which reads as an outage; the page shows the message
+    expect((await post()).status).toBe(429)
+  })
+})
+
 describe("the weekly job (cron/weekly-feed)", () => {
   const run = async (u: U) => {
     kit.clearCounts()

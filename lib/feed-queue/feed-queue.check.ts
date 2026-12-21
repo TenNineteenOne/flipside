@@ -4,7 +4,7 @@
  * by the code FeedQueue replaced. Where the code looks wrong it is recorded anyway, with the fix that will change it:
  *   F1 done (#294): a genre change leaves the queue alone   F2 weekly job retries after a failed build
  *   F3 recovery after a cut-short Regenerate       F4 done: Settings saves nothing on open (journey settings-retired-genre)
- *   F5 the cap counts only cards the Feed can show   #285 = the issue those came from
+ *   F5 done: the cap counts only cards the Feed can show   #285 = the issue those came from
  * This file: reading the Feed, the 60-card cap, what the person does to a card, and the genre change.
  * feed-queue-build.check.ts: Regenerate, the weekly job and the races. feed-queue-nightly.check.ts: cron and paging.
  */
@@ -143,8 +143,8 @@ describe("the 60-card cap on a normal build", () => {
     ["60 live rows stop at 429 before the cooldown is claimed", { live: 60 }],
     ["an expired row does not count", { live: 59, extra: [{ key: "gone", expires: -1 }] }],
     ["met and dismissed rows do not count", { live: 59, extra: [{ key: "met", seen: -1 }, { key: "dis", seen: -1, skip: -1 }] }],
-    // D5 (F5): the Feed hides these for Underground only, yet they count, so "Building your feed" can spin forever
-    ["D5: 60 rows that Underground only hides still count", { live: 60, fame: 0, extra: [] }],
+    // D5 (F5): the Feed hides these, so stopping here would leave "Building your feed" on screen for good
+    ["D5: 60 rows that Underground only hides do not count", { live: 60, fame: 0, extra: [] }],
     // D8: a failed count is logged and the build goes on
     ["D8: a failed count lets the build go on", { live: 60, failCount: true }],
     ["Regenerate skips the cap", { live: 60, replace: true }],
@@ -156,6 +156,25 @@ describe("the 60-card cap on a normal build", () => {
     const res = await call(generate, "POST", `/api/recommendations/generate${c.replace ? "?replace=true" : ""}`)
     await kit.runBackground()
     rec(`cap: ${name}`, { answer: res, lastGeneratedAt: await lastGenerated(u), unratedFeed: c.fame === 0 ? (await feedKeys(u)).length : undefined })
+  })
+
+  it.each([
+    ["59 it can show and 30 it hides: a build may run", 59, 30, 503],
+    ["60 it can show: full, whatever it hides", 60, 5, 429],
+  ])("F5, Underground only: %s", async (_name, quiet, loud, status) => {
+    const u = await newUser({ fame_level: 0 })
+    // popularity 50 is the loudest it shows; a row without a number counts as quiet, as in the Feed
+    await seedRows(u, [...many(quiet, () => ({ pop: 50 })), ...Array.from({ length: loud }, (_, i): Spec => ({ key: `loud${i}`, pop: 51 }))])
+    for (const [key, popularity] of [["r00", undefined], ["r01", null], ["r02", 49.5]] as const) {
+      await admin.from("recommendation_cache").update({ artist_data: { id: u.ids[key], name: `${u.tag}-${key}`, popularity } }).eq("user_id", u.id).eq("artist_id", u.ids[key])
+    }
+    expect((await call(generate, "POST", "/api/recommendations/generate")).status).toBe(status)
+  })
+
+  it("F5, Underground only: 60 hidden rows that score higher do not keep a card it can show off the Feed", async () => {
+    const u = await newUser({ fame_level: 0 })
+    await seedRows(u, [...many(60, () => ({ pop: 70, score: 0.9 })), { key: "quiet", pop: 30, score: 0.1 }])
+    expect(await feedKeys(u)).toEqual(["quiet"])
   })
 
   it("a second build inside 30 seconds is stopped by the cooldown", async () => {

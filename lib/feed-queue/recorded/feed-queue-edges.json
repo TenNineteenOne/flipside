@@ -1308,9 +1308,19 @@
    "quiet4"
   ],
   "59 loud, 5 quiet": [
-   "quiet0"
+   "quiet0",
+   "quiet1",
+   "quiet2",
+   "quiet3",
+   "quiet4"
   ],
-  "60 loud, 5 quiet": []
+  "60 loud, 5 quiet": [
+   "quiet0",
+   "quiet1",
+   "quiet2",
+   "quiet3",
+   "quiet4"
+  ]
  },
  "read: score order and interleave": {
   "cards": [

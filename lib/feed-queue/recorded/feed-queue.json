@@ -467,14 +467,14 @@
    "status": 429
   }
  },
- "cap: D5: 60 rows that Underground only hides still count": {
+ "cap: D5: 60 rows that Underground only hides do not count": {
   "answer": {
    "body": {
-    "error": "Your discovery queue is full. Please review some artists before generating more."
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
    },
-   "status": 429
+   "status": 503
   },
-  "lastGeneratedAt": "-",
+  "lastGeneratedAt": "now",
   "unratedFeed": 0
  },
  "cap: D8: a failed count lets the build go on": {

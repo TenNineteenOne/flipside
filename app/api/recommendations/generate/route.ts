@@ -39,7 +39,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
   // fixed constant. Wander farther (far pool + 2nd similarity hop) is always on
   // (users.adventurous, play_threshold / popularity_curve /
   // underground_mode / deep_discovery are retired, kept for rollback).
-  const [{ data: user, error: userError }, queueFull] = await Promise.all([
+  const [{ data: user, error: userError }, anyFull] = await Promise.all([
     supabase
       .from("users")
       .select("id, fame_level")
@@ -54,6 +54,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
 
   const { popularityCurve, undergroundMode } = fameToEngine(user.fame_level)
 
+  // Underground only hides famous artists from the Feed: a queue full of those must not stop the build that
+  // finds ones it shows (#285). Counted again only then.
+  const queueFull = anyFull?.full && undergroundMode ? await queue.isFull({ underground: true }) : anyFull
   if (queueFull) {
     if (queueFull.error) {
       console.error("[generate] failed to check queue limit", queueFull.error)
