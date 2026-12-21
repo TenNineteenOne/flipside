@@ -96,9 +96,13 @@ async function finishPull(
     // Genres first: the next Feed uses them, and the ids can take minutes.
     const missing = taste.liked.filter((a) => a.genres.length === 0).sort((a, b) => b.score - a.score || b.plays - a.plays).slice(0, GENRE_LOOKUPS)
     if (missing.length > 0) {
+      let failed = 0
       await Promise.all(missing.map(async (a) => {
-        a.genres = pickerTags((await lastfm.artistInfo(a.name).catch(() => null))?.genres ?? [])
+        const info = await lastfm.artistInfo(a.name, { throwOnFailure: true }).catch(() => { failed++; return null })
+        a.genres = pickerTags(info?.genres ?? [])
       }))
+      // They are saved without genres until the next pull looks them up again (#284).
+      if (failed > 0) console.error(`[history] genre lookups failed source=${source} userId=${userId} n=${failed}/${missing.length}`)
     }
     // Also the check that the username is still the one this pull was for.
     if (!(await save(taste))) return

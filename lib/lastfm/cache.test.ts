@@ -191,7 +191,7 @@ describe("cachedArtistSearch", () => {
     expect(second).toEqual([])
   })
 
-  it("TRANSIENT throw not cached: fetchFn throws → returns [], store empty, next call re-fetches", async () => {
+  it("TRANSIENT throw not cached: fetchFn throws → rejects (not []), store empty, next call re-fetches", async () => {
     const store = memStore()
     let calls = 0
     let shouldThrow = true
@@ -203,9 +203,8 @@ describe("cachedArtistSearch", () => {
     }
 
     // First call — transient failure
-    const first = await cachedArtistSearch("transient-search-g3", 5, fetchFn, store)
+    await expect(cachedArtistSearch("transient-search-g3", 5, fetchFn, store)).rejects.toThrow("timeout")
     expect(calls).toBe(1)
-    expect(first).toEqual([])
     expect(store.rows.size).toBe(0)  // No row written
 
     // Second call — now succeeding, must re-fetch

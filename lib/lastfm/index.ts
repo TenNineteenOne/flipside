@@ -147,15 +147,17 @@ export interface Lastfm {
   /**
    * artist.getInfo → genres + popularity, cached (7d; not-found 12h). null for
    * not-found, a transient failure (not cached) or a missing key (no cache read).
+   * With `throwOnFailure`, a transient failure with no stored answer throws, so a caller that
+   * saves "not found" for a week can tell it from a failed call.
    */
-  artistInfo(name: string): Promise<ArtistEnrichment | null>
+  artistInfo(name: string, opts?: { throwOnFailure?: boolean }): Promise<ArtistEnrichment | null>
   /**
    * Read the cache rows for many getInfo / getSimilar names in one round trip,
    * so the per-name calls that follow skip their own cache SELECT. Best-effort,
    * never throws; no network call.
    */
   prefetch(kind: "getInfo" | "similar", names: string[]): Promise<void>
-  /** artist.search candidates, cached (7d; empties 12h). Blank query → []. Transient failure → []. */
+  /** artist.search candidates, cached (7d; empties 12h). Blank query → []. THROWS on a failed call with no stored answer, so callers can tell "down" from "no match". */
   searchArtists(query: string, limit?: number): Promise<LastfmArtistCandidate[]>
   /**
    * Unique artists from user.getTopArtists (all time down to 5 plays; the top 500 of a year and of six months) + user.getRecentTracks (200),
@@ -214,7 +216,9 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
     const data = await res.json()
     // An error body arrives with HTTP 200; throwing keeps it out of the 12h empty cache.
     if (data?.error) throw new Error(`lastfm tag.gettopartists error ${data.error}`)
-    return asArray<{ name: string }>(data?.topartists?.artist).map((a) => a.name).filter(Boolean)
+    // No `topartists` at all is a changed shape, not an empty tag: throwing keeps it out of the 12h empty cache (#284).
+    if (!data?.topartists || typeof data.topartists !== "object") throw new Error("lastfm tag.gettopartists unexpected shape")
+    return asArray<{ name: string }>(data.topartists.artist).map((a) => a.name).filter(Boolean)
   }
 
   // Genre-tree tags are hyphenated slugs but Last.fm indexes tags as people
@@ -258,7 +262,7 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
         similarartists?: { artist: { name: string; match?: string | number } | Array<{ name: string; match?: string | number }> }
         error?: number
       }
-      if (data.error) return []
+      if (data.error) { console.log(`[lfm] error=${data.error} artist="${artistName}"`); return [] }
 
       return asArray(data.similarartists?.artist)
         .map((a) => {
@@ -301,7 +305,8 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
       if (data.error === 6) return null // Genuine "artist not found" — negative-cacheable.
       throw new Error(`lastfm getInfo error ${data.error}`) // Transient/service error — do not cache.
     }
-    if (!data.artist) return null
+    // Last.fm answers a real "not found" with error 6 (#244). A body with neither is a changed shape: don't cache it as one.
+    if (!data.artist) throw new Error("lastfm getInfo unexpected shape")
 
     const listeners = parseInt(data.artist.stats?.listeners ?? "0", 10) || 0
     const rawTags = asArray(data.artist.tags?.tag).map((t) => t.name ?? "")
@@ -319,6 +324,8 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
     if (!res.ok) throw new Error(`lastfm artist.search ${res.status}`)
     const data = (await res.json()) as { error?: number }
     if (data.error) throw new Error(`lastfm artist.search error ${data.error}`)
+    // A reply without the matches object is a changed shape, not "no artists" (an empty search carries it, #284).
+    if (!(data as { results?: { artistmatches?: unknown } }).results?.artistmatches) throw new Error("lastfm artist.search unexpected shape")
     return mapSearchResponse(data)
   }
 
@@ -329,10 +336,10 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
 
     similarArtists: (artistName) => cachedSimilarArtistNames(artistName, similarRaw, cache),
 
-    artistInfo: async (name) => {
+    artistInfo: async (name, opts) => {
       const key = apiKey()
       if (!key) return null
-      return cachedArtistEnrichment(name, () => infoRaw(name, key), cache)
+      return cachedArtistEnrichment(name, () => infoRaw(name, key), cache, opts?.throwOnFailure)
     },
 
     prefetch: async (kind, names) => {

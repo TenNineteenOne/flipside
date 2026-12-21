@@ -326,6 +326,22 @@ describe("resolveUnresolvedArtistIds — getInfo confirm + mint-by-name", () => 
   })
 })
 
+describe("resolveUnresolvedArtistIds — failed lookups are retried soon (#284)", () => {
+  const ageDays = (r: ListenedRow) => (Date.now() - new Date(r.id_resolution_attempted_at!).getTime()) / 86_400_000
+
+  it("a failed getInfo is stamped to come due in a day; a genuine not-found waits the full week", async () => {
+    const listened = [baseRow({ id: "failed", lastfm_artist_name: "Down" }), baseRow({ id: "gone", lastfm_artist_name: "Gone" })]
+    artistInfo.mockImplementation(async (name: string) => {
+      if (name === "Down") throw new Error("lastfm getInfo 500")
+      return null
+    })
+    await resolveUnresolvedArtistIds({ supabase: makeSupabase(listened, []), userId: "user-1" })
+    expect(artistInfo).toHaveBeenCalledWith("Down", { throwOnFailure: true })
+    expect(ageDays(listened[0])).toBeGreaterThan(5.9) // retried after 7 - 6 = 1 more day
+    expect(ageDays(listened[1])).toBeLessThan(0.1)
+  })
+})
+
 describe("resolveUnresolvedArtistIds — 23505 merge path on artist_id", () => {
   it("merges into the existing row (higher play_count, not the sum) and deletes the orphan", async () => {
     const orphan = baseRow({ id: "orphan", play_count: 40, lastfm_artist_name: "Radiohead" })

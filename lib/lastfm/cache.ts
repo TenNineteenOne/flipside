@@ -238,6 +238,7 @@ export async function cachedArtistEnrichment(
   name: string,
   fetchFn: (name: string) => Promise<ArtistEnrichment | null>,
   store: CacheStore = supabaseStore,
+  throwOnFailure = false,
 ): Promise<ArtistEnrichment | null> {
   const cacheKey = name.toLowerCase()
   const inflight = enrichInflight.get(cacheKey)
@@ -254,8 +255,9 @@ export async function cachedArtistEnrichment(
     let fresh: ArtistEnrichment | null
     try {
       fresh = await fetchFn(name)
-    } catch {
+    } catch (err) {
       // Transient failure — do NOT cache (would poison a real artist). An expired answer beats none.
+      if (throwOnFailure && !cached) throw err
       return cached
     }
     // Cache both a found artist and a genuine not-found (marker, short TTL).
@@ -297,10 +299,12 @@ export async function cachedArtistSearch<T>(
     let fresh: T[]
     try {
       fresh = await fetchFn(query, limit)
-    } catch {
+    } catch (err) {
       // Transient failure (timeout / non-2xx / network). Do NOT cache — caching
-      // an empty here would suppress a live search for the negative TTL. An expired answer beats none.
-      return Array.isArray(row?.payload) ? (row.payload as T[]) : []
+      // an empty here would suppress a live search for the negative TTL. An expired answer beats none;
+      // with none, the caller must hear about it rather than read [] as "no such artist" (#284).
+      if (Array.isArray(row?.payload)) return row.payload as T[]
+      throw err
     }
     writeBehind(store, 'search', cacheKey, fresh)
     return fresh
