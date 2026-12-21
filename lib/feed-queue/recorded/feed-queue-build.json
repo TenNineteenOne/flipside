@@ -22,17 +22,17 @@
     "users PATCH": 1
    },
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "settled": {
@@ -46,24 +46,24 @@
     "recommendation_cache POST": 1
    },
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n10": "c:now e:+30d s:- k:-",
-    "n11": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "n5": "c:now e:+30d s:- k:-",
-    "n6": "c:now e:+30d s:- k:-",
-    "n7": "c:now e:+30d s:- k:-",
-    "n8": "c:now e:+30d s:- k:-",
-    "n9": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n10": "c:now e:+30d s:- k:- sc:0.368 src:multi_source why:seed/indie ad:20/indie/t1",
+    "n11": "c:now e:+30d s:- k:- sc:0.354 src:multi_source why:seed/indie ad:21/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+    "n6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+    "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+    "n8": "c:now e:+30d s:- k:- sc:0.399 src:multi_source why:seed/indie ad:18/indie/t1",
+    "n9": "c:now e:+30d s:- k:- sc:0.384 src:multi_source why:seed/indie ad:19/indie/t1",
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   }
  },
@@ -87,16 +87,16 @@
     "users PATCH": 1
    },
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:-7d e:+30d s:-6d k:-",
-    "n2": "c:-9d e:+30d s:-8d k:-",
-    "n3": "c:-9d e:+30d s:-8d k:-8d",
-    "n4": "c:-9d e:+30d s:-8d k:-",
-    "n5": "c:-9d e:+30d s:-8d k:-",
-    "n6": "c:now e:+30d s:- k:-",
-    "n7": "c:now e:+30d s:- k:-",
-    "n8": "c:now e:+30d s:- k:-",
-    "n9": "c:now e:+30d s:- k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n1": "c:-7d e:+30d s:-6d k:- sc:0.999 src:check why:src/ ad:30/indie/t1",
+    "n2": "c:-9d e:+30d s:-8d k:- sc:0.998 src:check why:src/ ad:30/indie/t1",
+    "n3": "c:-9d e:+30d s:-8d k:-8d sc:0.997 src:check why:src/ ad:30/indie/t1",
+    "n4": "c:-9d e:+30d s:-8d k:- sc:0.996 src:check why:src/ ad:30/indie/t1",
+    "n5": "c:-9d e:+30d s:-8d k:- sc:0.995 src:check why:src/ ad:30/indie/t1",
+    "n6": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+    "n8": "c:now e:+30d s:- k:- sc:0.399 src:multi_source why:seed/indie ad:18/indie/t1",
+    "n9": "c:now e:+30d s:- k:- sc:0.384 src:multi_source why:seed/indie ad:19/indie/t1"
    }
   },
   "settled": {
@@ -105,16 +105,16 @@
     "recommendation_cache GET": 1
    },
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:-7d e:+30d s:-6d k:-",
-    "n2": "c:-9d e:+30d s:-8d k:-",
-    "n3": "c:-9d e:+30d s:-8d k:-8d",
-    "n4": "c:-9d e:+30d s:-8d k:-",
-    "n5": "c:-9d e:+30d s:-8d k:-",
-    "n6": "c:now e:+30d s:- k:-",
-    "n7": "c:now e:+30d s:- k:-",
-    "n8": "c:now e:+30d s:- k:-",
-    "n9": "c:now e:+30d s:- k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n1": "c:-7d e:+30d s:-6d k:- sc:0.999 src:check why:src/ ad:30/indie/t1",
+    "n2": "c:-9d e:+30d s:-8d k:- sc:0.998 src:check why:src/ ad:30/indie/t1",
+    "n3": "c:-9d e:+30d s:-8d k:-8d sc:0.997 src:check why:src/ ad:30/indie/t1",
+    "n4": "c:-9d e:+30d s:-8d k:- sc:0.996 src:check why:src/ ad:30/indie/t1",
+    "n5": "c:-9d e:+30d s:-8d k:- sc:0.995 src:check why:src/ ad:30/indie/t1",
+    "n6": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+    "n8": "c:now e:+30d s:- k:- sc:0.399 src:multi_source why:seed/indie ad:18/indie/t1",
+    "n9": "c:now e:+30d s:- k:- sc:0.384 src:multi_source why:seed/indie ad:19/indie/t1"
    }
   }
  },
@@ -164,33 +164,33 @@
   },
   "list": null,
   "rows": {
-   "n0": "c:now e:+30d s:- k:-",
-   "n1": "c:now e:+30d s:- k:-",
-   "n2": "c:now e:+30d s:- k:-",
-   "n3": "c:now e:+30d s:- k:-",
-   "n4": "c:now e:+30d s:- k:-",
-   "n5": "c:now e:+30d s:- k:-",
-   "n6": "c:now e:+30d s:- k:-",
-   "n7": "c:now e:+30d s:- k:-",
-   "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-   "oMet": "c:-2d e:+30d s:-1d k:-"
+   "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+   "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+   "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+   "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+   "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+   "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+   "n6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+   "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+   "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+   "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
   }
  },
  "race: D7 rate new cards": {
   "afterRating": {
    "list": null,
    "rows": {
-    "n0": "c:now e:+30d s:now k:-",
-    "n1": "c:now e:+30d s:now k:-",
-    "n2": "c:now e:+30d s:now k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:now k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:now k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:now k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "answer": {
@@ -204,19 +204,19 @@
   "final": {
    "list": null,
    "rows": {
-    "n0": "c:now e:+30d s:now k:-",
-    "n1": "c:now e:+30d s:now k:-",
-    "n2": "c:now e:+30d s:now k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "n5": "c:now e:+30d s:- k:-",
-    "n6": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:now k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:now k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:now k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+    "n6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "rated": [
@@ -232,15 +232,15 @@
   "afterResponse": {
    "list": null,
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:+30d s:now k:-",
-    "o2": "c:-1d e:+30d s:now k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "o1": "c:-1d e:+30d s:now k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:now k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "answer": {
@@ -254,15 +254,15 @@
   "final": {
    "list": null,
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:+30d s:now k:-",
-    "o2": "c:-1d e:+30d s:now k:-",
-    "o3": "c:-1d e:now s:now k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "o1": "c:-1d e:+30d s:now k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:now k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:now k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   }
  },
@@ -270,15 +270,15 @@
   "afterResponse": {
    "list": null,
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:now e:+30d s:- k:-",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:now e:+30d s:- k:- sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "answer": {
@@ -292,15 +292,15 @@
   "final": {
    "list": null,
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:now e:+30d s:- k:-",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:now e:+30d s:- k:- sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   }
  },
@@ -308,95 +308,95 @@
   "afterA": {
    "list": null,
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "afterB": {
    "list": null,
    "rows": {
-    "m0": "c:now e:+30d s:- k:-",
-    "m1": "c:now e:+30d s:- k:-",
-    "m2": "c:now e:+30d s:- k:-",
-    "m3": "c:now e:+30d s:- k:-",
-    "m4": "c:now e:+30d s:- k:-",
-    "n0": "c:now e:now s:- k:-",
-    "n1": "c:now e:now s:- k:-",
-    "n2": "c:now e:now s:- k:-",
-    "n3": "c:now e:now s:- k:-",
-    "n4": "c:now e:now s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "m3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "m4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n0": "c:now e:now s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:now s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:now s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:now s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:now s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "afterBgA": {
    "list": null,
    "rows": {
-    "m0": "c:now e:+30d s:- k:-",
-    "m1": "c:now e:+30d s:- k:-",
-    "m2": "c:now e:+30d s:- k:-",
-    "m3": "c:now e:+30d s:- k:-",
-    "m4": "c:now e:+30d s:- k:-",
-    "n0": "c:now e:now s:- k:-",
-    "n1": "c:now e:now s:- k:-",
-    "n2": "c:now e:now s:- k:-",
-    "n3": "c:now e:now s:- k:-",
-    "n4": "c:now e:now s:- k:-",
-    "n5": "c:now e:+30d s:- k:-",
-    "n6": "c:now e:+30d s:- k:-",
-    "n7": "c:now e:+30d s:- k:-",
-    "n8": "c:now e:+30d s:- k:-",
-    "n9": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "m3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "m4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n0": "c:now e:now s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:now s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:now s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:now s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:now s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+    "n6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+    "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+    "n8": "c:now e:+30d s:- k:- sc:0.399 src:multi_source why:seed/indie ad:18/indie/t1",
+    "n9": "c:now e:+30d s:- k:- sc:0.384 src:multi_source why:seed/indie ad:19/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "final": {
    "list": null,
    "rows": {
-    "m0": "c:now e:+30d s:- k:-",
-    "m1": "c:now e:+30d s:- k:-",
-    "m2": "c:now e:+30d s:- k:-",
-    "m3": "c:now e:+30d s:- k:-",
-    "m4": "c:now e:+30d s:- k:-",
-    "m5": "c:now e:+30d s:- k:-",
-    "m6": "c:now e:+30d s:- k:-",
-    "m7": "c:now e:+30d s:- k:-",
-    "m8": "c:now e:+30d s:- k:-",
-    "m9": "c:now e:+30d s:- k:-",
-    "n0": "c:now e:now s:- k:-",
-    "n1": "c:now e:now s:- k:-",
-    "n2": "c:now e:now s:- k:-",
-    "n3": "c:now e:now s:- k:-",
-    "n4": "c:now e:now s:- k:-",
-    "n5": "c:now e:+30d s:- k:-",
-    "n6": "c:now e:+30d s:- k:-",
-    "n7": "c:now e:+30d s:- k:-",
-    "n8": "c:now e:+30d s:- k:-",
-    "n9": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "m3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "m4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "m5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+    "m6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+    "m7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+    "m8": "c:now e:+30d s:- k:- sc:0.399 src:multi_source why:seed/indie ad:18/indie/t1",
+    "m9": "c:now e:+30d s:- k:- sc:0.384 src:multi_source why:seed/indie ad:19/indie/t1",
+    "n0": "c:now e:now s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:now s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:now s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:now s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:now s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+    "n6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+    "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+    "n8": "c:now e:+30d s:- k:- sc:0.399 src:multi_source why:seed/indie ad:18/indie/t1",
+    "n9": "c:now e:+30d s:- k:- sc:0.384 src:multi_source why:seed/indie ad:19/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "first": {
@@ -420,24 +420,24 @@
   "afterJob": {
    "list": null,
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n10": "c:now e:+30d s:- k:-",
-    "n11": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "n5": "c:now e:+30d s:- k:-",
-    "n6": "c:now e:+30d s:- k:-",
-    "n7": "c:now e:+30d s:- k:-",
-    "n8": "c:now e:+30d s:- k:-",
-    "n9": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n10": "c:now e:+30d s:- k:- sc:0.368 src:multi_source why:seed/indie ad:20/indie/t1",
+    "n11": "c:now e:+30d s:- k:- sc:0.354 src:multi_source why:seed/indie ad:21/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+    "n6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+    "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+    "n8": "c:now e:+30d s:- k:- sc:0.399 src:multi_source why:seed/indie ad:18/indie/t1",
+    "n9": "c:now e:+30d s:- k:- sc:0.384 src:multi_source why:seed/indie ad:19/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "firstCards": [
@@ -465,7 +465,7 @@
    "n10",
    "n11"
   ],
-  "rowAfterLike": "c:-1d e:now s:now k:-"
+  "rowAfterLike": "c:-1d e:now s:now k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1"
  },
  "regenerate: D6 requeue only": {
   "answer": {
@@ -485,18 +485,18 @@
     "users PATCH": 2
    },
    "rows": {
-    "n0": "c:-1d e:now s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "n5": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:-1d e:now s:- k:- sc:0.500 src:check why:src/ ad:30/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "settled": {
@@ -507,18 +507,18 @@
     "recommendation_cache PATCH": 1
    },
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "n5": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   }
  },
@@ -534,24 +534,24 @@
    },
    "list": null,
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n10": "c:now e:+30d s:- k:-",
-    "n11": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "n5": "c:now e:+30d s:- k:-",
-    "n6": "c:now e:+30d s:- k:-",
-    "n7": "c:now e:+30d s:- k:-",
-    "n8": "c:now e:+30d s:- k:-",
-    "n9": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n10": "c:now e:+30d s:- k:- sc:0.368 src:multi_source why:seed/indie ad:20/indie/t1",
+    "n11": "c:now e:+30d s:- k:- sc:0.354 src:multi_source why:seed/indie ad:21/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+    "n6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+    "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+    "n8": "c:now e:+30d s:- k:- sc:0.399 src:multi_source why:seed/indie ad:18/indie/t1",
+    "n9": "c:now e:+30d s:- k:- sc:0.384 src:multi_source why:seed/indie ad:19/indie/t1",
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "resetFails": {
@@ -589,12 +589,12 @@
     "users PATCH": 1
    },
    "rows": {
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "settled": {
@@ -607,12 +607,12 @@
     "recommendation_cache GET": 1
    },
    "rows": {
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   }
  },
@@ -637,12 +637,12 @@
      "users PATCH": 1
     },
     "rows": {
-     "o1": "c:-1d e:+30d s:- k:-",
-     "o2": "c:-1d e:+30d s:- k:-",
-     "o3": "c:-1d e:+30d s:- k:-",
-     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-     "oExpired": "c:-5d e:-1d s:- k:-",
-     "oMet": "c:-2d e:+30d s:-1d k:-"
+     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+     "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+     "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+     "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
     }
    },
    "settled": {
@@ -653,12 +653,12 @@
     ],
     "requests": {},
     "rows": {
-     "o1": "c:-1d e:+30d s:- k:-",
-     "o2": "c:-1d e:+30d s:- k:-",
-     "o3": "c:-1d e:+30d s:- k:-",
-     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-     "oExpired": "c:-5d e:-1d s:- k:-",
-     "oMet": "c:-2d e:+30d s:-1d k:-"
+     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+     "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+     "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+     "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
     }
    }
   },
@@ -684,12 +684,12 @@
      "users PATCH": 1
     },
     "rows": {
-     "o1": "c:-1d e:+30d s:- k:-",
-     "o2": "c:-1d e:+30d s:- k:-",
-     "o3": "c:-1d e:+30d s:- k:-",
-     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-     "oExpired": "c:-5d e:-1d s:- k:-",
-     "oMet": "c:-2d e:+30d s:-1d k:-"
+     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+     "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+     "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+     "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
     }
    },
    "settled": {
@@ -702,12 +702,12 @@
      "recommendation_cache GET": 2
     },
     "rows": {
-     "o1": "c:-1d e:+30d s:- k:-",
-     "o2": "c:-1d e:+30d s:- k:-",
-     "o3": "c:-1d e:+30d s:- k:-",
-     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-     "oExpired": "c:-5d e:-1d s:- k:-",
-     "oMet": "c:-2d e:+30d s:-1d k:-"
+     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+     "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+     "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+     "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
     }
    }
   },
@@ -734,12 +734,12 @@
      "users PATCH": 1
     },
     "rows": {
-     "o1": "c:-1d e:+30d s:- k:-",
-     "o2": "c:-1d e:+30d s:- k:-",
-     "o3": "c:-1d e:+30d s:- k:-",
-     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-     "oExpired": "c:-5d e:-1d s:- k:-",
-     "oMet": "c:-2d e:+30d s:-1d k:-"
+     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+     "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+     "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+     "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
     }
    },
    "settled": {
@@ -753,12 +753,12 @@
      "recommendation_cache POST": 1
     },
     "rows": {
-     "o1": "c:-1d e:+30d s:- k:-",
-     "o2": "c:-1d e:+30d s:- k:-",
-     "o3": "c:-1d e:+30d s:- k:-",
-     "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-     "oExpired": "c:-5d e:-1d s:- k:-",
-     "oMet": "c:-2d e:+30d s:-1d k:-"
+     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+     "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+     "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+     "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+     "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
     }
    }
   }
@@ -782,17 +782,17 @@
     "users PATCH": 2
    },
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "settled": {
@@ -803,24 +803,24 @@
     "recommendation_cache POST": 1
    },
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n10": "c:now e:+30d s:- k:-",
-    "n11": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "n3": "c:now e:+30d s:- k:-",
-    "n4": "c:now e:+30d s:- k:-",
-    "n5": "c:now e:+30d s:- k:-",
-    "n6": "c:now e:+30d s:- k:-",
-    "n7": "c:now e:+30d s:- k:-",
-    "n8": "c:now e:+30d s:- k:-",
-    "n9": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n10": "c:now e:+30d s:- k:- sc:0.368 src:multi_source why:seed/indie ad:20/indie/t1",
+    "n11": "c:now e:+30d s:- k:- sc:0.354 src:multi_source why:seed/indie ad:21/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+    "n6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+    "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+    "n8": "c:now e:+30d s:- k:- sc:0.399 src:multi_source why:seed/indie ad:18/indie/t1",
+    "n9": "c:now e:+30d s:- k:- sc:0.384 src:multi_source why:seed/indie ad:19/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   }
  },
@@ -843,12 +843,12 @@
     "users PATCH": 1
    },
    "rows": {
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "settled": {
@@ -861,12 +861,12 @@
     "recommendation_cache GET": 1
    },
    "rows": {
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   }
  },
@@ -889,15 +889,15 @@
     "users PATCH": 2
    },
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:now s:- k:-",
-    "o2": "c:-1d e:now s:- k:-",
-    "o3": "c:-1d e:now s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "settled": {
@@ -908,15 +908,15 @@
     "recommendation_cache PATCH": 1
    },
    "rows": {
-    "n0": "c:now e:+30d s:- k:-",
-    "n1": "c:now e:+30d s:- k:-",
-    "n2": "c:now e:+30d s:- k:-",
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   }
  },
@@ -937,13 +937,17 @@
     "o2",
     "o3"
    ],
+   "requests": {
+    "users GET": 2,
+    "users PATCH": 1
+   },
    "rows": {
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "second": {
@@ -971,25 +975,33 @@
   },
   "lastGeneratedAt": "now",
   "list": null,
+  "requests": {
+   "recommendation_cache GET": 5,
+   "recommendation_cache HEAD": 1,
+   "recommendation_cache PATCH": 1,
+   "recommendation_cache POST": 2,
+   "users GET": 2,
+   "users PATCH": 2
+  },
   "rows": {
-   "n0": "c:now e:+30d s:- k:-",
-   "n1": "c:now e:+30d s:- k:-",
-   "n10": "c:now e:+30d s:- k:-",
-   "n11": "c:now e:+30d s:- k:-",
-   "n2": "c:now e:+30d s:- k:-",
-   "n3": "c:now e:+30d s:- k:-",
-   "n4": "c:now e:+30d s:- k:-",
-   "n5": "c:now e:+30d s:- k:-",
-   "n6": "c:now e:+30d s:- k:-",
-   "n7": "c:now e:+30d s:- k:-",
-   "n8": "c:now e:+30d s:- k:-",
-   "n9": "c:now e:+30d s:- k:-",
-   "o1": "c:-1d e:now s:- k:-",
-   "o2": "c:-1d e:now s:- k:-",
-   "o3": "c:-1d e:now s:- k:-",
-   "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-   "oExpired": "c:-5d e:-1d s:- k:-",
-   "oMet": "c:-2d e:+30d s:-1d k:-"
+   "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+   "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+   "n10": "c:now e:+30d s:- k:- sc:0.368 src:multi_source why:seed/indie ad:20/indie/t1",
+   "n11": "c:now e:+30d s:- k:- sc:0.354 src:multi_source why:seed/indie ad:21/indie/t1",
+   "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+   "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+   "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+   "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+   "n6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+   "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+   "n8": "c:now e:+30d s:- k:- sc:0.399 src:multi_source why:seed/indie ad:18/indie/t1",
+   "n9": "c:now e:+30d s:- k:- sc:0.384 src:multi_source why:seed/indie ad:19/indie/t1",
+   "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+   "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+   "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+   "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+   "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+   "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
   }
  },
  "weekly: skipped": {
@@ -1009,13 +1021,16 @@
     "o2",
     "o3"
    ],
+   "requests": {
+    "users GET": 1
+   },
    "rows": {
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   },
   "onboarding": {
@@ -1034,13 +1049,16 @@
     "o2",
     "o3"
    ],
+   "requests": {
+    "users GET": 1
+   },
    "rows": {
-    "o1": "c:-1d e:+30d s:- k:-",
-    "o2": "c:-1d e:+30d s:- k:-",
-    "o3": "c:-1d e:+30d s:- k:-",
-    "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-    "oExpired": "c:-5d e:-1d s:- k:-",
-    "oMet": "c:-2d e:+30d s:-1d k:-"
+    "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+    "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+    "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
    }
   }
  },
@@ -1060,16 +1078,23 @@
    "o2",
    "o3"
   ],
+  "requests": {
+   "recommendation_cache GET": 4,
+   "recommendation_cache HEAD": 1,
+   "recommendation_cache POST": 1,
+   "users GET": 2,
+   "users PATCH": 1
+  },
   "rows": {
-   "n0": "c:now e:+30d s:- k:-",
-   "n1": "c:now e:+30d s:- k:-",
-   "n2": "c:now e:+30d s:- k:-",
-   "o1": "c:-1d e:+30d s:- k:-",
-   "o2": "c:-1d e:+30d s:- k:-",
-   "o3": "c:-1d e:+30d s:- k:-",
-   "oDismissed": "c:-2d e:+30d s:-1d k:-1d",
-   "oExpired": "c:-5d e:-1d s:- k:-",
-   "oMet": "c:-2d e:+30d s:-1d k:-"
+   "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+   "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+   "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+   "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+   "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+   "o3": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
+   "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+   "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
+   "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
   }
  }
 }

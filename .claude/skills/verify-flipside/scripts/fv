@@ -217,7 +217,8 @@ cmd_test() {
   [ -d "$RUN" ] || die "no run dir ($RUN): run 'fv launch' first"
   ( set -a; . "$RUN/env"; set +a
     [ "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:$API_PORT" ] || die "refusing: database URL is not this stack's own (http://127.0.0.1:$API_PORT)"
-    export FV_API_PORT="$API_PORT"
+    # Product code adds days in local time; Vercel runs in UTC, and the recorded results assume it.
+    export FV_API_PORT="$API_PORT" TZ=UTC
     cd "$REPO" && exec node_modules/.bin/vitest run --config vitest.db.config.mts "$@" )
 }
 

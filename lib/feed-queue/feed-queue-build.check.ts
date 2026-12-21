@@ -10,7 +10,7 @@
  * and a real Last.fm (a Regenerate is only ever run against the fake one; see the design, section 5).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { admin, call, cleanup, kit, label, listOf, named, newUser, recorded, rowsOf, seedRows, type Spec, type U } from "./check-kit"
+import { admin, call, cleanup, kit, label, listOf, named, newUser, offer, recorded, rowsOf, seedRows, type Spec, type U } from "./check-kit"
 import { POST as generate } from "@/app/api/recommendations/generate/route"
 import { GET as weeklyFeed } from "@/app/api/cron/weekly-feed/route"
 import { POST as feedback } from "@/app/api/feedback/route"
@@ -37,18 +37,14 @@ async function world(n: number, opts: { old?: Spec[]; list?: string[] | null; fi
   if (opts.playable === false) for (let i = 0; i < n; i++) kit.itunes.set(`${u.tag}-n${i}`, [])
   return u
 }
-/** Last.fm offers `n` artists `<prefix>0..`, each with its own popularity, so the scores differ and the order is the same every run. */
-function offer(u: U, prefix: string, n: number) {
-  kit.lastfm.similars.set(`${u.tag}-seed`, Array.from({ length: n }, (_, i) => ({ name: `${u.tag}-${prefix}${i}`, match: 1 - i * 0.01 })))
-  for (let i = 0; i < n; i++) kit.lastfm.enrichment.set(`${u.tag}-${prefix}${i}`, { genres: ["indie"], popularity: 10 + i })
-}
 const OLD: Spec[] = [
-  { key: "o1", created: -1, score: 0.9 },
-  { key: "o2", created: -1, score: 0.8 },
-  { key: "o3", created: -1, score: 0.7 },
-  { key: "oExpired", created: -5, expires: -1 },
-  { key: "oMet", created: -2, seen: -1 },
-  { key: "oDismissed", created: -2, seen: -1, skip: -1 },
+  // each old row has its own score, source, reason and popularity, so a rewrite that loses or swaps one shows
+  { key: "o1", created: -1, score: 0.9, source: "similar", from: "old-a", pop: 41 },
+  { key: "o2", created: -1, score: 0.8, source: "genre", from: "old-b", pop: 42 },
+  { key: "o3", created: -1, score: 0.7, source: "similar", from: "old-a", pop: 43 },
+  { key: "oExpired", created: -5, expires: -1, source: "genre", pop: 44 },
+  { key: "oMet", created: -2, seen: -1, source: "similar", pop: 45 },
+  { key: "oDismissed", created: -2, seen: -1, skip: -1, source: "genre", pop: 46 },
 ]
 const state = async (u: U) => ({ rows: await rowsOf(u), list: await listOf(u) })
 const post = (q = "") => call(generate, "POST", `/api/recommendations/generate${q}`)
@@ -153,9 +149,11 @@ describe("Regenerate (the Feed's replace mode)", () => {
 
 describe("the weekly job (cron/weekly-feed)", () => {
   const run = async (u: U) => {
+    kit.clearCounts()
     const answer = await call(weeklyFeed, "GET", "/api/cron/weekly-feed")
+    const requests = kit.counts("recommendation_cache", "users")
     const lastGeneratedAt = label((await admin.from("users").select("last_generated_at").eq("id", u.id).single()).data!.last_generated_at, u.t0)
-    return { answer, ...(await state(u)), lastGeneratedAt }
+    return { answer, ...(await state(u)), lastGeneratedAt, requests }
   }
 
   it("full build: the old queue goes after the whole build is in", async () => {
@@ -267,8 +265,8 @@ describe("races between builds and the person", () => {
   it("the colour pass writes whole artist_data, so it undoes a change made after its read (a known shortcut)", async () => {
     const u = await newUser()
     await seedRows(u, [{ key: "a", image: "https://img.example.com/a.jpg" }]) // one row: with two, which write the hook meets first is a race
-    const name = async (k: string) => ((await admin.from("recommendation_cache").select("artist_data").eq("artist_id", u.ids[k]).single()).data!.artist_data as { name: string; artist_color?: string })
-    kit.before({ table: "recommendation_cache", method: "PATCH" }, async () => void (await admin.from("recommendation_cache").update({ artist_data: { ...(await name("a")), name: "renamed meanwhile" } }).eq("artist_id", u.ids.a)))
+    const name = async (k: string) => ((await admin.from("recommendation_cache").select("artist_data").eq("user_id", u.id).eq("artist_id", u.ids[k]).single()).data!.artist_data as { name: string; artist_color?: string })
+    kit.before({ table: "recommendation_cache", method: "PATCH" }, async () => void (await admin.from("recommendation_cache").update({ artist_data: { ...(await name("a")), name: "renamed meanwhile" } }).eq("user_id", u.id).eq("artist_id", u.ids.a)))
     await runColorPass(createServiceClient(), u.id)
     rec("race: colour pass vs rewrite", named(u, { a: await name("a") }))
   })
@@ -278,7 +276,7 @@ describe("races between builds and the person", () => {
     await seedRows(u, [{ key: "a", image: "https://img.example.com/a.jpg" }])
     kit.failing({ table: "recommendation_cache", method: "GET", has: "select=artist_id,artist_data&" })
     await runColorPass(createServiceClient(), u.id)
-    const { data } = await admin.from("recommendation_cache").select("artist_data").eq("artist_id", u.ids.a).single()
+    const { data } = await admin.from("recommendation_cache").select("artist_data").eq("user_id", u.id).eq("artist_id", u.ids.a).single()
     rec("race: D9 colour pass read fails", { colour: (data!.artist_data as { artist_color?: string }).artist_color ?? null })
   })
 })

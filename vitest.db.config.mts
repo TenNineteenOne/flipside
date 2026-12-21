@@ -13,6 +13,7 @@ export default defineConfig({
     include: ["**/*.check.ts"],
     exclude: ["node_modules", ".next", ".claude/**"],
     setupFiles: ["lib/feed-queue/check-setup.ts"],
+    allowOnly: false, // a stray .only must fail the run, not silently skip the rest
     fileParallelism: false, // one database, and the nightly checks touch every user's rows
     testTimeout: 30_000,
   },

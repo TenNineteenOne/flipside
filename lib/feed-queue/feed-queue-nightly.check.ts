@@ -4,7 +4,7 @@
  * against a database with other users in it, the counts are only checked to be at least this user's.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { admin, call, cleanup, countingClient, kit, newUser, recorded, rowsOf, seedRows, statesOf, type Spec, type U } from "./check-kit"
+import { admin, call, cleanup, countingClient, kit, newUser, recorded, rowsOf, seedRows as seedKit, statesOf, type Spec, type U } from "./check-kit"
 import { GET as nightly } from "@/app/api/cron/recommendations/route"
 import { getHistoryPage } from "@/lib/history/query"
 import { loadStats } from "@/app/(app)/stats/stats-data"
@@ -17,6 +17,8 @@ afterEach(async () => {
   await cleanup()
 })
 
+// The nightly job works on every user's rows by design, so the other user's copy of them is not a bystander here.
+const seedRows = (u: U, specs: Spec[]) => seedKit(u, specs, { mirror: false })
 const run = () => call(nightly, "GET", "/api/cron/recommendations")
 const M = (key: string, created: number, rest: Partial<Spec> = {}): Spec => ({ key, created, minutes: true, expires: 30 * 1440, ...rest })
 const D3 = 3 * 1440
@@ -99,6 +101,7 @@ describe("nightly prune: rows expired more than 30 days", () => {
 })
 
 describe("reads that page past PostgREST's 1000-row cap", () => {
+  const seedRows = seedKit // these reads are per user: the other user's copy is a bystander again
   const SEEN_AND_DISMISSED: Spec[] = Array.from({ length: 1100 }, (_, i) => ({ key: `r${i}`, seen: -1, skip: -1 }))
 
   it("the exclusion reads (seen in 7 days, dismissed) return every row", async () => {
@@ -110,15 +113,20 @@ describe("reads that page past PostgREST's 1000-row cap", () => {
     rec("paging: exclusions", { seen: seen.data?.length, skipped: skipped.data?.length, errors: [seen.error, skipped.error], requests: kit.counts("recommendation_cache") })
   })
 
-  it("the pass-cut read of verdict dates returns every row", async () => {
+  it("the pass-cut read of verdict dates returns every row: a pass on a row past the 1000th still counts", async () => {
     const u = await newUser()
     await seedRows(u, SEEN_AND_DISMISSED)
-    await admin.from("feedback").insert({ user_id: u.id, artist_id: u.ids.r0, signal: "thumbs_down" })
+    // the row the database lists 1051st by id: on the second page of the read
+    const { data: late } = await admin.from("recommendation_cache").select("artist_id, artist_data").eq("user_id", u.id).order("id").range(1050, 1050)
+    const passed = late![0].artist_id as string
+    const name = (late![0].artist_data as { name: string }).name
+    await admin.from("feedback").insert({ user_id: u.id, artist_id: passed, signal: "thumbs_down" })
+    kit.lastfm.similars.set(name, [{ name: `${u.tag}-twin`, match: 0.9 }])
     const pre = preloadExclusionRows(countingClient(), u.id)
     await Promise.all(Object.values(pre))
     kit.clearCounts()
     const cut = await loadPassCut(countingClient(), u.id, pre)
-    rec("paging: pass-cut", { cutIsAFunction: typeof cut === "function", requests: kit.counts("recommendation_cache") })
+    rec("paging: pass-cut", { cutOfTwin: cut(`${u.tag}-twin`), cutOfOther: cut(`${u.tag}-other`), requests: kit.counts("recommendation_cache") })
   })
 
   it("Discovered on the Stats page counts every seen row", async () => {

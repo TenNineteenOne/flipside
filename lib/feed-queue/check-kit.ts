@@ -37,7 +37,7 @@ async function dbFetch(input: string | URL | Request, init?: RequestInit): Promi
   }
   for (const h of kit.hooks) {
     if (h.done || !matches(h.match, req)) continue
-    h.done = true
+    h.done = !h.every
     await h.run()
   }
   kit.requests.push(req)
@@ -79,7 +79,7 @@ export const kit = {
   },
   requests: [] as Req[],
   fails: [] as Match[],
-  hooks: [] as { match: Match; run: () => Promise<unknown>; done: boolean }[],
+  hooks: [] as { match: Match; run: () => Promise<unknown>; done: boolean; every?: boolean }[],
   lastfm: createFakeLastfm(),
   /** artist name -> iTunes answer; null = the lookup failed; default: one playable preview. */
   itunes,
@@ -88,6 +88,16 @@ export const kit = {
   before(match: Match, fn: () => Promise<unknown>) {
     kit.hooks.push({ match, run: fn, done: false })
   },
+  /** Like `before`, but every matching request, not only the next. */
+  beforeEvery(match: Match, fn: () => Promise<unknown>) {
+    kit.hooks.push({ match, run: fn, done: false, every: true })
+  },
+  /** While set, the `finish()` of every build rejects (check-setup.ts wraps the engine). */
+  finishFails: false,
+  /** Playlists the weekly-playlist job was asked to assemble: how many cards the Feed had each time. */
+  assembled: [] as number[],
+  /** Artist names the mb-backfill job looked up, in order. */
+  mbLookups: [] as string[],
   /** Every request that matches fails with a 500 until `reset()`. */
   failing(match: Match) {
     kit.fails.push(match)
@@ -109,6 +119,9 @@ export const kit = {
     kit.requests = []
     kit.fails = []
     kit.hooks = []
+    kit.finishFails = false
+    kit.assembled = []
+    kit.mbLookups = []
     kit.lastfm.reset()
     itunes.clear()
   },
@@ -157,6 +170,9 @@ export interface Spec {
   bare?: boolean
   /** artist_data.imageUrl, so the colour pass has something to read a colour from. */
   image?: string
+  /** The row's `source` column and `why.sourceArtists[0]` (the Feed interleaves by it). */
+  source?: string
+  from?: string
   /** Minutes instead of days for the three times above (races and just-inside edges). */
   minutes?: boolean
 }
@@ -164,66 +180,184 @@ export interface Spec {
 export interface U {
   id: string
   tag: string
+  /** The bystander: a second user whose rows and list must come out of every scenario exactly as they went in. */
+  by: string
   /** key -> artist uuid, for every artist this scenario made. */
   ids: Record<string, string>
   t0: number
+  /** The bystander's rows as last seen to be right; null until the first seedRows. */
+  bySnap: string | null
 }
 
 const made: U[] = []
 
 export async function newUser(fields: Record<string, unknown> = {}): Promise<U> {
   const id = randomUUID()
+  const by = randomUUID()
   const tag = `q${id.slice(0, 8)}`
-  const { error } = await admin.from("users").insert({ id, onboarding_completed_at: new Date().toISOString(), ...fields })
-  if (error) throw new Error(`newUser: ${error.message}`)
-  const u: U = { id, tag, ids: {}, t0: Date.now() }
+  const now = new Date().toISOString()
+  // The bystander generated today, so the weekly job leaves it alone.
+  for (const row of [{ id, onboarding_completed_at: now, ...fields }, { id: by, onboarding_completed_at: now, last_generated_at: now }]) {
+    const { error } = await admin.from("users").insert(row)
+    if (error) throw new Error(`newUser: ${error.message}`)
+  }
+  const u: U = { id, tag, by, ids: {}, t0: Date.now(), bySnap: null }
   made.push(u)
   kit.userId = id
   return u
 }
 
-/** Delete every user and artist the scenario made. Users first: the cascade clears their rows, and artists are RESTRICTed. */
+/** Everything of the bystander's that a build, a card action or the cron for someone else must not touch. */
+async function bystanderState(u: U): Promise<string> {
+  const q = async (t: string, cols: string, col = "user_id") => {
+    const { data, error } = await admin.from(t).select(cols).eq(col, u.by).order(col === "id" ? "id" : "artist_id")
+    if (error) throw new Error(`bystander ${t}: ${error.message}`)
+    return data
+  }
+  const user = await q("users", "feed_artist_ids, last_generated_at, selected_genres, fame_level", "id")
+  const { data: arts } = await admin.from("artists").select("name_lower, artist_color, image_url, popularity").like("name_lower", `${u.tag}-b%`).order("name_lower")
+  return JSON.stringify([user, await q("recommendation_cache", "*"), await q("feedback", "*"), await q("saves", "*"), arts])
+}
+
+async function assertBystander(u: U) {
+  if (u.bySnap === null) return
+  const now = await bystanderState(u)
+  if (now !== u.bySnap) throw new Error(`the bystander's rows changed while the scenario ran (a query lost its user_id filter?)\nbefore: ${u.bySnap.slice(0, 600)}\nafter:  ${now.slice(0, 600)}`)
+}
+
+/**
+ * Delete every user and artist the scenario made, after checking the bystander was left alone. Users first: the
+ * cascade clears their rows, then the preview cache rows an engine build wrote, then the RESTRICTed artists.
+ * Throws if any delete fails or the bystander changed.
+ */
 export async function cleanup() {
+  const problems: string[] = []
   for (const u of made.splice(0)) {
-    await admin.from("users").delete().eq("id", u.id)
-    await admin.from("artists").delete().like("name_lower", `${u.tag}-%`)
+    await assertBystander(u).catch((e) => problems.push(e.message))
+    for (const id of [u.id, u.by]) {
+      const { error } = await admin.from("users").delete().eq("id", id)
+      if (error) problems.push(`delete user: ${error.message}`)
+    }
+    // PostgREST answers at most 1000 rows, so read again until none is left (a scenario can make more than that).
+    for (let round = 0; round < 20; round++) {
+      const { data: arts, error: readErr } = await admin.from("artists").select("id").like("name_lower", `${u.tag}-%`)
+      if (readErr) problems.push(`read artists: ${readErr.message}`)
+      const ids = (arts ?? []).map((a) => a.id as string)
+      if (ids.length === 0) break
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = ids.slice(i, i + 200)
+        const { error: tErr } = await admin.from("artist_tracks_cache").delete().in("artist_id", chunk)
+        if (tErr) problems.push(`delete artist_tracks_cache: ${tErr.message}`)
+        const { error: aErr } = await admin.from("artists").delete().in("id", chunk)
+        if (aErr) problems.push(`delete artists: ${aErr.message}`)
+      }
+      if (problems.length) break
+    }
   }
   kit.reset()
+  if (problems.length) throw new Error(problems.join("\n"))
 }
 
 const at = (n: number | null | undefined, unit: number, base: number) => (n == null ? null : new Date(base + n * unit).toISOString())
 
-/** Make the artists and their recommendation_cache rows. Times are offsets from now. */
-export async function seedRows(u: U, specs: Spec[]): Promise<void> {
+/**
+ * Make the artists and their recommendation_cache rows. Times are offsets from now. The bystander gets the same
+ * rows for the same artists (`mirror`, on unless the scenario is the cron, which rightly touches everyone's), plus
+ * `only: "by"` seeds the bystander's rows alone, for artists the user does not have rows for yet. The bystander also has
+ * its own: a live artist scored above everything, two live ones created in the future (they would count toward
+ * "is the build full"), a seen one with a like and a save, and a saved Feed list.
+ */
+export async function seedRows(u: U, specs: Spec[], { mirror = true, only }: { mirror?: boolean; only?: "by" } = {}): Promise<void> {
+  await assertBystander(u)
   const base = Date.now()
   const artists = specs.map((s) => ({ id: randomUUID(), name: `${u.tag}-${s.key}`, name_lower: `${u.tag}-${s.key}`, genres: ["indie"], popularity: s.pop ?? 30 }))
   const { error: aErr } = await admin.from("artists").insert(artists)
   if (aErr) throw new Error(`seedRows artists: ${aErr.message}`)
-  const rows = specs.map((s, i) => {
+  const row = (userId: string, id: string, name: string, key: string, s: Spec, i: number) => {
     const unit = s.minutes ? 60_000 : DAY
-    u.ids[s.key] = artists[i].id
     return {
-      user_id: u.id,
-      artist_id: artists[i].id,
-      artist_data: { id: artists[i].id, name: artists[i].name, genres: ["indie"], imageUrl: s.image ?? null, popularity: s.pop ?? 30, ...(s.bare ? {} : { topTracks: [previewTrack(s.key)] }) },
+      user_id: userId,
+      artist_id: id,
+      artist_data: { id, name, genres: ["indie"], imageUrl: s.image ?? null, popularity: s.pop ?? 30, ...(s.bare ? {} : { topTracks: [previewTrack(key)] }) },
       score: s.score ?? 1 - i / 1000,
-      why: { sourceArtists: [`${u.tag}-src`], genres: [] },
-      source: "check",
+      why: { sourceArtists: [s.from ?? `${u.tag}-src`], genres: [] },
+      source: s.source ?? "check",
       created_at: at(s.created ?? 0, unit, base),
       expires_at: at(s.expires ?? 30, unit, base),
       seen_at: at(s.seen ?? null, unit, base),
       skip_at: at(s.skip ?? null, unit, base),
     }
-  })
-  for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await admin.from("recommendation_cache").insert(rows.slice(i, i + 500))
-    if (error) throw new Error(`seedRows rows: ${error.message}`)
   }
+  specs.forEach((s, i) => (u.ids[s.key] = artists[i].id))
+  const rows = specs.map((s, i) => row(u.id, artists[i].id, artists[i].name, s.key, s, i))
+  const byRows = specs.map((s, i) => row(u.by, artists[i].id, artists[i].name, s.key, s, i))
+  const batches = only === "by" ? [byRows] : [rows, ...(mirror ? [byRows] : [])]
+  for (const all of batches) {
+    for (let i = 0; i < all.length; i += 500) {
+      const { error } = await admin.from("recommendation_cache").insert(all.slice(i, i + 500))
+      if (error) throw new Error(`seedRows rows: ${error.message}`)
+    }
+  }
+  if (u.bySnap === null) await seedBystander(u, base)
+  u.bySnap = await bystanderState(u)
+}
+
+async function seedBystander(u: U, base: number) {
+  const mk = (key: string, extra: Record<string, unknown>) => {
+    const id = randomUUID()
+    const name = `${u.tag}-b${key}`
+    return {
+      artist: { id, name, name_lower: name, genres: ["indie"], popularity: 30, image_url: "https://img.example.com/by.jpg" },
+      row: {
+        user_id: u.by, artist_id: id, score: 1, source: "bystander", why: { sourceArtists: [`${u.tag}-bsrc`], genres: [] },
+        artist_data: { id, name, genres: ["indie"], imageUrl: "https://img.example.com/by.jpg", popularity: 30, topTracks: [previewTrack(key)] },
+        created_at: at(-1, DAY, base), expires_at: at(30, DAY, base), ...extra,
+      },
+    }
+  }
+  const parts = [
+    mk("Top", { score: 5 }), // live, scored above everything: a queue read with no user filter puts it first
+    mk("Fresh1", { created_at: at(60, 60_000, base), score: 4 }), // created an hour from now: counts toward "full" if not filtered
+    mk("Fresh2", { created_at: at(60, 60_000, base), score: 3 }),
+    mk("Met", { seen_at: at(-1, DAY, base) }), // seen: Stats and History would count it
+  ]
+  const { error } = await admin.from("artists").insert(parts.map((p) => p.artist))
+  if (error) throw new Error(`bystander artists: ${error.message}`)
+  const { error: rErr } = await admin.from("recommendation_cache").insert(parts.map((p) => p.row))
+  if (rErr) throw new Error(`bystander rows: ${rErr.message}`)
+  const met = parts[3].artist.id
+  await admin.from("feedback").insert({ user_id: u.by, artist_id: met, signal: "thumbs_up" })
+  await admin.from("saves").insert({ user_id: u.by, artist_id: met, artist_name: "met" })
+  await admin.from("users").update({ feed_artist_ids: [parts[0].artist.id, parts[1].artist.id] }).eq("id", u.by)
+  // A seed of the bystander's whose similar artist is offered by Last.fm: a seed read with no user filter would write it for the user.
+  await admin.from("seed_artists").insert({ user_id: u.by, name: `${u.tag}-bseed` })
+  kit.lastfm.similars.set(`${u.tag}-bseed`, [{ name: `${u.tag}-bdecoy`, match: 0.99 }])
+  kit.lastfm.enrichment.set(`${u.tag}-bdecoy`, { genres: ["indie"], popularity: 99 })
+}
+
+/** The bystander's rows were changed on purpose by the scenario: take them as the new baseline. */
+export async function resnapBystander(u: U) {
+  u.bySnap = await bystanderState(u)
+}
+
+/** A scenario that reads every user's artists (the MusicBrainz job): take the bystander out of the line. */
+export async function quietBystander(u: U) {
+  await admin.from("recommendation_cache").delete().eq("user_id", u.by)
+  await admin.from("users").update({ feed_artist_ids: null }).eq("id", u.by)
+  const { data } = await admin.from("artists").select("id").like("name_lower", `${u.tag}-b%`)
+  for (const a of data ?? []) await admin.from("artists").update({ spotify_id: `quiet-${a.id}` }).eq("id", a.id) // unique, so one each
+  await resnapBystander(u)
+}
+
+/** Last.fm offers `n` artists `<prefix>0..` for the seed `<tag>-seed`, each with its own popularity, so the scores differ and the order is the same every run. */
+export function offer(u: U, prefix: string, n: number) {
+  kit.lastfm.similars.set(`${u.tag}-seed`, Array.from({ length: n }, (_, i) => ({ name: `${u.tag}-${prefix}${i}`, match: 1 - i * 0.01 })))
+  for (let i = 0; i < n; i++) kit.lastfm.enrichment.set(`${u.tag}-${prefix}${i}`, { genres: ["indie"], popularity: 10 + i })
 }
 
 // ── Records ──────────────────────────────────────────────────────────────────
 
-/** A time as a label: null, "now", "+30d", "-4d", or days to two places. Never an absolute time. */
+/** A time as a label: "-" for null, "now", "+30d", "-4d", or whole minutes ("-4325m"). Never an absolute time. */
 export function label(ts: string | null, t0: number): string {
   if (ts === null) return "-"
   const ms = Date.parse(ts) - t0
@@ -231,16 +365,18 @@ export function label(ts: string | null, t0: number): string {
   const d = ms / DAY
   const near = Math.round(d)
   if (Math.abs(ms - near * DAY) < 180_000) return `${near > 0 ? "+" : ""}${near}d`
-  const m = ms / 60_000
-  if (Math.abs(m - Math.round(m)) < 3) return `${m > 0 ? "+" : ""}${Math.round(m)}m`
-  return `${d > 0 ? "+" : ""}${d.toFixed(2)}d`
+  const m = Math.round(ms / 60_000)
+  return `${m > 0 ? "+" : ""}${m}m`
 }
 
-/** Every recommendation_cache row of the user as { key: "c:<created> e:<expires> s:<seen> k:<skip>" }. */
+/**
+ * Every recommendation_cache row of the user as { key: "c:<created> e:<expires> s:<seen> k:<skip> sc:<score>
+ * src:<source> why:<sources>/<genres> ad:<popularity>/<genres>/t<tracks>[/<colour>]" }.
+ */
 export async function rowsOf(u: U): Promise<Record<string, string>> {
   const all: Record<string, unknown>[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await admin.from("recommendation_cache").select("artist_id, created_at, expires_at, seen_at, skip_at, artist_data").eq("user_id", u.id).order("id").range(from, from + 999)
+    const { data, error } = await admin.from("recommendation_cache").select("artist_id, created_at, expires_at, seen_at, skip_at, artist_data, score, source, why").eq("user_id", u.id).order("id").range(from, from + 999)
     if (error) throw new Error(error.message)
     all.push(...(data ?? []))
     if ((data ?? []).length < 1000) break
@@ -250,7 +386,12 @@ export async function rowsOf(u: U): Promise<Record<string, string>> {
     const name = (r.artist_data as { name?: string } | null)?.name ?? ""
     const key = name.startsWith(`${u.tag}-`) ? name.slice(u.tag.length + 1) : name
     const t = (v: unknown) => label(v as string | null, u.t0)
-    out[key] = `c:${t(r.created_at)} e:${t(r.expires_at)} s:${t(r.seen_at)} k:${t(r.skip_at)}`
+    const ad = (r.artist_data ?? {}) as { popularity?: number; genres?: string[]; topTracks?: unknown[]; artist_color?: string }
+    const why = (r.why ?? {}) as { sourceArtists?: string[]; genres?: string[] }
+    out[key] = (
+      `c:${t(r.created_at)} e:${t(r.expires_at)} s:${t(r.seen_at)} k:${t(r.skip_at)} sc:${(r.score as number).toFixed(3)} src:${r.source} ` +
+      `why:${(why.sourceArtists ?? []).join("+")}/${(why.genres ?? []).join("+")} ad:${ad.popularity}/${(ad.genres ?? []).join("+")}/t${ad.topTracks?.length ?? 0}${ad.artist_color ? `/${ad.artist_color}` : ""}`
+    ).replaceAll(`${u.tag}-`, "")
   }
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true })))
 }
@@ -288,7 +429,22 @@ const sortKeys = (v: unknown): unknown =>
  * results are the behaviour to keep (or to change on purpose, in a pull request that says so). Set
  * FV_RECORD=1 to write a new or changed record, then read the diff.
  */
+const used = new Map<string, Set<string>>()
+
+/** After a whole file ran: a record nobody compared against (its test was renamed or removed) fails the run. */
+export function assertNoOrphanedRecords() {
+  const filtered = (globalThis as { __vitest_worker__?: { config?: { testNamePattern?: unknown } } }).__vitest_worker__?.config?.testNamePattern
+  if (filtered) return // a partial run (-t) can't tell
+  for (const [file, names] of used) {
+    const p = path.join(RECORDED, `${file}.json`)
+    const orphans = Object.keys(JSON.parse(fs.readFileSync(p, "utf8"))).filter((n) => !names.has(n))
+    if (orphans.length) throw new Error(`recorded/${file}.json has results no check compares against: ${orphans.join("; ")}`)
+  }
+}
+
 export function recorded(file: string, name: string, actual: unknown): void {
+  if (!used.has(file)) used.set(file, new Set())
+  used.get(file)!.add(name)
   const p = path.join(RECORDED, `${file}.json`)
   const all: Record<string, unknown> = fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, "utf8")) : {}
   const now = JSON.parse(JSON.stringify(actual ?? null))

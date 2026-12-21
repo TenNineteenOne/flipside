@@ -95,11 +95,13 @@ async function browserHalf() {
     if (started) spawnSync(FV, ["stop"], { stdio: "inherit" })
     started = false
   }
-  const sh = (cmd, args, capture = false) =>
+  // capture "all": stderr joins stdout in the result (the failure details are on stderr) and is not echoed.
+  const sh = (cmd, args, capture = false, env = process.env) =>
     new Promise((resolve) => {
-      child = spawn(cmd, args, { stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit" })
+      child = spawn(cmd, args, { env, stdio: capture ? ["ignore", "pipe", capture === "all" ? "pipe" : "inherit"] : "inherit" })
       let stdout = ""
       child.stdout?.on("data", (d) => (stdout += d))
+      if (capture === "all") child.stderr?.on("data", (d) => (stdout += d))
       child.on("close", (status) => resolve({ status, stdout }))
     })
   for (const sig of ["SIGINT", "SIGTERM"]) {
@@ -124,11 +126,12 @@ async function browserHalf() {
     mkdirSync(join(HOME, "evidence"), { recursive: true })
     // Database checks first: they only need the database, and the journeys look for "the newest account", so
     // nothing they leave behind may be there. They clean up after themselves. A failure here does not skip the journeys.
-    const db = await sh(FV, ["test"], true)
+    // FV_RECORD would make them rewrite their records instead of comparing.
+    const db = await sh(FV, ["test"], "all", { ...process.env, FV_RECORD: "" })
     const dbLog = join(HOME, "evidence", `check-db-${Date.now()}.log`)
     writeFileSync(dbLog, db.stdout)
     const dbLines = db.stdout.split("\n")
-    console.log(dbLines.filter((l) => /^\s*(Test Files|Tests|Duration)\b|^\s*(×|FAIL)\b/.test(l)).join("\n"))
+    console.log(dbLines.filter((l) => /^\s*(Test Files|Tests|Duration)\b|^\s*(×|FAIL )/.test(l)).join("\n"))
     console.log(`database checks: ${db.status === 0 ? "passed" : `FAILED (exit ${db.status})`}; full log ${dbLog}`)
     const j = await sh("python3", [JOURNEYS, "all"], true)
     const log = join(HOME, "evidence", `check-journeys-${Date.now()}.log`)

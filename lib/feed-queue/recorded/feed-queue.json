@@ -16,7 +16,7 @@
    "rpc/rpc_record_feedback_v2 POST": 1,
    "saves GET": 1
   },
-  "row": "c:now e:+30d s:now k:now",
+  "row": "c:now e:+30d s:now k:now sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: dismiss on a expired row": {
@@ -36,7 +36,7 @@
    "rpc/rpc_record_feedback_v2 POST": 1,
    "saves GET": 1
   },
-  "row": "c:now e:-1d s:now k:now",
+  "row": "c:now e:-1d s:now k:now sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: dismiss on a live row": {
@@ -56,7 +56,7 @@
    "rpc/rpc_record_feedback_v2 POST": 1,
    "saves GET": 1
   },
-  "row": "c:now e:+30d s:now k:now",
+  "row": "c:now e:+30d s:now k:now sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: dismiss on a missing row": {
@@ -94,7 +94,7 @@
    "rpc/rpc_record_feedback_v2 POST": 1,
    "saves GET": 1
   },
-  "row": "c:now e:+30d s:now k:-1d",
+  "row": "c:now e:+30d s:now k:-1d sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: like on a expired row": {
@@ -116,7 +116,7 @@
    "rpc/rpc_record_feedback_v2 POST": 1,
    "saves GET": 1
   },
-  "row": "c:now e:-1d s:now k:-",
+  "row": "c:now e:-1d s:now k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: like on a live row": {
@@ -138,7 +138,7 @@
    "rpc/rpc_record_feedback_v2 POST": 1,
    "saves GET": 1
   },
-  "row": "c:now e:+30d s:now k:-",
+  "row": "c:now e:+30d s:now k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: like on a missing row": {
@@ -178,7 +178,7 @@
    "rpc/rpc_record_feedback_v2 POST": 1,
    "saves GET": 1
   },
-  "row": "c:now e:+30d s:now k:-1d",
+  "row": "c:now e:+30d s:now k:-1d sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: pass on a expired row": {
@@ -200,7 +200,7 @@
    "rpc/rpc_record_feedback_v2 POST": 1,
    "saves GET": 1
   },
-  "row": "c:now e:-1d s:now k:-",
+  "row": "c:now e:-1d s:now k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: pass on a live row": {
@@ -222,7 +222,7 @@
    "rpc/rpc_record_feedback_v2 POST": 1,
    "saves GET": 1
   },
-  "row": "c:now e:+30d s:now k:-",
+  "row": "c:now e:+30d s:now k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: pass on a missing row": {
@@ -255,7 +255,7 @@
    "recommendation_cache PATCH": 1,
    "rpc/rpc_clear_dismiss_v2 POST": 1
   },
-  "row": "c:now e:+30d s:- k:-",
+  "row": "c:now e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: returnToFeed on a expired row": {
@@ -270,7 +270,7 @@
    "recommendation_cache PATCH": 1,
    "rpc/rpc_clear_dismiss_v2 POST": 1
   },
-  "row": "c:now e:+30d s:- k:-",
+  "row": "c:now e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: returnToFeed on a live row": {
@@ -285,7 +285,7 @@
    "recommendation_cache PATCH": 1,
    "rpc/rpc_clear_dismiss_v2 POST": 1
   },
-  "row": "c:now e:+30d s:- k:-",
+  "row": "c:now e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 0
  },
  "action: returnToFeed on a missing row": {
@@ -323,7 +323,7 @@
    "saves GET": 2,
    "saves POST": 1
   },
-  "row": "c:now e:+30d s:now k:-1d",
+  "row": "c:now e:+30d s:now k:-1d sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 1
  },
  "action: save on a expired row": {
@@ -346,7 +346,7 @@
    "saves GET": 2,
    "saves POST": 1
   },
-  "row": "c:now e:-1d s:now k:-",
+  "row": "c:now e:-1d s:now k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 1
  },
  "action: save on a live row": {
@@ -369,7 +369,7 @@
    "saves GET": 2,
    "saves POST": 1
   },
-  "row": "c:now e:+30d s:now k:-",
+  "row": "c:now e:+30d s:now k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "saves": 1
  },
  "action: save on a missing row": {
@@ -396,7 +396,7 @@
   "feedback": [
    "thumbs_up (undone)"
   ],
-  "row": "c:now e:+30d s:now k:-",
+  "row": "c:now e:+30d s:now k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "undo": {
    "body": null,
    "status": 204
@@ -417,7 +417,7 @@
   }
  },
  "action: unsave": {
-  "row": "c:now e:+30d s:now k:-",
+  "row": "c:now e:+30d s:now k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
   "un": {
    "body": {
     "success": true
@@ -518,8 +518,8 @@
    "users PATCH": 2
   },
   "rows": {
-   "dismissed": "c:now e:+30d s:-2d k:-2d",
-   "met": "c:now e:+30d s:-1d k:-"
+   "dismissed": "c:now e:+30d s:-2d k:-2d sc:0.996 src:check why:src/ ad:30/indie/t1",
+   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1"
   }
  },
  "genres: D1 open cards": {
@@ -553,8 +553,8 @@
    "dismissed:dismissed"
   ],
   "rows": {
-   "dismissed": "c:now e:+30d s:-2d k:-2d",
-   "met": "c:now e:+30d s:-1d k:-"
+   "dismissed": "c:now e:+30d s:-2d k:-2d sc:0.996 src:check why:src/ ad:30/indie/t1",
+   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1"
   },
   "saves": 1
  },
@@ -569,8 +569,8 @@
    "rock"
   ],
   "rows": {
-   "dismissed": "c:now e:+30d s:-2d k:-2d",
-   "met": "c:now e:+30d s:-1d k:-"
+   "dismissed": "c:now e:+30d s:-2d k:-2d sc:0.996 src:check why:src/ ad:30/indie/t1",
+   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1"
   },
   "stale": {
    "body": {
@@ -592,11 +592,11 @@
    "expired"
   ],
   "rows": {
-   "dismissed": "c:now e:+30d s:-2d k:-2d",
-   "expired": "c:now e:-1d s:- k:-",
-   "met": "c:now e:+30d s:-1d k:-",
-   "waiting1": "c:now e:+30d s:- k:-",
-   "waiting2": "c:now e:+30d s:- k:-"
+   "dismissed": "c:now e:+30d s:-2d k:-2d sc:0.996 src:check why:src/ ad:30/indie/t1",
+   "expired": "c:now e:-1d s:- k:- sc:0.700 src:check why:src/ ad:30/indie/t1",
+   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1",
+   "waiting1": "c:now e:+30d s:- k:- sc:0.900 src:check why:src/ ad:30/indie/t1",
+   "waiting2": "c:now e:+30d s:- k:- sc:0.800 src:check why:src/ ad:30/indie/t1"
   }
  },
  "genres: no wipe for the same genres": {
@@ -612,11 +612,11 @@
    "expired"
   ],
   "rows": {
-   "dismissed": "c:now e:+30d s:-2d k:-2d",
-   "expired": "c:now e:-1d s:- k:-",
-   "met": "c:now e:+30d s:-1d k:-",
-   "waiting1": "c:now e:+30d s:- k:-",
-   "waiting2": "c:now e:+30d s:- k:-"
+   "dismissed": "c:now e:+30d s:-2d k:-2d sc:0.996 src:check why:src/ ad:30/indie/t1",
+   "expired": "c:now e:-1d s:- k:- sc:0.700 src:check why:src/ ad:30/indie/t1",
+   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1",
+   "waiting1": "c:now e:+30d s:- k:- sc:0.900 src:check why:src/ ad:30/indie/t1",
+   "waiting2": "c:now e:+30d s:- k:- sc:0.800 src:check why:src/ ad:30/indie/t1"
   }
  },
  "genres: no wipe for the same genres with a retired tag dropped (#243, D4)": {
@@ -632,11 +632,11 @@
    "expired"
   ],
   "rows": {
-   "dismissed": "c:now e:+30d s:-2d k:-2d",
-   "expired": "c:now e:-1d s:- k:-",
-   "met": "c:now e:+30d s:-1d k:-",
-   "waiting1": "c:now e:+30d s:- k:-",
-   "waiting2": "c:now e:+30d s:- k:-"
+   "dismissed": "c:now e:+30d s:-2d k:-2d sc:0.996 src:check why:src/ ad:30/indie/t1",
+   "expired": "c:now e:-1d s:- k:- sc:0.700 src:check why:src/ ad:30/indie/t1",
+   "met": "c:now e:+30d s:-1d k:- sc:0.997 src:check why:src/ ad:30/indie/t1",
+   "waiting1": "c:now e:+30d s:- k:- sc:0.900 src:check why:src/ ad:30/indie/t1",
+   "waiting2": "c:now e:+30d s:- k:- sc:0.800 src:check why:src/ ad:30/indie/t1"
   }
  },
  "list: fill and stability": {
@@ -892,12 +892,12 @@
    "users PATCH": 1
   },
   "rows": {
-   "dismissed": "c:now e:+30d s:-1d k:-1d",
-   "expired": "c:now e:-1d s:- k:-",
-   "met": "c:now e:+30d s:-1d k:-",
-   "skipOnly": "c:now e:+30d s:- k:-1d",
-   "waiting1": "c:now e:+30d s:- k:-",
-   "waiting2": "c:now e:+30d s:- k:-"
+   "dismissed": "c:now e:+30d s:-1d k:-1d sc:0.980 src:check why:src/ ad:30/indie/t1",
+   "expired": "c:now e:-1d s:- k:- sc:0.950 src:check why:src/ ad:30/indie/t1",
+   "met": "c:now e:+30d s:-1d k:- sc:0.990 src:check why:src/ ad:30/indie/t1",
+   "skipOnly": "c:now e:+30d s:- k:-1d sc:0.970 src:check why:src/ ad:30/indie/t1",
+   "waiting1": "c:now e:+30d s:- k:- sc:0.900 src:check why:src/ ad:30/indie/t1",
+   "waiting2": "c:now e:+30d s:- k:- sc:0.800 src:check why:src/ ad:30/indie/t1"
   }
  },
  "states: listed expiry and delete": {
