@@ -11,7 +11,7 @@ describe("StatsClient server render", () => {
   it("full account: every total, genre, both kinds, the chart's name and caption, and every artist once", () => {
     const html = render(statsFull)
     const t = text(html)
-    for (const label of ["Discovered 248", "Saved 31", "Liked 57", "Passed 42"]) expect(t).toContain(label)
+    for (const label of ["Discovered 248", "Saved 31", "Liked 57", "Less like this 42"]) expect(t).toContain(label)
     for (const { genre, count } of statsFull.topGenres) expect(t).toContain(`${genre} ${count}`)
     expect(html).toContain('class="st shell-wide"')
     expect(html).toMatch(/<svg role="img" aria-label="Taste profile popularity distribution: 21 artists, median popularity \d+" aria-describedby="[^"]+"/)
@@ -45,7 +45,7 @@ describe("StatsClient server render", () => {
   it("new account: totals still shown, both empty messages, the feed hint, and no chart", () => {
     const html = render(statsEmpty)
     const t = text(html)
-    for (const label of ["Discovered 6", "Saved 0", "Liked 0", "Passed 0"]) expect(t).toContain(label)
+    for (const label of ["Discovered 6", "Saved 0", "Liked 0", "Less like this 0"]) expect(t).toContain(label)
     expect(t).toContain("No likes yet.")
     expect(t).toContain("Nothing saved or liked yet.")
     expect(html).toContain('href="/feed"')

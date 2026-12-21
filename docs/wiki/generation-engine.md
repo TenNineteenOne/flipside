@@ -15,22 +15,36 @@ far pool (step 10; always on).
 
 1. **Gather seeds** (`gatherSeedContext`). **Listening history first** (#242): favourites from
    `users.lastfm_taste` / `statsfm_taste` (`lib/history/taste.ts`) take up to half the seed
-   slots, about a third of them current favourites, drawn at random with square-root-of-plays
-   odds. An artist is a favourite with 100+ lifetime plays, or in the user's top 20 with 25+, or
-   in their six-month top 20 with 10+; a thumbs-down removes it. Favourites also fill slots the rest leave empty, and curated
-   seeds join when all of these lead to fewer than 20 artists. When fewer than 5 genres are picked, the
-   most played ones fill in. Favourites are never recommended back, and a card whose sources are
+   slots, drawn at random with odds in proportion to their score. The score is plays in the past year
+   with the last six months counted three times; the 50 best with 5+ plays are the **current** favourites.
+   Artists with 100+ lifetime plays, or in the lifetime top 20 with 25+, that are not current are **old**
+   favourites (score 0): known, never recommended back, and only used to start a Feed when places stay
+   empty. Lifetime plays used to decide most slots, so people got artists they had stopped playing. A thumbs-down (by name key) removes a favourite, a save or a genre's
+   artist from the starting artists. Favourites also fill slots the rest leave empty. Curated
+   seeds join when all of these lead to fewer than 20 artists, unresolved names included. When fewer than 5 genres are picked, the
+   genres of their current favourites fill in. Favourites are never recommended back, and a card whose sources are
    all favourites carries `why.played` ("Because you play X"). Then three parallel Supabase sources:
-   `seed_artists`, a stable weekly sample of thumbs-up artists (`sampleLikes`; their names
+   `seed_artists`, a stable weekly sample of 10 thumbs-up and saved artists (one signal, #245; `sampleLikes`; their names
    are read from `artists` by id, not from `recommendation_cache`, whose old rows the nightly
    cron deletes), and Last.fm `tag.gettopartists` (`lastfm.tagTopArtists`) for **5 of the
    user's `selected_genres`, sampled at random per build** (#216; it was always the first
-   five, so a twelve-genre user was seeded from five; still 5 tag lookups). Deduped → `seedNames[]` (capped 10–15): the user's own
-   `seed_artists` come right after the history half (shuffled among themselves), then the likes + genre-tag
-   fill (shuffled) — #175 F-A; before it, ~40 genre names in one shuffled pool dropped every
-   picked seed from about half of first feeds. Picked seeds are also `knownNames` (never
+   five, so a twelve-genre user was seeded from five; still 5 tag lookups). Deduped → `seedNames[]` (10, or 15
+   with 10+ genres), shared out by `shareSeedPlaces` (`seed-places.ts`, #246; Flux's split, 2026-12-20):
+
+   | Places | History | Picked artists | Likes and saves | Chosen genres |
+   |---|---|---|---|---|
+   | 10, with history | 5 | 2 | 2 | 1 |
+   | 10, no history | – | 5 | 4 | 1 |
+   | 15, with history | 7 | 4 | 3 | 1 |
+   | 15, no history | – | 8 | 6 | 1 |
+
+   A place a group can't fill goes to picks and likes, then chosen genres, then more favourites (current, then
+   old), then genres filled in from history. Someone with likes or saves but no picks or history also gets the 5
+   curated artists in places still empty, so one save can't narrow the whole Feed. The genre place is only held for genres the user chose. Picked seeds are also `knownNames` (never
    recommended back), even past the cap. Each genre requests the default 20 artists (before
    #175 F15 a `.map(getTagArtistNames)` quirk passed the array index, 0..4, as the limit).
+   A failed read of picked artists, the user row, liked ids or liked names throws, so the build
+   fails and the old queue stays, instead of passing for a user with no picks (#249).
 2. **Soften gate** (`runWithSoftening`) — if the run returns `count=0`, retry with
    `playThreshold+5`, then fall back to `sampleColdStartSeeds()` from
    `data/cold-start-seeds.json`. A tier-1 *write error* (`PipelineRun.writeError`) is not an
@@ -83,13 +97,22 @@ far pool (step 10; always on).
    Exclusions start loading before the seed gather: every exclusion read (listened,
    thumbs-down, cooldown seen/skipped, thumbs-up, saves) runs once per build
    (`preloadExclusionRows`) and is shared by every soften run; the gather reuses the same
-   thumbs-up read.
+   thumbs-up, thumbs-down and saves reads.
    Then **rehydrate** from `artist_tracks_cache` via `PreviewStore`.
 8. **Score** (`scoreCandidate` / `tierMultiplier`) —
    `k^popularity × 0.8 + seedRelevance × 0.2 − adventurousPenalty` (0.08 for every candidate
    with popularity > 50), where `k` comes from
    `users.fame_level` via `fameToEngine` (`lib/settings/fame.ts`). One scorer ranks the primary
    pool, the backfill reserve and the secondary pass. See [[settings-and-discovery]].
+   **"Less like this"** (`pass-cut.ts`, #247) then lowers the score of artists on the Last.fm similar
+   list of someone the user passed on: 30% for one such artist, 50% for two, 65% for three or more.
+   It also applies to the far and adjacent picks (step 10). Genre plays no part, and nothing is blocked:
+   with few other candidates, similar artists still show. A pass counts fully for 30 days, half until
+   day 90, then not at all; its date is `recommendation_cache.seen_at` (`feedback.created_at` keeps the
+   first verdict's date, so it is only used when there is no such row). The cut is halved for an artist also similar to a liked one. Only the 20 newest
+   passes and 10 newest likes are looked up, through the 7-day `lastfm_cache`; without passes nothing is
+   read. The lookups start after the similarity hops; a list slower than 1.5 s is left out of that build. Undoing a pass takes effect in the next build;
+   queued cards keep their score. Dismiss (`skip`) has no such effect.
 9. **Greedy diversity** (`greedyPickTop`) — top 40 → pick 20 with soft per-genre (10%) and
    per-seed (8%) penalties.
 10. **Exploration budget** (`augmentWithAdjacent`) — replace the lowest-scored picks past the
@@ -169,6 +192,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `engine.ts` | the orchestrator above (seeds, fan-out, scoring, bleed, tiers, `finish()`) |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
 | `exclusions.ts` | the one "never show this artist" policy (`loadExclusions(supabase, userId, { playThreshold, nameFallback, liked? }, now?)`). Every read is keyset-paged on `id` (`readAllRows`, #175 R8); a mid-read page error keeps the rows read so far (logged) |
+| `pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247) |
 | `preview-store.ts` | `PreviewStore`: the ONLY code touching `artist_tracks_cache` — confirm read (`rehydrate`), display read, outcome collector, tracks-route read/refresh/write; one 24h TTL; poisoning guard on tracks-route writes (collector writes satisfy it by construction, #175 E4a) |
 | `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157), 429 backoff |
 | `resolve-pools.ts` | blocking (36) / secondary (54) split; latency knobs |

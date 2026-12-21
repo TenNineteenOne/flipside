@@ -185,7 +185,7 @@ def feed_triage():
             r.expect(pane.get_by_role("button", name="Play Hey Jude").count() == 1, "preview: Pause puts the button back to Play Hey Jude")
 
         for artist, button, nxt in [("The Beatles", "More like this", "The Cure"), ("The Cure", "Less like this", "The Smiths"),
-                                    ("The Smiths", "Skip this artist", "The Clash")]:
+                                    ("The Smiths", "Dismiss this artist", "The Clash")]:
             pane.get_by_role("heading", name=artist).wait_for()
             p.wait_for_timeout(400)       # the feed ignores a second advancing decision within 350ms
             with p.expect_response(lambda s: "/api/feedback" in s.url and s.request.method == "POST") as resp:
@@ -212,7 +212,7 @@ def feed_triage():
         p.goto(r.url("/history"))
         p.get_by_role("heading", name="History").wait_for()
         row_of = lambda a: p.locator("div").filter(has=p.get_by_text(a, exact=True)).filter(has=p.get_by_role("button")).last
-        for artist, label in [("The Beatles", "Liked"), ("The Cure", "Passed"), ("The Smiths", "Dismissed")]:
+        for artist, label in [("The Beatles", "Liked"), ("The Cure", "Less"), ("The Smiths", "Dismissed")]:
             r.expect(label in row_of(artist).inner_text(), f"History lists {artist} as {label}")
         r.shot("history")
         return r.passed()
@@ -376,7 +376,7 @@ def history_return():
             return p.locator("div").filter(has=p.get_by_text(artist, exact=True)).filter(has=p.get_by_role("button")).last
 
         for artist, label, title in [("Joy Division", "Liked", "Return to feed"),
-                                     ("Stereolab", "Skipped", "Return to feed"),
+                                     ("Stereolab", "Unrated", "Return to feed"),
                                      ("Mogwai", "Dismissed", "Allow in feed again")]:
             row = row_of(artist)
             r.expect(label in row.inner_text(), f"{artist}: History row is labelled {label}")
@@ -432,12 +432,12 @@ def history_filters():
         p.goto(r.url("/history"))
         p.get_by_role("heading", name="History").wait_for()
         r.expect(p.get_by_role("button", name=re.compile(r"^All\s*50\+")).count() == 1, "All chip reads 50+ (first page of 63, more remain)")
-        for label, present, absent in [("Liked", "Joy Division", "Pixies"), ("Passed", "Pixies", "Joy Division"),
-                                       ("Dismissed", "Mogwai", "Stereolab"), ("Saved", "Low", "Mogwai"), ("Skipped", "Stereolab", "Low")]:
+        for label, present, absent in [("Liked", "Joy Division", "Pixies"), ("Less like this", "Pixies", "Joy Division"),
+                                       ("Dismissed", "Mogwai", "Stereolab"), ("Saved", "Low", "Mogwai"), ("Unrated", "Stereolab", "Low")]:
             p.get_by_role("button", name=re.compile(f"^{label}")).first.click()
             r.expect(p.get_by_text(present, exact=True).count() == 1 and p.get_by_text(absent, exact=True).count() == 0,
                      f"{label} chip shows {present} and hides {absent}")
-        r.shot("filter-skipped")
+        r.shot("filter-unrated")
         p.get_by_role("button", name=re.compile("^All")).first.click()
         before = p.get_by_role("button", name="Return to feed").count() + p.get_by_role("button", name="Allow in feed again").count()
         p.get_by_role("button", name="Load more").click()

@@ -16,6 +16,7 @@ function makeSupabase(opts: {
   cache: CacheRow[]
   feedback?: { user_id: string; artist_id: string; signal: string; deleted_at: string | null }[]
   saves?: { user_id: string; artist_id: string }[]
+  artists?: { id: string; image_url: string | null; artist_color: string | null }[]
 }) {
   const feedback = opts.feedback ?? []
   const saves = opts.saves ?? []
@@ -87,6 +88,17 @@ function makeSupabase(opts: {
           },
         }
       }
+      if (table === "artists") {
+        return {
+          select() {
+            return {
+              async in(_col: string, ids: string[]) {
+                return { data: (opts.artists ?? []).filter((a) => ids.includes(a.id)), error: null }
+              },
+            }
+          },
+        }
+      }
       throw new Error(`unexpected table ${table}`)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     },
@@ -129,6 +141,16 @@ describe("getHistoryPage — hasMore boundary", () => {
   })
 })
 
+describe("getHistoryPage — picture filled after the card was made (#167)", () => {
+  it("takes the artist's picture and colour over an imageless snapshot", async () => {
+    const artists = [{ id: "artist-1", image_url: "https://is1-ssl.mzstatic.com/a.jpg", artist_color: "#aabbcc" }]
+    const supabase = makeSupabase({ cache: [row({})], artists })
+    const { history } = await getHistoryPage(supabase, "user-1", { offset: 0, limit: 10 })
+    expect(history[0].artist_data.imageUrl).toBe(artists[0].image_url)
+    expect(history[0].artist_color).toBe("#aabbcc")
+  })
+})
+
 describe("getHistoryPage — signal precedence", () => {
   it("feedback signal wins over skip_at", async () => {
     const cache = [row({ artist_id: "a1", skip_at: "2026-01-01T00:00:00.000Z" })]
@@ -167,6 +189,16 @@ describe("getHistoryPage — bookmarked flag", () => {
     const supabase = makeSupabase({ cache })
     const { history } = await getHistoryPage(supabase, "user-1", { offset: 0, limit: 10 })
     expect(history[0].bookmarked).toBe(false)
+  })
+})
+
+describe("getHistoryPage — failed reads", () => {
+  it.each(["feedback", "saves"])("throws when %s cannot be read, not 'Skipped'", async (broken) => {
+    const supabase = makeSupabase({ cache: [row({})] })
+    const from = supabase.from
+    const failed = { eq: () => failed, is: () => failed, in: async () => ({ data: null, error: { message: "boom" } }) }
+    supabase.from = (table: string) => (table === broken ? { select: () => failed } : from(table))
+    await expect(getHistoryPage(supabase, "user-1", { offset: 0, limit: 5 })).rejects.toMatchObject({ message: "boom" })
   })
 })
 

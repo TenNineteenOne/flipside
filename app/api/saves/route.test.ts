@@ -46,6 +46,12 @@ describe("POST /api/saves weekly challenge", () => {
     expect(rpc).toHaveBeenCalledTimes(1)
   })
 
+  it("still credits when the challenge row cannot be read (#249)", async () => {
+    db = createRouteFakeDb({ artists: [{ id: ID, name: "Radiohead" }] }, { user_challenges: "select" })
+    expect((await save()).status).toBe(200)
+    expect(rpc).toHaveBeenCalledTimes(1)
+  })
+
   it("an rpc failure never fails the save", async () => {
     rpc.mockResolvedValueOnce({ error: { message: "boom" } } as never)
     expect((await save()).status).toBe(200)

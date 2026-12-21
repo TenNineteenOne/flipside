@@ -9,7 +9,8 @@ type SupabaseClient = ReturnType<typeof createServiceClient>
  *  - save:     save or unsave an artist.
  *  - undismiss: clear a skip/dismiss.
  *  - seeds:    add or remove seed artists.
- *  - settings: a settings PATCH; `fields` are the body keys that were sent.
+ *  - settings: a settings PATCH; `fields` are the body keys that were sent
+ *              (an unchanged selectedGenres is left out).
  *
  * Only the genre filter (selectedGenres) wipes the Feed queue today; the other kinds
  * reach the next batch through the engine's normal reads. The callers stay

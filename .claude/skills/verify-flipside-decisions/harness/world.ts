@@ -63,7 +63,7 @@ export async function pages() {
   return {
     inQueue: queue.some((r) => r.artist_id === ARTIST),
     inHistory: !!entry,
-    /** History's signal for the row: thumbs_up, thumbs_down, dismissed or skip ("Skipped"). */
+    /** History's signal for the row: thumbs_up, thumbs_down, dismissed or skip ("Unrated"). */
     historySignal: entry?.signal,
     bookmarked: entry?.bookmarked,
     /** Why the engine would refuse to recommend the artist again, or null. */

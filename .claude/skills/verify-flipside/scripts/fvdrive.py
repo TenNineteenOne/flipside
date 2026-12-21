@@ -35,6 +35,8 @@ FV = str(SCRIPTS / "fv")
 HOME = Path(os.environ.get("FLIPSIDE_VERIFY_HOME", Path.home() / ".cache/flipside-verify"))
 EVIDENCE = Path(os.environ.get("FLIPSIDE_VERIFY_EVIDENCE", HOME / "evidence"))  # one folder per Run under here
 APP = "https://localhost:3947"  # must match NEXTAUTH_URL in fv (self-signed HTTPS; see the comments there)
+# The console line the generate route's 503 leaves when the app has no Last.fm key to build a feed with.
+NO_KEY_503 = f"503 (Service Unavailable)  ({APP}/api/recommendations/generate)"
 PHONE = (390, 844)
 DESKTOP = (1440, 900)
 
@@ -48,6 +50,22 @@ def sql(query: str) -> str:
     """Run one statement on the throwaway DB; returns JSON lines."""
     out = subprocess.run([FV, "sql", "-c", query], capture_output=True, text=True)
     return (out.stdout + out.stderr).strip()
+
+
+def lastfm_key_set() -> bool:
+    """Whether the launched app has a Last.fm key, from its own environment (not this shell's) or a repo
+    .env file `next` would load. If the app's environment cannot be read, say yes: excuse nothing."""
+    try:
+        env = Path(f"/proc/{(HOME / 'run/app.pid').read_text().strip()}/environ").read_text(errors="replace").split("\0")
+    except OSError:
+        return True
+    if not any(v.startswith("NEXT_PUBLIC_SUPABASE_URL=") for v in env):
+        return True
+    for name in (".env", ".env.local", ".env.production", ".env.production.local"):
+        f = SCRIPTS.parents[3] / name
+        if f.is_file():
+            env += f.read_text(errors="replace").splitlines()
+    return any(re.match(r"""\s*(export\s+)?LASTFM_API_KEY\s*=\s*[^\s"'#]|\s*(export\s+)?LASTFM_API_KEY\s*=\s*["'][^"']""", v) for v in env)
 
 
 class Run:
@@ -111,9 +129,12 @@ class Run:
     def problems(self, ignore: tuple[str, ...] = ()) -> list[str]:
         """Uncaught errors, console errors, CSP violations and failed requests so far, minus lines containing
         any `ignore` substring. CSP reports arrive as console errors; so does every >=400 fetch response.
+        Without a Last.fm key the generate route's 503 is not one either.
         net::ERR_ABORTED is not a problem: it is the page cancelling its own request (a navigation dropping
         a prefetch, a preview switching track)."""
         bad = re.compile(r"\] (pageerror|console\.error|requestfailed):|Content Security Policy|Content-Security-Policy", re.I)
+        if not lastfm_key_set():
+            ignore += (NO_KEY_503,)
         return [l for l in self.console
                 if bad.search(l) and not ("] requestfailed:" in l and "net::ERR_ABORTED" in l) and not any(i in l for i in ignore)]
 

@@ -60,20 +60,22 @@ export function createFakeSupabase(
     let ignoreDuplicates = false
     let single = false
     let maybeSingle = false
-    let orderSpec: { col: string; ascending: boolean } | null = null
+    const orderSpecs: Array<{ col: string; ascending: boolean }> = []
     let limitN: number | null = null
     let rangeSpec: [number, number] | null = null
     let inVals: unknown[] | undefined
 
     function matching(): Row[] {
       let rows = ensure(table).filter((r) => filters.every((f) => f(r)))
-      if (orderSpec) {
-        const { col, ascending } = orderSpec
+      if (orderSpecs.length) {
         rows = [...rows].sort((a, b) => {
-          const av = a[col]
-          const bv = b[col]
-          if (av === bv) return 0
-          return (av < bv ? -1 : 1) * (ascending ? 1 : -1)
+          for (const { col, ascending } of orderSpecs) {
+            const av = a[col]
+            const bv = b[col]
+            if (av === bv) continue
+            return (av < bv ? -1 : 1) * (ascending ? 1 : -1)
+          }
+          return 0
         })
       }
       if (limitN != null) rows = rows.slice(0, limitN)
@@ -214,7 +216,7 @@ export function createFakeSupabase(
         return q
       },
       order(col: string, opts: { ascending: boolean }) {
-        orderSpec = { col, ascending: opts.ascending }
+        orderSpecs.push({ col, ascending: opts.ascending })
         return q
       },
       limit(n: number) {

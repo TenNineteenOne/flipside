@@ -1,6 +1,5 @@
 "use client"
 
-import { ProfilePanel } from "@/components/settings/panels/profile-panel"
 import { AccountPanel } from "@/components/settings/panels/account-panel"
 import { PlatformPanel } from "@/components/settings/panels/platform-panel"
 import type { SourceStatus } from "@/lib/history/source-status"
@@ -13,7 +12,6 @@ import type { SpotifyArtist } from "@/components/onboarding/artist-search"
 import type { MusicPlatform } from "@/lib/music-links"
 
 interface SettingsFormProps {
-  userSeed: string
   initialFameLevel: number
   initialLastfmUsername: string | null
   initialStatsfmUsername: string | null
@@ -27,7 +25,6 @@ interface SettingsFormProps {
 }
 
 export function SettingsForm({
-  userSeed,
   initialFameLevel,
   initialLastfmUsername,
   initialStatsfmUsername,
@@ -78,8 +75,6 @@ export function SettingsForm({
         </div>
 
         <div className="col gap-16" style={{ marginTop: 8 }}>
-          <ProfilePanel userSeed={userSeed} />
-
           {/* Discovery changes apply to the next batch; nothing is rebuilt (#205). */}
           <DiscoveryPanel initialFameLevel={initialFameLevel} />
 

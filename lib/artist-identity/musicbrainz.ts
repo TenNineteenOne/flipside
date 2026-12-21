@@ -1,8 +1,8 @@
 /**
  * MusicBrainz Spotify-id resolver (#153).
  *
- * Given an MBID, read the artist's url-rels and extract the Spotify (and Apple /
- * Deezer) ids — the keyless way to recover a Spotify artist id without calling
+ * Given an MBID, read the artist's url-rels and extract the Spotify id — the
+ * keyless way to recover a Spotify artist id without calling
  * the Spotify API. Used by the Stage-2 backfill worker (#159) to populate the
  * `open in Spotify` link and to resolve seed-selection ids in onboarding (#156).
  *
@@ -23,8 +23,6 @@ const MB_MIN_INTERVAL_MS = 1000
 
 export interface MbExternalIds {
   spotifyId: string | null
-  appleId: string | null
-  deezerId: string | null
 }
 
 interface MbRelation {
@@ -62,39 +60,17 @@ export function parseSpotifyArtistId(url: string): string | null {
 }
 
 /**
- * Extract an Apple Music numeric artist id. Handles the locale segment and an
- * optional name slug: `music.apple.com/gb/artist/657515`,
- * `music.apple.com/us/artist/radiohead/657515`, `.../artist/id657515`.
- */
-export function parseAppleArtistId(url: string): string | null {
-  const m = url.match(/music\.apple\.com\/(?:[a-z]{2}\/)?artist\/(?:[^/?#]+\/)*(?:id)?(\d+)/)
-  return m ? m[1] : null
-}
-
-/** Extract a numeric Deezer artist id from a deezer.com/artist/<id> URL. */
-export function parseDeezerArtistId(url: string): string | null {
-  const m = url.match(/deezer\.com\/(?:[a-z]{2}\/)?artist\/(\d+)/)
-  return m ? m[1] : null
-}
-
-/**
- * Extract external service ids from a MusicBrainz relations array. Takes the
- * FIRST match for each service (MB can list multiple, e.g. duplicate Deezer
- * rels). Returns nulls for any service with no relation — the caller treats a
- * null Spotify id as "fall back to an open.spotify.com/search link downstream".
+ * The first Spotify artist id in a MusicBrainz relations array. Null when there is no
+ * relation — the caller falls back to an open.spotify.com/search link downstream.
  */
 export function extractExternalIds(relations: MbRelation[] | undefined | null): MbExternalIds {
-  const out: MbExternalIds = { spotifyId: null, appleId: null, deezerId: null }
-  if (!Array.isArray(relations)) return out
+  if (!Array.isArray(relations)) return { spotifyId: null }
   for (const r of relations) {
     const url = r?.url?.resource
-    if (typeof url !== "string" || url.length === 0) continue
-    if (!out.spotifyId) out.spotifyId = parseSpotifyArtistId(url)
-    if (!out.appleId) out.appleId = parseAppleArtistId(url)
-    if (!out.deezerId) out.deezerId = parseDeezerArtistId(url)
-    if (out.spotifyId && out.appleId && out.deezerId) break
+    const spotifyId = typeof url === "string" ? parseSpotifyArtistId(url) : null
+    if (spotifyId) return { spotifyId }
   }
-  return out
+  return { spotifyId: null }
 }
 
 // ── Strict 1-req/s limiter (single-process) ──────────────────────────────────
@@ -276,5 +252,5 @@ export async function resolveArtistExternalIds(
   opts: { fetchImpl?: typeof fetch; limiter?: MbLimiter } = {},
 ): Promise<MbExternalIds> {
   const r = await lookupArtistExternalIds(mbid, opts)
-  return r.ok ? r.value : { spotifyId: null, appleId: null, deezerId: null }
+  return r.ok ? r.value : { spotifyId: null }
 }

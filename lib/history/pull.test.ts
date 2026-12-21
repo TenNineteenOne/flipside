@@ -27,11 +27,12 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 let db: ReturnType<typeof createRouteFakeDb>
 const user = () => db.tables.users[0]
 
-const statsfm = (status: number, lifetime: unknown[], months: unknown[] | number = []) =>
-  vi.stubGlobal("fetch", vi.fn(async (url: string) =>
-    url.includes("range=months")
-      ? new Response(JSON.stringify({ items: Array.isArray(months) ? months : [] }), { status: Array.isArray(months) ? 200 : months })
-      : new Response(JSON.stringify({ items: lifetime }), { status })))
+const statsfm = (status: number, lifetime: unknown[], months: unknown[] | number = [], year: unknown[] | number = []) =>
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("range=lifetime")) return new Response(JSON.stringify({ items: lifetime }), { status })
+    const window = url.includes("range=months") ? months : year
+    return new Response(JSON.stringify({ items: Array.isArray(window) ? window : [] }), { status: Array.isArray(window) ? 200 : window })
+  }))
 const item = (name: string, streams: number | null, genres: string[] = []) =>
   ({ streams, artist: { name, genres, externalIds: { spotify: ["sp"] } } })
 const pull = (stored = "enc:me") => pullHistory(db.client, "u1", "statsfm", "me", stored)
@@ -52,24 +53,70 @@ afterEach(() => {
 
 describe("pullHistory", () => {
   it("stats.fm: stores favourites and known artists at once, by name only (#168); ids come in finish()", async () => {
-    statsfm(200, [item("Fav", 400, ["black metal"]), item("Once", 1)], [item("Fresh", 15, ["jazz"])])
+    statsfm(200, [item("Fav", 400, ["black metal"]), item("Once", 1)], [item("Fresh", 15, ["jazz"])], [item("Fresh", 20, ["jazz"]), item("Fav", 6, ["black metal"])])
     const res = await pull()
     expect(res).toMatchObject({ count: 3 })
     expect(res.error).toBeUndefined()
-    expect(user().statsfm_taste.liked.map((a: { name: string; recent: number; allTime: boolean }) => [a.name, a.allTime, a.recent]))
-      .toEqual([["Fav", true, 0], ["Fresh", false, 15]])
+    expect(user().statsfm_taste.liked.map((a: { name: string; plays: number; score: number }) => [a.name, a.plays, a.score]))
+      .toEqual([["Fav", 400, 6], ["Fresh", 20, 50]])
     expect(resolveListens).not.toHaveBeenCalled()
     await res.finish()
     const listens = saveListens.mock.calls[0][3] as Array<Record<string, unknown>>
-    expect(listens.map((l) => [l.name, l.plays])).toEqual([["Fav", 400], ["Once", 1], ["Fresh", 15]])
+    expect(listens.map((l) => [l.name, l.plays])).toEqual([["Fav", 400], ["Once", 1], ["Fresh", 20]])
     expect(listens.every((l) => !("spotifyId" in l))).toBe(true)
     expect(artistInfo).not.toHaveBeenCalled()
   })
 
-  it("the recent list failing still leaves the lifetime favourites", async () => {
-    statsfm(200, [item("Fav", 400, ["jazz"])], 500)
+  it("asks for exactly the past year", async () => {
+    statsfm(200, [item("Fav", 400)])
+    await pull()
+    const urls = vi.mocked(fetch).mock.calls.map(([u]) => String(u))
+    const after = Number(urls.find((u) => u.includes("after="))!.match(/after=(\d+)/)![1])
+    expect((Date.now() - after) / DAY).toBeCloseTo(365, 2)
+  })
+
+  it.each([["six months", [item("Fav", 9)], 500, 27], ["the year", 500, [item("Fav", 9)], 9]])("%s alone will do", async (_n, months, year, score) => {
+    statsfm(200, [item("Fav", 400, ["jazz"])], months, year)
     expect((await pull()).error).toBeUndefined()
-    expect(user().statsfm_taste.liked).toHaveLength(1)
+    expect(user().statsfm_taste.liked[0].score).toBe(score)
+  })
+
+  it.each([
+    ["a scored row", { name: "Now", plays: 40, score: 40, genres: ["jazz"] }],
+    ["a row from before scores", { name: "Now", plays: 40, recent: 40, allTime: false, genres: ["jazz"] }],
+  ].flatMap(([n, a]) => [[n, a, 500], [n, a, []]] as const))("no year list keeps %s and saves known artists; the pull stays due", async (_n, now, months) => {
+    const old = { at: "2026-12-01T00:00:00.000Z", count: 9, liked: [now] }
+    user().statsfm_taste = old
+    statsfm(200, [item("Fav", 400)], months as number | unknown[], 500)
+    expect(await pull()).toMatchObject({ at: old.at, error: "unavailable" })
+    expect(user().statsfm_taste).toEqual({ ...old, error: "unavailable" })
+    expect(saveListens).toHaveBeenCalledOnce()
+  })
+
+  it("the same on a first pull stores lifetime favourites as old ones, still due", async () => {
+    statsfm(200, [item("Fav", 400, ["jazz"])], 500, 500)
+    await pull()
+    expect(user().statsfm_taste).toMatchObject({ at: null, error: "unavailable", liked: [{ name: "Fav", score: 0 }] })
+    expect(saveListens).toHaveBeenCalledOnce()
+  })
+
+  it("no plays this year is an answer: what they played before is no longer current", async () => {
+    user().statsfm_taste = { at: "2026-12-01T00:00:00.000Z", count: 9, liked: [{ name: "Now", plays: 200, score: 40, genres: [] }] }
+    statsfm(200, [item("Now", 200)])
+    expect((await pull()).error).toBeUndefined()
+    expect(user().statsfm_taste.liked).toMatchObject([{ name: "Now", score: 0 }])
+  })
+
+  it("reads stats.fm's lifetime list past the first 500, and saves those artists as known", async () => {
+    const first = Array.from({ length: 500 }, (_, i) => item(`A${i}`, 20))
+    const fetch = vi.fn(async (url: string) => new Response(JSON.stringify({
+      items: !url.includes("range=lifetime") ? [] : url.includes("offset=0&") ? first : url.includes("offset=500&") ? [item("Deep", 9)] : [],
+    })))
+    vi.stubGlobal("fetch", fetch)
+    expect((await pull()).count).toBe(501)
+    expect(saveListens.mock.calls[0][3]).toContainEqual(expect.objectContaining({ name: "Deep", plays: 9 }))
+    // Without it stats.fm sorts by listening time, and reading would stop too early.
+    expect(fetch.mock.calls.every(([url]) => url.includes("orderBy=COUNT"))).toBe(true)
   })
 
   it("Last.fm gives no genres: finish() looks them up", async () => {
@@ -162,16 +209,17 @@ describe("refreshStaleHistories", () => {
   }
   const t = (age: number, o = {}) => ({ at: ago(age), count: 1, liked: [], ...o })
 
-  it("pulls never-pulled and month-old sources; skips fresh, unconnected and unreadable ones", async () => {
+  it("pulls never-pulled and week-old sources and ones without scores; skips fresh, unconnected and unreadable ones", async () => {
     const ran = await run([
       u("never", { lastfm_username: "enc:never" }),
-      u("old", { lastfm_username: "enc:old", lastfm_taste: t(31 * DAY) }),
+      u("old", { lastfm_username: "enc:old", lastfm_taste: t(8 * DAY) }),
+      u("unscored", { lastfm_username: "enc:unscored", lastfm_taste: t(DAY, { liked: [{ name: "Fav", plays: 400, recent: 0, allTime: true, genres: [] }] }) }),
       u("fresh", { lastfm_username: "enc:fresh", lastfm_taste: t(5 * DAY) }),
       u("none", {}),
       u("broken", { lastfm_username: "bad" }),
     ])
-    expect(ran).toBe(2)
-    expect(userArtistPlays.mock.calls.flat()).toEqual(["never", "old"])
+    expect(ran).toBe(3)
+    expect(userArtistPlays.mock.calls.flat()).toEqual(["never", "old", "unscored"])
   })
 
   it("a source that keeps failing waits behind the rest, and one failure does not stop the run", async () => {

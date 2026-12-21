@@ -1,4 +1,5 @@
-import { SourceError } from "@/lib/history/source-status"
+import { PAGE_SIZE, knownArtistPages } from "@/lib/history/pages"
+import { RecentPlaysError, SourceError } from "@/lib/history/source-status"
 import type { SourcePlays } from "@/lib/history/taste"
 
 interface TopArtists {
@@ -10,13 +11,12 @@ interface TopArtists {
 }
 
 const TIMEOUT_MS = 8000
-/** The most one request returns. */
-const LIMIT = 500
+const YEAR_MS = 365 * 86_400_000
 
-/** `lifetime`, or `months`: about the last six. */
-async function topArtists(username: string, range: "lifetime" | "months"): Promise<NonNullable<TopArtists["items"]>> {
+/** Most played first: without `orderBy` stats.fm sorts by listening time. `range=lifetime`, `range=months` (about the last six), or `after=<ms>`. */
+async function topArtists(username: string, window: string, page = 0): Promise<NonNullable<TopArtists["items"]>> {
   const res = await fetch(
-    `https://api.stats.fm/api/v1/users/${encodeURIComponent(username)}/top/artists?range=${range}&limit=${LIMIT}`,
+    `https://api.stats.fm/api/v1/users/${encodeURIComponent(username)}/top/artists?${window}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}&orderBy=COUNT`,
     { signal: AbortSignal.timeout(TIMEOUT_MS) },
   )
   if (res.status === 404) throw new SourceError("not_found", "stats.fm user not found")
@@ -28,17 +28,19 @@ async function topArtists(username: string, range: "lifetime" | "months"): Promi
 }
 
 /**
- * The user's artists with lifetime and recent plays. Matched by name, not by the Spotify ids stats.fm
+ * The user's artists with lifetime, past-year and recent plays. Matched by name, not by the Spotify ids stats.fm
  * also sends: our artists are keyed by name, and an id would add a second row for each one (#168).
  */
 export async function fetchStatsFmPlays(username: string): Promise<SourcePlays[]> {
-  const [lifetime, months] = await Promise.all([
-    topArtists(username, "lifetime"),
-    // Lifetime alone still works, so failing twice here only costs the recent favourites until the next pull.
-    topArtists(username, "months").catch(() => topArtists(username, "months")).catch(() => []),
+  const twice = (window: string) => topArtists(username, window).catch(() => topArtists(username, window)).catch(() => null)
+  const [lifetime, year, months] = await Promise.all([
+    knownArtistPages((page) => topArtists(username, "range=lifetime", page), (item) => item?.streams ?? 0),
+    // Either of these two is enough to tell what they play now.
+    twice(`after=${Date.now() - YEAR_MS}`),
+    twice("range=months"),
   ])
   const byName = new Map<string, SourcePlays>()
-  const note = (items: typeof lifetime, key: "plays" | "recent") => {
+  const note = (items: typeof lifetime, key: "plays" | "year" | "recent") => {
     for (const item of items) {
       const { artist, streams } = item ?? {}
       const name = typeof artist?.name === "string" ? artist.name.trim() : ""
@@ -49,7 +51,14 @@ export async function fetchStatsFmPlays(username: string): Promise<SourcePlays[]
     }
   }
   note(lifetime, "plays")
-  note(months, "recent")
-  // Someone past the lifetime list's 500 can still be a recent favourite.
-  return [...byName.values()].map((a) => (a.plays === undefined && a.recent ? { ...a, plays: a.recent } : a))
+  note(year ?? [], "year")
+  note(months ?? [], "recent")
+  // Someone past the end of the lifetime list can still be a current favourite.
+  const all = [...byName.values()].map((a) => {
+    const now = Math.max(a.year ?? 0, a.recent ?? 0)
+    return a.plays === undefined && now > 0 ? { ...a, plays: now } : a
+  })
+  // An empty six months says nothing about the months before them.
+  if (!year && !months?.length) throw new RecentPlaysError(all)
+  return all
 }

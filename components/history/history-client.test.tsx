@@ -49,3 +49,13 @@ describe("Return to feed", () => {
     expect(["thumbs_up", "thumbs_down", "skip", "dismissed"].map(hasFeedbackRow)).toEqual([true, true, false, false])
   })
 })
+
+describe("#248 one name per action", () => {
+  it("labels rows and filters with the Feed's words: Less, Unrated, Dismissed", () => {
+    const at = new Date().toISOString()
+    const rows = ["thumbs_down", "skip", "dismissed"].map((signal, i) => ({ ...entry(String(i), at), signal }))
+    const html = renderToString(createElement(HistoryClient, { history: rows })).replaceAll("<!-- -->", "")
+    for (const label of [">Less like this<", ">Unrated<", ">Dismissed<", ">Less<", 'title="Change to Less like this"']) expect(html).toContain(label)
+    expect(html).not.toMatch(/Passed|Skipped/)
+  })
+})

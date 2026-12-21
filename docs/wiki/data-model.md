@@ -21,7 +21,7 @@ have RLS enabled.** The service-role key bypasses RLS; most privileged writes go
 One row per artist; the only table holding artist metadata. Columns: `id` (uuid PK,
 `gen_random_uuid()`), `spotify_id` (text, **unique**, nullable — an attribute),
 `mbid` (text, **unique**, nullable — validated-MusicBrainz only, never Last.fm's),
-`apple_id`, `deezer_id`, `name`, `name_lower` (**non-unique** — homonyms coexist; always
+`apple_id`, `deezer_id` (neither read nor written since #250), `name`, `name_lower` (**non-unique** — homonyms coexist; always
 exactly `lower(name)`), `genres` (text[]), `popularity` (int, nullable), `image_url`,
 `artist_color` (lazy-null), `mbid_attempted_at` (0038, the backfill queue),
 `created_at`/`updated_at`. Indexes: btree + trigram GIN on `name_lower`; partial
@@ -104,7 +104,7 @@ seeds. Last.fm-only picks get their uuid via `/api/onboarding/resolve` (the door
 | Table | Key | Holds | TTL |
 |---|---|---|---|
 | `artist_tracks_cache` | `artist_id` (PK, 0037) | track list (iTunes; old rows may say `spotify`) | 24h (app-enforced via `fetched_at`) |
-| `lastfm_cache` | `(kind, key)` | `tag_top` + `similar` Last.fm responses | 7-day positive, 12h negative |
+| `lastfm_cache` | `(kind, key)` | `tag_top`, `similar`, `getInfo`, `search` Last.fm responses (`payload` is NOT NULL: an unknown `getInfo` name is stored as `false`) | 7-day positive, 12h negative |
 | `artist_external_links` | `artist_id` (PK, 0037) | resolved `apple_music_url` | 30-day |
 
 ## Feed list and Spotify playlist (0046, 0047)

@@ -43,7 +43,7 @@ describe("FeedTablet server render", () => {
     expect(stage).not.toContain("ev-m-name\">Yin Yin")
     const actions = stage.slice(stage.indexOf('class="ev-card-actions"'))
     expect(actions).toContain('aria-label="Tell flipside what you think"')
-    for (const label of ["Less", "Skip", "More", "Save", "Spotify", "Share"]) expect(actions).toContain(`<span>${label}</span>`)
+    for (const label of ["Less", "Dismiss", "More", "Save", "Spotify", "Share"]) expect(actions).toContain(`<span>${label}</span>`)
     const rows = [...html.matchAll(/<button type="button" class="ev-m-thumb"([^>]*)>/g)].map((m) => m[1])
     expect(rows).toHaveLength(3)
     expect(rows[0]).toMatch(/data-v="liked"[^>]*aria-label="Yin Yin, liked"/)

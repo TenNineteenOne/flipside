@@ -28,7 +28,7 @@ export function createRouteFakeDb(initial: Record<string, Row[]> = {}, fail: Rec
     let one: "single" | "maybe" | null = null
     let limitN: number | null = null
     let rangeFT: [number, number] | null = null
-    let orderBy: { col: string; asc: boolean } | null = null
+    let orderBy: { col: string; asc: boolean; nullsFirst: boolean } | null = null
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cmp = (c: string, a: any, b: any) =>
       c === "eq" ? (Array.isArray(a) ? `{${a.join(",")}}` : String(a)) === String(b) : a == null ? false : c === "lt" ? a < b : c === "lte" ? a <= b : c === "gt" ? a > b : c === "gte" ? a >= b : false
@@ -39,8 +39,12 @@ export function createRouteFakeDb(initial: Record<string, Row[]> = {}, fail: Rec
       const t = (tables[table] ??= [])
       let rows = t.filter((r) => filters.every((f) => f(r)))
       if (orderBy) {
-        const { col, asc } = orderBy
-        rows = [...rows].sort((a, b) => (a[col] === b[col] ? 0 : (a[col] < b[col]) === asc ? -1 : 1))
+        const { col, asc, nullsFirst } = orderBy
+        rows = [...rows].sort((a, b) => {
+          if (a[col] === b[col]) return 0
+          if (a[col] == null || b[col] == null) return (a[col] == null) === nullsFirst ? -1 : 1
+          return (a[col] < b[col]) === asc ? -1 : 1
+        })
       }
       if (limitN != null) rows = rows.slice(0, limitN)
       if (rangeFT) rows = rows.slice(rangeFT[0], rangeFT[1] + 1)
@@ -90,7 +94,11 @@ export function createRouteFakeDb(initial: Record<string, Row[]> = {}, fail: Rec
         filters.push((r) => terms.some((f) => f(r)))
         return q
       },
-      order(col: string, o?: { ascending?: boolean }) { orderBy = { col, asc: o?.ascending !== false }; return q },
+      order(col: string, o?: { ascending?: boolean; nullsFirst?: boolean }) {
+        const asc = o?.ascending !== false
+        orderBy = { col, asc, nullsFirst: o?.nullsFirst ?? !asc } // Postgres's default
+        return q
+      },
       limit(n: number) { limitN = n; return q },
       maybeSingle() { one = "maybe"; return q },
       single() { one = "single"; return q },

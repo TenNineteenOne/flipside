@@ -100,6 +100,9 @@ vi.mock("@/lib/music-provider/itunes", () => ({
     }),
 }))
 
+// Deezer is the preview fallback (#280); keep it off the network and answering "failed".
+vi.mock("@/lib/music-provider/deezer", () => ({ searchDeezerTracksByArtist: async () => null }))
+
 import { buildRecommendations } from "./engine"
 
 function seedDb(tables: Tables) {

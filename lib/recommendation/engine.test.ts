@@ -741,6 +741,19 @@ describe("runWithSoftening cascade order", () => {
 })
 
 describe("augmentWithAdjacent — stored score keeps the merge positions", () => {
+  it("a pick that replaces a passed look-alike does not inherit its lowered score (#247)", async () => {
+    const base = Array.from({ length: 20 }, (_, i) => scored(`base${i}`, i < 19 ? 0.5 - i * 0.001 : 0.48 * 0.35, [`Seed${i}`], "indie-rock"))
+    const result = await augmentWithAdjacent(base, {
+      userGenres: ["indie-rock"],
+      popularityCurve: 0.95,
+      slots: 1,
+      passCut: (name) => (name === base[19].artist.name ? 0.65 : 0),
+      adjacentPool: () => Promise.resolve({ resolved: new Map([["new", mkArtist("id_new", 5, "x")]]), nameToTag: new Map() }),
+    })
+    expect(result[19].artist.id).toBe("id_new")
+    expect(result[19].score).toBeCloseTo(0.48)
+  })
+
   it("caps every pick at the base item it replaces, so merge positions survive the feed's score sort", async () => {
     // Low base scores: raw bleed scores (~0.3) would sort above every base pick.
     const base = Array.from({ length: 20 }, (_, i) => scored(`base${i}`, 0.2 - i * 0.001, [`Seed${i}`], "indie-rock"))

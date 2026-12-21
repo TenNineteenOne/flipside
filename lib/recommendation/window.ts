@@ -40,7 +40,7 @@ export function seededShuffle<T>(arr: T[], seed: number): T[] {
 
 /**
  * Roll a deterministic sample of up to `size` likes from a user's full
- * thumbs-up set. Seed is the cache window so the sample is stable across
+ * set of likes and saves. Seed is the cache window so the sample is stable across
  * in-window cache hits but rotates weekly.
  */
 export const LIKE_SAMPLE_SIZE = 10

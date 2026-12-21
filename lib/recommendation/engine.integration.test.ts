@@ -50,6 +50,9 @@ vi.mock("@/lib/music-provider/itunes", () => ({
   },
 }))
 
+// Deezer is the preview fallback (#280); keep it off the network and answering "failed".
+vi.mock("@/lib/music-provider/deezer", () => ({ searchDeezerTracksByArtist: async () => null }))
+
 const lf = lastfm as FakeLastfm
 /** tag → Last.fm tag.gettopartists names (default: none). */
 const tagArtists = new Map<string, string[]>()
@@ -259,6 +262,67 @@ describe("buildRecommendations — listened + feedback filtering", () => {
     expect(writtenIds.has(downId)).toBe(false)
     // Sanity: the un-filtered "Keeper" DID make it through.
     expect(writtenIds.has("eeeeeeee-0000-4000-8000-000000000003")).toBe(true)
+  })
+})
+
+// ── 4a. "Less like this": similar artists rank lower (#247) ──────────────────
+describe("buildRecommendations — similar to a passed artist", () => {
+  const passedId = "dddddddd-0000-4000-8000-000000000001"
+  /** The share of the Feed's best 20 that resembles the passed artist. */
+  async function similarInTop20(deleted_at: string | null) {
+    lf.reset()
+    const near = Array.from({ length: 15 }, (_, i) => `Near${i}`)
+    const other = Array.from({ length: 21 }, (_, i) => `Other${i}`)
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: [artistsRow(passedId, "Passed")],
+      feedback: [{ id: "f1", user_id: "u1", artist_id: passedId, signal: "thumbs_down", deleted_at }],
+      recommendation_cache: [{ id: "r1", user_id: "u1", artist_id: passedId, seen_at: new Date().toISOString(), skip_at: null }],
+    })
+    // Own genres, so neither the diversity picks nor the 25% cap decide.
+    for (const n of [...near, ...other]) lf.enrichment.set(n.toLowerCase(), { genres: [n], popularity: n.startsWith("Near") ? 29 : 30 })
+    lf.similars.set("SeedA", similarRefs([...near, ...other]))
+    lf.similars.set("Passed", similarRefs(near))
+    await (await buildRecommendations(baseInput())).finish()
+    const rows = await getUnseenRecommendations(h.fake.client, "u1", 20)
+    expect(rows).toHaveLength(20)
+    return rows.filter((r) => (r.artist_data as { name: string }).name.startsWith("Near")).length
+  }
+
+  it("shows fewer of them, and as many as before once the pass is undone", async () => {
+    expect(await similarInTop20(new Date().toISOString())).toBe(15)
+    expect(await similarInTop20(null)).toBe(0)
+  })
+
+  it("prefers other artists for the 'outside your usual' picks too", async () => {
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: [artistsRow(passedId, "Passed")],
+      feedback: [{ id: "f1", user_id: "u1", artist_id: passedId, signal: "thumbs_down", deleted_at: null }],
+      recommendation_cache: [{ id: "r1", user_id: "u1", artist_id: passedId, seen_at: new Date().toISOString(), skip_at: null }],
+    })
+    // The far pool takes a tag's artists from the 10th on. The rest are the tag's own, so there are always ten others to pick.
+    const near = Array.from({ length: 5 }, (_, i) => `Near${i}`)
+    lf.tags = (tag) => Array.from({ length: 40 }, (_, i) => near[i - 10] ?? `${tag}-far${i}`)
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 30 }, (_, i) => `Cand${i}`)))
+    lf.similars.set("Passed", similarRefs(near))
+    await (await buildRecommendations(baseInput())).finish()
+    const picks = cacheRows().filter((r) => r.source === "far_pool").map((r) => r.artist_data.name)
+    expect(picks).toHaveLength(10)
+    expect(picks.filter((n) => near.includes(n))).toEqual([])
+  })
+
+  it("still fills the Feed with them when nothing else is available", async () => {
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: [artistsRow(passedId, "Passed")],
+      feedback: [{ id: "f1", user_id: "u1", artist_id: passedId, signal: "thumbs_down", deleted_at: null }],
+      recommendation_cache: [{ id: "r1", user_id: "u1", artist_id: passedId, seen_at: new Date().toISOString(), skip_at: null }],
+    })
+    lf.similars.set("SeedA", similarRefs(["Near0", "Near1", "Near2"]))
+    lf.similars.set("Passed", similarRefs(["Near0", "Near1", "Near2"]))
+    await (await buildRecommendations(baseInput())).finish()
+    expect(await getUnseenRecommendations(h.fake.client, "u1", 20)).toHaveLength(3)
   })
 })
 
@@ -1035,7 +1099,7 @@ describe("buildRecommendations — re-queued rows are not new (count)", () => {
 })
 
 describe("buildRecommendations — listening history (#242)", () => {
-  const fav = (name: string, o: object = {}) => ({ name, plays: 300, recent: 0, allTime: true, genres: [], ...o })
+  const fav = (name: string, o: object = {}) => ({ name, plays: 300, score: 300, genres: [], ...o })
   const taste = (...liked: object[]) => ({ at: "2026-12-20T00:00:00.000Z", count: liked.length, liked })
   const user = (o: object) => [{ id: "u1", selected_genres: [], lastfm_taste: null, statsfm_taste: null, ...o }]
   const similarTo = (seeds: string[], n = 8) => {
@@ -1071,20 +1135,35 @@ describe("buildRecommendations — listening history (#242)", () => {
     expect([...seeds].filter((n) => n.startsWith("Pick"))).toHaveLength(5)
   })
 
-  it("the history half is mostly lifetime favourites, also when there are plenty of recent ones", async () => {
+  it("old favourites start nothing while there are current ones and picks, and are still not recommended back", async () => {
     const old = Array.from({ length: 30 }, (_, i) => `Old${i}`)
     const fresh = Array.from({ length: 20 }, (_, i) => `New${i}`)
     const picks = Array.from({ length: 12 }, (_, i) => `Pick${i}`)
     seed({
-      users: user({ lastfm_taste: taste(...old.map((n) => fav(n)), ...fresh.map((n) => fav(n, { recent: 30, allTime: false }))) }),
+      users: user({ lastfm_taste: taste(...old.map((n) => fav(n, { plays: 5000, score: 0 })), ...fresh.map((n) => fav(n, { score: 30 }))) }),
       seed_artists: picks.map((name) => ({ user_id: "u1", name })),
     })
     similarTo([...old, ...fresh, ...picks], 2)
+    for (const s of [...fresh, ...picks]) lf.similars.get(s)!.push({ name: "Old0", match: 0.9 })
+    const asked = vi.spyOn(lastfm, "similarArtists")
+    const rows = await build()
+    expect(rows.map((r) => r.artist_data.name)).not.toContain("Old0")
+    const seeds = new Set(asked.mock.calls.map(([n]) => n).filter((n) => !n.includes("-sim")))
+    // Old0 is looked up as a neighbour (the deep hop), not as a start.
+    expect([...seeds].filter((n) => n.startsWith("Old") && n !== "Old0")).toEqual([])
+    expect([...seeds].filter((n) => n.startsWith("New"))).toHaveLength(5)
+  })
+
+  it("someone who plays nothing now starts from their old favourites, not from genre charts", async () => {
+    const old = Array.from({ length: 12 }, (_, i) => `Old${i}`)
+    seed({ users: user({ lastfm_taste: taste(...old.map((n) => fav(n, { score: 0, genres: ["jazz"] }))) }) })
+    lf.tags = () => Array.from({ length: 20 }, (_, i) => `Chart${i}`)
+    similarTo(old, 2)
     const asked = vi.spyOn(lastfm, "similarArtists")
     await build()
     const seeds = new Set(asked.mock.calls.map(([n]) => n).filter((n) => !n.includes("-sim")))
-    expect([...seeds].filter((n) => n.startsWith("Old"))).toHaveLength(3)
-    expect([...seeds].filter((n) => n.startsWith("New"))).toHaveLength(2)
+    expect([...seeds].filter((n) => n.startsWith("Old"))).toHaveLength(10)
+    expect([...seeds].filter((n) => n.startsWith("Chart"))).toEqual([])
   })
 
   it("a favourite under another spelling is not recommended back", async () => {
@@ -1132,5 +1211,89 @@ describe("buildRecommendations — listening history (#242)", () => {
     lf.tags = (tag) => Array.from({ length: 40 }, (_, i) => `${tag}-far${i}`)
     const rows = await build()
     expect(rows.filter((r) => r.source === "far_pool")).toHaveLength(max)
+  })
+})
+
+describe("buildRecommendations — failed seed reads (#249)", () => {
+  const id = "00000001-0000-4000-8000-000000000001"
+
+  it.each(["seed_artists", "users", "artists", "feedback", "saves"])("a %s read error fails the build, not a generic Feed", async (table) => {
+    h.fake = createFakeSupabase(
+      { feedback: [{ id: "f1", user_id: "u1", artist_id: id, signal: "thumbs_up", deleted_at: null }] },
+      { fail: { [table]: "error" } },
+    )
+    await expect(buildRecommendations(baseInput())).rejects.toThrow(`${table} read failed`)
+    expect(cacheRows()).toEqual([])
+  })
+})
+
+describe("buildRecommendations — likes, saves and genres as starting artists (#245, #246)", () => {
+  const id = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000001`
+  const picks = (n: number) => Array.from({ length: n }, (_, i) => ({ user_id: "u1", name: `Pick${i}` }))
+  const save = (n: number) => ({ id: `s${n}`, user_id: "u1", artist_id: id(n) })
+  const rate = (n: number, signal: string) => ({ id: `f${n}`, user_id: "u1", artist_id: id(n), signal, deleted_at: null })
+  /** The starting artists one build asked Last.fm about. */
+  const seedsOf = async (tables: Tables, similar = 4) => {
+    seed(tables)
+    const asked = vi.spyOn(lastfm, "similarArtists").mockImplementation(async (n) => (n.includes("-sim") ? [] : similarRefs(Array.from({ length: similar }, (_, i) => `${n}-sim${i}`))))
+    await (await buildRecommendations(baseInput())).finish()
+    return [...new Set(asked.mock.calls.map(([n]) => n).filter((n) => !n.includes("-sim")))]
+  }
+
+  it("with plenty of picks, a like, a save and a chosen genre each still start the Feed", async () => {
+    tagArtists.set("techno", ["Genre0", "Genre1", "Genre2"])
+    const seeds = await seedsOf({
+      users: [{ id: "u1", selected_genres: ["techno"] }],
+      seed_artists: picks(30),
+      artists: [artistsRow(id(1), "LikedOne"), artistsRow(id(2), "SavedOne")],
+      feedback: [rate(1, "thumbs_up")],
+      saves: [save(2)],
+    })
+    expect(seeds).toHaveLength(10)
+    expect(seeds).toEqual(expect.arrayContaining(["LikedOne", "SavedOne"]))
+    expect(seeds.filter((n) => n.startsWith("Genre"))).toHaveLength(1)
+  })
+
+  it("a saved artist that was passed on does not start the Feed", async () => {
+    const seeds = await seedsOf({
+      seed_artists: picks(3),
+      artists: [artistsRow(id(1), "Regretted")],
+      feedback: [rate(1, "thumbs_down")],
+      saves: [save(1)],
+    })
+    expect(seeds).toEqual(expect.arrayContaining(["Pick0", "Pick1", "Pick2"]))
+    expect(seeds).not.toContain("Regretted")
+  })
+
+  it("the genre place goes to a chosen genre, not one filled in from history", async () => {
+    tagArtists.set("techno", ["Chosen0"])
+    tagArtists.set("jazz", Array.from({ length: 20 }, (_, i) => `Filled${i}`))
+    const liked = Array.from({ length: 10 }, (_, i) => ({ name: `Fav${i}`, plays: 300, score: 300, genres: ["jazz"] }))
+    const seeds = await seedsOf({
+      users: [{ id: "u1", selected_genres: ["techno"], lastfm_taste: { at: "2026-12-20T00:00:00.000Z", count: 10, liked } }],
+      seed_artists: picks(30),
+    })
+    expect(seeds).toContain("Chosen0")
+    expect(seeds.filter((n) => n.startsWith("Filled"))).toEqual([])
+  })
+
+  it("a thumbs-down also blocks a save or genre artist stored under another id", async () => {
+    tagArtists.set("techno", ["Dup", "Genre0"])
+    const seeds = await seedsOf({
+      users: [{ id: "u1", selected_genres: ["techno"] }],
+      seed_artists: picks(3),
+      artists: [artistsRow(id(1), "Dup"), artistsRow(id(2), "Dup")],
+      feedback: [rate(2, "thumbs_down")],
+      saves: [save(1)],
+    })
+    expect(seeds).toContain("Genre0")
+    expect(seeds).not.toContain("Dup")
+  })
+
+  // 50 is what Last.fm returns: one well-known save fills the candidate pool on its own.
+  it.each([4, 50])("one save with %i similar artists and nothing else still starts from curated artists too", async (similar) => {
+    const seeds = await seedsOf({ artists: [artistsRow(id(1), "SavedOne")], saves: [save(1)] }, similar)
+    expect(seeds[0]).toBe("SavedOne")
+    expect(seeds).toHaveLength(6)
   })
 })

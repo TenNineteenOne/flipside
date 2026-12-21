@@ -7,10 +7,11 @@ import { allLeavesWithAnchor } from "@/lib/genre/adjacency"
 import { normalizeGenre } from "@/lib/genre/normalize"
 import type { SourceStatus } from "./source-status"
 
-/** One artist from a source: lifetime plays, and plays over about the last six months. */
+/** One artist from a source: plays over a lifetime, the past year, and about the last six months. */
 export interface SourcePlays {
   name: string
   plays?: number
+  year?: number
   recent?: number
   genres?: string[]
 }
@@ -18,10 +19,8 @@ export interface SourcePlays {
 export interface LikedArtist {
   name: string
   plays: number
-  /** Plays in about six months; 0 unless that alone makes them a current favourite. */
-  recent: number
-  /** A lifetime favourite. */
-  allTime: boolean
+  /** How much they play this artist now (`currentScore`); 0 for an old favourite, which is known but not a starting artist. */
+  score: number
   /** Genre-picker tags only. */
   genres: string[]
 }
@@ -30,30 +29,38 @@ export interface StoredTaste extends SourceStatus {
   liked: LikedArtist[]
 }
 
-/** Enough lifetime plays to count on their own. */
+/** Enough lifetime plays to be an artist the user knows well. */
 const LIKED_PLAYS = 100
-/** A light listener's favourites: near the top of their own list, and not a one-off. */
+/** The same for a light listener: near the top of their own list, and not a one-off. */
 const TOP_RANK = 20
 const TOP_MIN_PLAYS = 25
-const RECENT_MIN_PLAYS = 10
+/** The most-played artists of the past year, recent months first, are the favourites that steer the Feed. */
+const CURRENT_FAVOURITES = 50
+const CURRENT_MIN_PLAYS = 5
 const GENRES_PER_ARTIST = 3
 
 /** What scrobblers write when they don't know the artist. */
 const NOT_ARTISTS = new Set(["various artists", "[unknown]", "unknown artist"])
 
+/** Plays in the past year, with the last six months counting three times. */
+const currentScore = (a: SourcePlays) => Math.max(a.year ?? 0, a.recent ?? 0) + 2 * (a.recent ?? 0)
+
 export function likedArtists(all: SourcePlays[]): LikedArtist[] {
   const artists = all.filter((a) => !NOT_ARTISTS.has(a.name.toLowerCase()))
-  const top = (count: (a: SourcePlays) => number) =>
-    new Set([...artists].sort((a, b) => count(b) - count(a)).slice(0, TOP_RANK))
-  const topAllTime = top((a) => a.plays ?? 0)
-  const topRecent = top((a) => a.recent ?? 0)
+  const top = (list: SourcePlays[], n: number, count: (a: SourcePlays) => number) =>
+    new Set([...list].sort((a, b) => count(b) - count(a)).slice(0, n))
+  const topAllTime = top(artists, TOP_RANK, (a) => a.plays ?? 0)
+  const current = top(
+    artists.filter((a) => Math.max(a.year ?? 0, a.recent ?? 0) >= CURRENT_MIN_PLAYS),
+    CURRENT_FAVOURITES,
+    currentScore,
+  )
 
   return artists.flatMap((a) => {
-    const plays = a.plays ?? 0
-    const allTime = plays >= LIKED_PLAYS || (topAllTime.has(a) && plays >= TOP_MIN_PLAYS)
-    const recent = topRecent.has(a) && (a.recent ?? 0) >= RECENT_MIN_PLAYS ? a.recent! : 0
-    if (!allTime && recent === 0) return []
-    return [{ name: a.name, plays: Math.max(plays, recent), recent, allTime, genres: pickerTags(a.genres ?? []) }]
+    const plays = Math.max(a.plays ?? 0, a.year ?? 0, a.recent ?? 0)
+    const known = plays >= LIKED_PLAYS || (topAllTime.has(a) && plays >= TOP_MIN_PLAYS)
+    if (!known && !current.has(a)) return []
+    return [{ name: a.name, plays, score: current.has(a) ? currentScore(a) : 0, genres: pickerTags(a.genres ?? []) }]
   })
 }
 
@@ -69,44 +76,50 @@ export function pickerTags(genres: string[]): string[] {
 /** Both sources as one list. The same play may be in both, so counts take the higher, never the sum. */
 export function mergeLiked(...tastes: Array<StoredTaste | null | undefined>): LikedArtist[] {
   const byName = new Map<string, LikedArtist>()
-  for (const a of tastes.flatMap((t) => t?.liked ?? [])) {
+  for (const stored of tastes.flatMap((t) => t?.liked ?? [])) {
+    // Rows from before scores had `recent` (six-month plays) instead; the next refresh replaces them.
+    const a = { ...stored, score: stored.score ?? (stored as { recent?: number }).recent ?? 0 }
     const key = artistNameKey(a.name)
     const b = byName.get(key)
     byName.set(key, b
       ? {
           name: b.name,
           plays: Math.max(a.plays, b.plays),
-          recent: Math.max(a.recent, b.recent),
-          allTime: a.allTime || b.allTime,
+          score: Math.max(a.score, b.score),
           genres: b.genres.length > 0 ? b.genres : a.genres,
         }
-      : a)
+      : { name: a.name, plays: a.plays, score: a.score, genres: a.genres })
   }
   return [...byName.values()]
 }
 
-/** Weighted draw without replacement. The square root keeps one 5,000-play artist from taking over. */
+/** Favourites the user plays now. */
+export const currentFavourites = (liked: LikedArtist[]): LikedArtist[] => liked.filter((a) => a.score > 0)
+
+/** Weighted draw without replacement: twice the count, twice the odds of going first. */
 function draw(artists: LikedArtist[], count: (a: LikedArtist) => number): LikedArtist[] {
   return artists
-    .map((a) => ({ a, key: -Math.log(1 - Math.random()) / Math.sqrt(count(a)) }))
+    .map((a) => ({ a, key: -Math.log(1 - Math.random()) / count(a) }))
     .sort((x, y) => x.key - y.key)
     .map(({ a }) => a)
 }
 
-/** `n` seeds, about a third of them current favourites; either kind covers for the other. */
+/** `n` seeds: current favourites first, old ones only for what those leave empty. */
 export function sampleHistorySeeds(liked: LikedArtist[], n: number): string[] {
-  const recent = draw(liked.filter((a) => a.recent > 0), (a) => a.recent).slice(0, Math.round(n / 3))
-  const rest = draw(liked.filter((a) => a.allTime && !recent.includes(a)), (a) => a.plays)
-  const spare = draw(liked.filter((a) => !a.allTime && !recent.includes(a)), (a) => a.recent)
-  return [...recent, ...rest, ...spare].slice(0, n).map((a) => a.name)
+  const old = liked.filter((a) => a.score === 0)
+  return [...draw(currentFavourites(liked), (a) => a.score), ...draw(old, (a) => a.plays)].slice(0, n).map((a) => a.name)
 }
 
-/** The user's picked genres, topped up to `min` from what they play. Picked ones are never dropped. */
+/** The user's picked genres, topped up to `min` from what they play now, then from old favourites. Picked ones are never dropped. */
 export function fillGenres(selected: string[], liked: LikedArtist[], min: number): string[] {
   if (selected.length >= min) return selected
-  const weight = new Map<string, number>()
-  for (const a of liked) for (const g of a.genres) weight.set(g, (weight.get(g) ?? 0) + Math.sqrt(a.plays))
+  const ranked = (artists: LikedArtist[], count: (a: LikedArtist) => number) => {
+    const weight = new Map<string, number>()
+    for (const a of artists) for (const g of a.genres) weight.set(g, (weight.get(g) ?? 0) + Math.sqrt(count(a)))
+    return [...weight].sort((a, b) => b[1] - a[1]).map(([g]) => g)
+  }
   const have = new Set(selected.map(normalizeGenre))
-  const extra = [...weight].filter(([g]) => !have.has(normalizeGenre(g))).sort((a, b) => b[1] - a[1]).map(([g]) => g)
+  const played = [...new Set([...ranked(currentFavourites(liked), (a) => a.score), ...ranked(liked, (a) => a.plays)])]
+  const extra = played.filter((g) => !have.has(normalizeGenre(g)))
   return [...selected, ...extra.slice(0, min - selected.length)]
 }

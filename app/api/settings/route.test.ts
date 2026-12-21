@@ -21,6 +21,7 @@ const pullHistory = vi.fn()
 vi.mock("@/lib/history/pull", () => ({ pullHistory: (...a: unknown[]) => pullHistory(...a) }))
 
 import { PATCH } from "./route"
+import { onTasteChanged } from "@/lib/taste-change"
 
 const call = (body: unknown) =>
   PATCH(new Request("https://flipside.test/api/settings", {
@@ -94,6 +95,19 @@ describe("PATCH /api/settings selectedGenres", () => {
   })
 })
 
+describe("PATCH /api/settings Feed wipe (#243)", () => {
+  it.each([
+    ["dropping a retired genre", ["rock", "jazz"], false],
+    ["re-sending the list reordered", ["jazz", "retired-tag", "rock"], false],
+    ["removing a current genre", ["rock"], true],
+  ])("%s", async (_name, next, wipes) => {
+    db = createRouteFakeDb({ users: [{ id: "u1", selected_genres: ["rock", "retired-tag", "jazz"] }] })
+    vi.mocked(onTasteChanged).mockClear()
+    await call({ selectedGenres: next })
+    expect(vi.mocked(onTasteChanged).mock.calls[0][2]).toEqual({ kind: "settings", fields: wipes ? ["selectedGenres"] : [] })
+  })
+})
+
 describe("PATCH /api/settings connecting a source (#242)", () => {
   beforeEach(() => {
     afters.length = 0
@@ -151,7 +165,7 @@ describe("PATCH /api/settings connecting a source (#242)", () => {
     try {
       pullHistory.mockReturnValue(new Promise(() => {}))
       const pending = call({ statsfmUsername: "new" })
-      await vi.advanceTimersByTimeAsync(2100)
+      await vi.advanceTimersByTimeAsync(8100)
       expect(await (await pending).json()).toEqual({ success: true, history: {} })
     } finally {
       vi.useRealTimers()

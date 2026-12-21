@@ -29,20 +29,20 @@ export const CHALLENGE_TEMPLATES: ChallengeTemplate[] = [
   {
     key: 'thumbs_up_any',
     title: 'Five in a week',
-    description: 'Thumbs-up 5 artists',
+    description: 'Like 5 artists',
     target: 5,
   },
   {
     key: 'thumbs_up_deep',
     title: 'Deep dive',
-    description: 'Thumbs-up 7 artists this week',
+    description: 'Like 7 artists this week',
     target: 7,
   },
   ...[
-    ['thumbs_up_three', 'Warm-up', 'Thumbs-up 3 artists', 3],
-    ['thumbs_up_four', 'Fab four', 'Thumbs-up 4 artists', 4],
-    ['thumbs_up_ten', 'Ten out of ten', 'Thumbs-up 10 artists', 10],
-    ['thumbs_up_twelve', 'Dozen deep', 'Thumbs-up 12 artists', 12],
+    ['thumbs_up_three', 'Warm-up', 'Like 3 artists', 3],
+    ['thumbs_up_four', 'Fab four', 'Like 4 artists', 4],
+    ['thumbs_up_ten', 'Ten out of ten', 'Like 10 artists', 10],
+    ['thumbs_up_twelve', 'Dozen deep', 'Like 12 artists', 12],
     ['save_two', 'Pocket pair', 'Save 2 different artists', 2],
     ['save_three', 'Triple stash', 'Save 3 different artists', 3],
     ['save_four', 'Keepers', 'Save 4 different artists', 4],
@@ -103,14 +103,18 @@ export async function ensureCurrentChallenge(
 ): Promise<UserChallenge | null> {
   const weekStart = getISOWeekStart(now)
 
-  const read = () =>
-    supabase
+  // Throws on a failed read; every caller catches and logs.
+  const read = async () => {
+    const { data, error } = await supabase
       .from('user_challenges')
       .select('*')
       .eq('user_id', userId)
       .eq('week_start', weekStart)
       .limit(1)
       .maybeSingle()
+    if (error) throw new Error(`user_challenges read failed: ${error.message}`)
+    return data
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const toChallenge = (row: any): UserChallenge => ({
     id: row.id as string,
@@ -123,7 +127,7 @@ export async function ensureCurrentChallenge(
     template: CHALLENGE_TEMPLATES.find((t) => t.key === row.challenge_key) ?? null,
   })
 
-  const { data: existing } = await read()
+  const existing = await read()
   if (existing) return toChallenge(existing)
 
   const pick = pickWeeklyTemplate(weekStart)
@@ -141,7 +145,7 @@ export async function ensureCurrentChallenge(
 
   // Lost a concurrent assign: the winner's row is this week's challenge.
   if (error?.code === '23505') {
-    const { data: winner } = await read()
+    const winner = await read()
     return winner ? toChallenge(winner) : null
   }
   if (error || !inserted) return null

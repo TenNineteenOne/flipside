@@ -86,7 +86,8 @@ export function assembleFeedCards(
 }
 
 /**
- * Load the tracks-cache fallback for `rows` and assemble feed cards.
+ * Load the tracks-cache fallback for `rows` and assemble feed cards. A row's `spotifyId` is a copy
+ * from when it was written; rows without one take the ID the nightly backfill has put on `artists`.
  */
 export async function loadFeedCards(
   supabase: ReturnType<typeof createServiceClient>,
@@ -99,6 +100,21 @@ export async function loadFeedCards(
   const legacyIds = renderable
     .filter((r) => !((r.artist_data as ArtistDataRow).topTracks?.length))
     .map((r) => r.artist_id)
-  const tracksByArtistId = await new PreviewStore(supabase).readForDisplay(legacyIds)
-  return assembleFeedCards(renderable, tracksByArtistId)
+  const unlinkedIds = renderable.filter((r) => !(r.artist_data as ArtistDataRow).spotifyId).map((r) => r.artist_id)
+  const [tracksByArtistId, spotifyIds] = await Promise.all([
+    new PreviewStore(supabase).readForDisplay(legacyIds),
+    readSpotifyIds(supabase, unlinkedIds),
+  ])
+  return assembleFeedCards(renderable, tracksByArtistId).map((c) => ({ ...c, spotifyId: c.spotifyId ?? spotifyIds.get(c.id) ?? null }))
+}
+
+/** artist_id → Spotify ID, for those that have one. A failed read leaves the cards on the search link. */
+async function readSpotifyIds(
+  supabase: ReturnType<typeof createServiceClient>,
+  ids: string[],
+): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map()
+  const { data, error } = await supabase.from("artists").select("id, spotify_id").in("id", ids)
+  if (error) console.error(`[feed-cards] spotify id read failed err="${error.message}"`)
+  return new Map((data ?? []).flatMap((a) => (a.spotify_id ? [[a.id as string, a.spotify_id as string]] : [])))
 }

@@ -5,6 +5,8 @@ import { lastfm } from "@/lib/lastfm"
 // ── Name → artist_id (uuid) resolution ───────────────────────────────────────
 
 const RESOLUTION_BATCH_SIZE = 10
+/** Per pull, most played first: each one is a Last.fm lookup, and the Feed skips the rest by name. */
+const RESOLUTION_LIMIT = 500
 
 interface UnresolvedRow {
   id: string
@@ -44,6 +46,8 @@ export async function resolveUnresolvedArtistIds(params: {
       "id_resolution_attempted_at.is.null,id_resolution_attempted_at.lt." +
         new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
     )
+    .order("play_count", { ascending: false, nullsFirst: false })
+    .limit(RESOLUTION_LIMIT)
 
   if (fetchError) {
     console.error(

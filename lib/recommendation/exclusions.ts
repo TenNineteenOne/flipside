@@ -109,11 +109,11 @@ type QueryRows<T> = PromiseLike<{ data: T[] | null }>
  */
 export interface PreloadedRows {
   listened?: QueryRows<{ artist_id: string | null; play_count?: number | null; lastfm_artist_name?: string | null }>
-  thumbsDown?: QueryRows<{ artist_id: string }>
+  thumbsDown?: QueryRows<{ artist_id: string; created_at?: string }>
   /** Cooldown rows (seen within 7 days of the preload, and skipped); thumbs-up + saves (used when `policy.liked`). */
   seen?: QueryRows<{ artist_id: string }>
   skipped?: QueryRows<{ artist_id: string }>
-  thumbsUp?: QueryRows<{ artist_id: string }>
+  thumbsUp?: QueryRows<{ artist_id: string; created_at?: string }>
   saved?: QueryRows<{ artist_id: string }>
 }
 
@@ -195,13 +195,13 @@ export async function readNameKeys(supabase: Pick<SupabaseClient, "from">, ids: 
  * Start every policy-independent read once (listened, thumbs-down, the cooldown
  * rows as of `now`, thumbs-up, saves), to share across several
  * `loadExclusions` calls via `preloaded` — e.g. the Feed's softening reruns,
- * which differ only in play threshold — and with the seed gather (thumbs-up).
+ * which differ only in play threshold — and with the seed gather (thumbs-up, thumbs-down, saves).
  */
 export function preloadExclusionRows(
   supabase: Pick<SupabaseClient, "from">,
   userId: string,
   now: Date = new Date(),
-): Required<PreloadedRows> & { thumbsUp: ReturnType<typeof readFeedbackIds> } {
+): Required<PreloadedRows> & { thumbsUp: ReturnType<typeof readFeedbackIds>; saved: ReturnType<typeof readSaved> } {
   return {
     listened: readListened(supabase, userId),
     thumbsDown: readFeedbackIds(supabase, userId, "thumbs_down"),
@@ -230,7 +230,7 @@ function readSkipped(supabase: Pick<SupabaseClient, "from">, userId: string) {
   )
 }
 
-function readSaved(supabase: Pick<SupabaseClient, "from">, userId: string) {
+export function readSaved(supabase: Pick<SupabaseClient, "from">, userId: string) {
   return readAllRows<{ id: string; artist_id: string }>(() =>
     supabase.from("saves").select("id, artist_id").eq("user_id", userId),
   )
@@ -248,7 +248,7 @@ export function readFeedbackIds(
   userId: string,
   signal: "thumbs_down" | "thumbs_up",
 ) {
-  return readAllRows<{ id: string; artist_id: string }>(() =>
-    supabase.from("feedback").select("id, artist_id").eq("user_id", userId).eq("signal", signal).is("deleted_at", null),
+  return readAllRows<{ id: string; artist_id: string; created_at?: string }>(() =>
+    supabase.from("feedback").select("id, artist_id, created_at").eq("user_id", userId).eq("signal", signal).is("deleted_at", null),
   )
 }

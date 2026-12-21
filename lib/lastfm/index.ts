@@ -12,7 +12,8 @@
  * autocorrect, encoding, timeouts). Counters tick once per LIVE request, at
  * dispatch inside the gate; cache hits never reach the network or a counter.
  */
-import { SourceError } from "@/lib/history/source-status"
+import { PAGE_SIZE, knownArtistPages } from "@/lib/history/pages"
+import { RecentPlaysError, SourceError } from "@/lib/history/source-status"
 import type { Limiter } from "@/lib/limiter"
 import {
   incLastfmGetInfo,
@@ -157,14 +158,15 @@ export interface Lastfm {
   /** artist.search candidates, cached (7d; empties 12h). Blank query → []. Transient failure → []. */
   searchArtists(query: string, limit?: number): Promise<LastfmArtistCandidate[]>
   /**
-   * Unique artists from user.getTopArtists (500, all time and six months) + user.getRecentTracks (200),
+   * Unique artists from user.getTopArtists (all time down to 5 plays; the top 500 of a year and of six months) + user.getRecentTracks (200),
    * each with a real play count: the all-time `playcount` from top artists, or
-   * (for an artist outside that list) their six-month plays or scrobbles among the recent tracks.
-   * `recent` = plays in six months. Only the all-time list is required: the other two degrade to nothing
-   * (a user can hide their recent tracks).
-   * Uncached. THROWS on missing key, non-2xx or a Last.fm error body (`SourceError` for an unknown or private user).
+   * (for an artist outside that list) their plays in the past year or scrobbles among the recent tracks.
+   * `year` and `recent` = plays in a year and in six months. Either of those two may fail, and so may the
+   * recent tracks (a user can hide them).
+   * Uncached. THROWS on missing key, non-2xx or a Last.fm error body (`SourceError` for an unknown or private user,
+   * `RecentPlaysError` when the year and six-month lists both fail).
    */
-  userArtistPlays(username: string): Promise<Array<{ name: string; plays: number; recent?: number }>>
+  userArtistPlays(username: string): Promise<Array<{ name: string; plays: number; year?: number; recent?: number }>>
 }
 
 export interface LastfmDeps {
@@ -364,11 +366,18 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
         if (!res.ok || body.error) throw new Error(`Last.fm user read failed (HTTP ${res.status}) ${body.message ?? ""}`.trim())
         return body
       }
-      const HALF_YEAR = "method=user.getTopArtists&period=6month&limit=500"
-      const [top, recent, half] = await Promise.all([
-        read("method=user.getTopArtists&limit=500"),
+      const topSince = (period: string) => {
+        const query = `method=user.getTopArtists&period=${period}&limit=${PAGE_SIZE}`
+        return read(query).catch(() => read(query)).catch(() => null)
+      }
+      const [top, recent, half, year] = await Promise.all([
+        knownArtistPages(
+          async (page) => asArray((await read(`method=user.getTopArtists&limit=${PAGE_SIZE}&page=${page + 1}`)).topartists?.artist),
+          (a) => parseInt(a?.playcount ?? "", 10) || 1,
+        ),
         read("method=user.getRecentTracks&limit=200").catch(() => null),
-        read(HALF_YEAR).catch(() => read(HALF_YEAR)).catch(() => null),
+        topSince("6month"),
+        topSince("12month"),
       ])
 
       const trimmed = (name: unknown) => (typeof name === "string" ? name.trim() : "")
@@ -379,18 +388,30 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
         if (name) recentPlays.set(name, (recentPlays.get(name) ?? 0) + 1)
       }
       const plays = new Map<string, number>()
-      for (const a of asArray(top.topartists?.artist)) {
+      for (const a of top) {
         const name = trimmed(a?.name)
         // A missing/garbled playcount still means "seen at least once".
         if (name) plays.set(name, Math.max(plays.get(name) ?? 0, parseInt(a.playcount ?? "", 10) || 1))
       }
-      const halfYear = new Map<string, number>()
-      for (const a of asArray(half?.topartists?.artist)) {
-        const name = trimmed(a?.name)
-        if (name) halfYear.set(name, Math.max(halfYear.get(name) ?? 0, parseInt(a.playcount ?? "", 10) || 1))
+      const countsOf = (body: typeof half) => {
+        const counts = new Map<string, number>()
+        for (const a of asArray(body?.topartists?.artist)) {
+          const name = trimmed(a?.name)
+          if (name) counts.set(name, Math.max(counts.get(name) ?? 0, parseInt(a.playcount ?? "", 10) || 1))
+        }
+        return counts
       }
-      for (const m of [recentPlays, halfYear]) for (const [name, n] of m) plays.set(name, Math.max(plays.get(name) ?? 0, n))
-      return [...plays].map(([name, n]) => ({ name, plays: n, ...(halfYear.has(name) ? { recent: halfYear.get(name) } : {}) }))
+      const halfYear = countsOf(half)
+      const wholeYear = countsOf(year)
+      for (const m of [recentPlays, halfYear, wholeYear]) for (const [name, n] of m) plays.set(name, Math.max(plays.get(name) ?? 0, n))
+      // An empty six months says nothing about the months before them.
+      if (!year && halfYear.size === 0) throw new RecentPlaysError([...plays].map(([name, n]) => ({ name, plays: n })))
+      return [...plays].map(([name, n]) => ({
+        name,
+        plays: n,
+        ...(wholeYear.has(name) ? { year: wholeYear.get(name) } : {}),
+        ...(halfYear.has(name) ? { recent: halfYear.get(name) } : {}),
+      }))
     },
   }
 }

@@ -1,5 +1,6 @@
 import type { ServiceClient } from "@/lib/api/with-authed-route"
 import { extractArtistColor } from "@/lib/colour-extraction"
+import { fillArtistPictures } from "@/lib/feed/artist-pictures"
 import type { Artist } from "@/lib/music-provider/types"
 import { buildRecommendations } from "@/lib/recommendation/engine"
 import { resetFeedList } from "@/lib/recommendation/feed-list"
@@ -41,6 +42,7 @@ async function runColorExtraction(
   cachedRecs: CachedRec[],
   artistIds: string[]
 ): Promise<void> {
+  const pictures = await fillArtistPictures(supabase, artistIds)
   const { data: cacheRows, error: colorReadErr } = await supabase
     .from("artists")
     .select("id, artist_color")
@@ -66,7 +68,7 @@ async function runColorExtraction(
   if (needsColor.length > 0) {
     const colorTasks = needsColor.map((r) => async () => {
       const artistData = r.artist_data as Artist | null
-      const imageUrl = artistData?.imageUrl
+      const imageUrl = pictures.get(r.artist_id) ?? artistData?.imageUrl
       if (!imageUrl) return
 
       const color = await extractArtistColor(imageUrl)
@@ -103,7 +105,7 @@ async function runColorExtraction(
   )
 }
 
-/** Give the live queue's artists their cover colours. Never throws. */
+/** Give the live queue's artists their pictures and cover colours. Never throws. */
 export async function runColorPass(supabase: ServiceClient, userId: string): Promise<void> {
   const { data: cachedRecs } = await supabase
     .from("recommendation_cache")

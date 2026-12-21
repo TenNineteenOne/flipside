@@ -26,3 +26,10 @@ export function sourceErrorText(code: SourceErrorCode, label: string): string {
     case "unavailable": return `${label} isn't answering. Try again in a few minutes.`
   }
 }
+
+/** The lifetime list came, both recent ones failed: `plays` says whom the user knows, not what they play now. */
+export class RecentPlaysError extends Error {
+  constructor(readonly plays: Array<{ name: string; plays?: number; genres?: string[] }>) {
+    super("no recent plays list")
+  }
+}

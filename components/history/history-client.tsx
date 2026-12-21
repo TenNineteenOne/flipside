@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo, useRef, useSyncExternalStore } from "reac
 import { useRouter } from "next/navigation"
 import Image from "next/image"
 import { toast } from "sonner"
-import { ThumbsUp, ThumbsDown, SkipForward, Bookmark, Undo2 } from "lucide-react"
+import { ThumbsUp, ThumbsDown, X, Minus, Clock, Bookmark, Undo2 } from "lucide-react"
 import { hexToRgba, resolveArtistColor } from "@/lib/color-utils"
 import { artworkAt } from "@/lib/feed/artwork"
 import { isRepeatActivation } from "@/lib/feed/double-activation"
@@ -36,9 +36,9 @@ interface HistoryClientProps {
 
 const SIG_STYLES: Record<string, { Icon: React.ElementType; color: string; label: string }> = {
   thumbs_up:   { Icon: ThumbsUp,    color: "var(--like)",       label: "Liked"     },
-  thumbs_down: { Icon: ThumbsDown,  color: "var(--dislike)",    label: "Passed"    },
-  skip:        { Icon: SkipForward, color: "var(--text-muted)", label: "Skipped"   },
-  dismissed:   { Icon: SkipForward, color: "var(--text-faint)", label: "Dismissed" },
+  thumbs_down: { Icon: ThumbsDown,  color: "var(--dislike)",    label: "Less"      },
+  skip:        { Icon: Minus,       color: "var(--text-muted)", label: "Unrated"   },
+  dismissed:   { Icon: X,           color: "var(--text-faint)", label: "Dismissed" },
   bookmarked:  { Icon: Bookmark,    color: "var(--accent)",     label: "Saved"     },
 }
 
@@ -54,7 +54,7 @@ function timeAgo(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 
-/** Liked/Passed rows have a feedback row to remove; Skipped/Dismissed only have cache stamps. */
+/** Liked/Less rows have a feedback row to remove; Unrated/Dismissed only have cache stamps. */
 export function hasFeedbackRow(signal: string): boolean {
   return signal === "thumbs_up" || signal === "thumbs_down"
 }
@@ -101,8 +101,8 @@ function groupByPeriod(entries: HistoryEntry[]) {
 const FILTER_TABS: { key: FilterTab; label: string }[] = [
   { key: "all",         label: "All"       },
   { key: "thumbs_up",   label: "Liked"     },
-  { key: "thumbs_down", label: "Passed"    },
-  { key: "skip",        label: "Skipped"   },
+  { key: "thumbs_down", label: "Less like this" },
+  { key: "skip",        label: "Unrated"   },
   { key: "dismissed",   label: "Dismissed" },
   { key: "bookmarked",  label: "Saved"     },
 ]
@@ -276,14 +276,14 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
             color: "var(--text-muted)",
           }}
         >
-          <SkipForward
+          <Clock
             size={32}
             style={{ margin: "0 auto 12px", display: "block", opacity: 0.4 }}
           />
           <div style={{ fontSize: 14 }}>
             {filter === "all"
               ? "No history yet."
-              : `No ${FILTER_TABS.find((t) => t.key === filter)?.label.toLowerCase()} artists yet.`}
+              : "No artists here yet."}
           </div>
         </div>
       ) : (
@@ -378,7 +378,7 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
                         {entry.signal !== "thumbs_down" && entry.signal !== "dismissed" && !entry.bookmarked && (
                           <button
                             onClick={(e) => handleChangeSignal(entry.artist_id, "thumbs_down", e.timeStamp)}
-                            title="Change to Passed"
+                            title="Change to Less like this"
                             style={{
                               width: 32, height: 32, borderRadius: 8,
                               background: "transparent", border: 0, cursor: "pointer",

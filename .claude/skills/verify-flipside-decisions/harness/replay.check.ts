@@ -97,7 +97,7 @@ describe("single tab, every request succeeds", () => {
     expect(await readState()).toEqual(before)
   })
 
-  it("F2 is untouched by the F1 fix: un-like, Like, then Undo ends where the un-like left it (History, Skipped)", async () => {
+  it("F2 is untouched by the F1 fix: un-like, Like, then Undo ends where the un-like left it (History, Unrated)", async () => {
     const tab = openTab(), card = feedCard(tab)
     card.tap("thumbs_up")
     card.tap("thumbs_up")
@@ -169,7 +169,7 @@ describe("single tab, every request succeeds", () => {
     expect(await pages()).toMatchObject({ inQueue: true, inHistory: false })
   })
 
-  it("ScreenUndecidedIsQueued: Like, then Like again (un-like): card shows undecided, a reload moves it to History as Skipped", async () => {
+  it("ScreenUndecidedIsQueued: Like, then Like again (un-like): card shows undecided, a reload moves it to History as Unrated", async () => {
     const tab = openTab(), card = feedCard(tab)
     card.tap("thumbs_up")
     card.tap("thumbs_up")
@@ -199,7 +199,7 @@ describe("single tab, every request succeeds", () => {
     expect(await pages()).toMatchObject({ inHistory: true, historySignal: "thumbs_up", excluded: "liked" })
   })
 
-  it("ReturnToFeedWorks, NoQueuedVerdict: in History, Return to feed then Change to Passed before it answers: back in the queue with a Pass on record", async () => {
+  it("ReturnToFeedWorks, NoQueuedVerdict: in History, Return to feed then Change to Less like this before it answers: back in the queue with a Pass on record", async () => {
     const feed = openTab()
     feedCard(feed).tap("thumbs_up")
     expect(await feed.server()).toBe("postUp")
@@ -208,7 +208,7 @@ describe("single tab, every request succeeds", () => {
     const loaded = (await pages()).historySignal!
     expect(loaded).toBe("thumbs_up")
     const returned = returnToFeed(history.feedback, historyShows(history.feedback, loaded))
-    expect(historyShows(history.feedback, loaded)).not.toBe("thumbs_down") // so "Change to Passed" is on offer
+    expect(historyShows(history.feedback, loaded)).not.toBe("thumbs_down") // so "Change to Less like this" is on offer
     void history.feedback.setSignal(ARTIST, "thumbs_down")
     expect(await history.server()).toBe("delFeedback")
     expect(await history.server()).toBe("postDown")

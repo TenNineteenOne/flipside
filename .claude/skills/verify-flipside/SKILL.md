@@ -65,6 +65,10 @@ Last.fm sync cannot run, and onboarding search only finds artists already in the
 `fv launch` passes `LASTFM_API_KEY` (also `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`) through
 if they are exported in the shell that runs it. Never fake Last.fm inside the app. Journeys that
 only need existing rows use `fv seed` (below). iTunes is keyless and is called for real.
+Without a key, `POST /api/recommendations/generate` answers 503; `Run.problems()` leaves out that one
+console line, and only while the running app has no key. Every other failure still counts, including Regenerate's
+`?replace=true` 503.
+Self-check: `python3 .claude/skills/verify-flipside/scripts/test_fvdrive.py`.
 
 ## Doctor
 

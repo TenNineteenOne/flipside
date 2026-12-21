@@ -10,6 +10,8 @@ export interface GenTiming {
   itunesCalls?: number
   /** Spotify outbound API calls made during the blocking generate (before after()). */
   spotifyCalls?: number
+  /** Deezer outbound API calls (preview fallback, #280). */
+  deezerCalls?: number
   /**
    * Per-endpoint LIVE Last.fm calls during the blocking generate (cache hits
    * excluded). The measurement gate for the Spotify-independence effort (#147).
@@ -43,6 +45,7 @@ export function formatGenTiming(t: GenTiming): string {
   ]
   if (t.itunesCalls !== undefined) parts.push(`itunesCalls=${t.itunesCalls}`)
   if (t.spotifyCalls !== undefined) parts.push(`spotifyCalls=${t.spotifyCalls}`)
+  if (t.deezerCalls !== undefined) parts.push(`deezerCalls=${t.deezerCalls}`)
   if (t.lastfmCalls !== undefined) {
     const l = t.lastfmCalls
     parts.push(

@@ -13,6 +13,7 @@ import { pullHistory } from "@/lib/history/pull"
 import type { ListenSource } from "@/lib/history/ingest"
 import type { SourceStatus } from "@/lib/history/source-status"
 import { withinBudget } from "@/lib/within-budget"
+import { sameCurrentGenres } from "@/lib/genre/adjacency"
 
 /** A history pull goes on after the response. */
 export const maxDuration = 300
@@ -20,8 +21,8 @@ export const maxDuration = 300
 const CONNECT_COOLDOWN_MS = 15_000
 /** The slow half of a pull shares the Last.fm limit with the first Feed, which is being built right now. */
 const FINISH_DELAY_MS = 20_000
-/** How long saving a username waits for its history, so the first Feed (requested right after) can use it. */
-const PULL_WAIT_MS = 2000
+/** How long saving a username waits for its history, so the first Feed (requested right after) can use it. Usually about a second. */
+const PULL_WAIT_MS = 8000
 
 /**
  * Retired settings (#205 fame_level replaced the first four; Wander farther is
@@ -116,6 +117,14 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
     return apiError("No valid fields to update", 400)
   }
 
+  // Re-saving the same genres (e.g. Settings dropping a retired one) must not wipe the Feed (#243).
+  let sameGenres = false
+  if (update.selected_genres) {
+    const { data, error } = await supabase.from("users").select("selected_genres").eq("id", userId).maybeSingle()
+    if (error) return dbError(error, "settings/genres")
+    sameGenres = !!data && sameCurrentGenres(data.selected_genres ?? [], update.selected_genres as string[])
+  }
+
   const { data: updated, error } = await supabase.from("users").update(update).eq("id", userId).select("id")
 
   if (error) return dbError(error, "settings/update")
@@ -130,7 +139,9 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
   // (fame) applies to the next batch only (lib/taste-change).
   await onTasteChanged(supabase, userId, {
     kind: "settings",
-    fields: Object.keys(body).filter((k) => body[k as keyof typeof body] !== undefined),
+    fields: Object.keys(body).filter(
+      (k) => body[k as keyof typeof body] !== undefined && !(sameGenres && k === "selectedGenres"),
+    ),
   })
 
   if (connected.length === 0) return Response.json({ success: true })

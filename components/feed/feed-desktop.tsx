@@ -40,7 +40,7 @@ interface FeedDesktopProps {
 export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlistLink, challenge, onShown }: FeedDesktopProps) {
   useEffect(() => onShown?.("desktop"), [onShown])
   const { visible, selected, selectedId, signals, remaining, total, tuning } = triage
-  // Passed/dismissed rows fade and slide out (feed.css, .ev-row[data-leaving]); the list then closes up.
+  // Less/dismissed rows fade and slide out (feed.css, .ev-row[data-leaving]); the list then closes up.
   const rows = useLeaving(visible, rowKey, !useReducedMotion())
   // The column labels stick just under the (sticky, variable-height) queue header: feed.css reads its height.
   const headRef = useRef<HTMLElement>(null)

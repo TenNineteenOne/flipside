@@ -9,6 +9,48 @@ import {
 } from "./cache"
 import type { ArtistEnrichment } from "./types"
 
+// Stands in for the default Supabase store, with the column rule of migration 0029.
+const table = vi.hoisted(() => ({ rows: new Map<string, unknown>(), refuse: false }))
+vi.mock("@/lib/supabase/server", () => ({
+  createServiceClient: () => ({
+    from: () => {
+      const where: string[] = []
+      const query = {
+        select: () => query,
+        eq: (_col: string, value: string) => (where.push(value), query),
+        maybeSingle: async () => ({ data: table.rows.get(where.join(":")) ?? null, error: null }),
+        upsert: async (row: { kind: string; key: string; payload: unknown }) => {
+          if (table.refuse || row.payload === null) return { error: { code: "23502", message: "not-null violation" } }
+          table.rows.set(`${row.kind}:${row.key}`, row)
+          return { error: null }
+        },
+      }
+      return query
+    },
+  }),
+}))
+
+describe("the default Supabase store", () => {
+  it('remembers "not found" despite payload being NOT NULL', async () => {
+    const fetchFn = vi.fn(async () => null)
+    expect(await cachedArtistEnrichment("db-unknown-1", fetchFn)).toBeNull()
+    expect(await cachedArtistEnrichment("db-unknown-1", fetchFn)).toBeNull()
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+    // Falsy, so an older build does not take the row for a real artist.
+    expect(table.rows.get("getInfo:db-unknown-1")).toMatchObject({ payload: false })
+  })
+
+  it("logs a write the database refuses", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {})
+    table.refuse = true
+    await cachedArtistEnrichment("db-refused-2", async () => null)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("write failed kind=getInfo err=not-null violation"))
+    table.refuse = false
+    spy.mockRestore()
+  })
+})
+
 function memStore(): CacheStore & { rows: Map<string, { payload: unknown; fetched_at: string }> } {
   const rows = new Map<string, { payload: unknown; fetched_at: string }>()
   return {
@@ -55,7 +97,7 @@ describe("cachedArtistEnrichment", () => {
     const first = await cachedArtistEnrichment("nonexistent-artist-b2", fetchFn, store)
     expect(calls).toBe(1)
     expect(first).toBeNull()
-    // A null-payload row should have been written
+    // A "not found" row should have been written
     expect(store.rows.size).toBe(1)
 
     const second = await cachedArtistEnrichment("nonexistent-artist-b2", fetchFn, store)
@@ -91,7 +133,7 @@ describe("cachedArtistEnrichment", () => {
     const store = memStore()
     // Write a negative row with an old fetched_at (13h ago, past NEG_TTL_MS=12h)
     const oldTimestamp = new Date(Date.now() - 13 * 60 * 60 * 1000).toISOString()
-    store.rows.set("getInfo:stale-negative-artist-d4", { payload: null, fetched_at: oldTimestamp })
+    store.rows.set("getInfo:stale-negative-artist-d4", { payload: false, fetched_at: oldTimestamp })
 
     let calls = 0
     const fetchFn = async (name: string): Promise<ArtistEnrichment | null> => {

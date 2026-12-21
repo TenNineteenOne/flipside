@@ -24,7 +24,7 @@ import { GET } from "./route"
 const DAY = 86_400_000
 const call = () =>
   GET(new Request("https://flipside.test/api/cron/mb-backfill", { headers: { authorization: "Bearer s3cret" } }))
-const ids = (spotifyId: string | null = null): MbExternalIds => ({ spotifyId, appleId: null, deezerId: null })
+const ids = (spotifyId: string | null = null): MbExternalIds => ({ spotifyId })
 const ok = <T>(value: T): MbResult<T> => ({ ok: true, value })
 const TRANSIENT = { ok: false, transient: true }
 const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
@@ -69,5 +69,75 @@ describe("GET /api/cron/mb-backfill (#175)", () => {
     expect(mb.searched).toEqual([])
     expect(byId("a").mbid).toBe("mb-real")
     expect(byId("a").spotify_id).toBe("sp22charsAAAAAAAAAAAAAA")
+  })
+})
+
+describe("GET /api/cron/mb-backfill (#250)", () => {
+  const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString()
+  const later = () => new Date(Date.now() + DAY).toISOString()
+  const cached = (id: string, extra: Record<string, unknown> = {}) => ({
+    id: `c-${id}`, artist_id: id, seen_at: null, skip_at: null, expires_at: later(), ...extra,
+  })
+
+  it("tries Feed artists, then saved and liked, then never tried, then the oldest retries", async () => {
+    db = createRouteFakeDb({
+      artists: [
+        row("retry-new", "retry-new", { mbid_attempted_at: ago(20) }),
+        row("retry-old", "retry-old", { mbid_attempted_at: ago(40) }),
+        row("never", "never"),
+        row("unliked", "unliked", { mbid_attempted_at: ago(15) }),
+        row("liked", "liked", { mbid_attempted_at: ago(16) }),
+        row("saved", "saved", { mbid_attempted_at: ago(17) }),
+        row("unseen", "unseen", { mbid_attempted_at: ago(15) }),
+        row("listed", "listed"),
+        row("fresh", "fresh", { mbid_attempted_at: ago(1) }), // visible, but tried too recently
+        row("done", "done", { spotify_id: "x" }),
+      ],
+      users: [{ id: "u", feed_artist_ids: ["listed", "done"] }, { id: "v", feed_artist_ids: null }],
+      recommendation_cache: [cached("unseen"), cached("fresh"), cached("unliked", { seen_at: ago(1) })],
+      saves: [{ id: "s", artist_id: "saved" }],
+      feedback: [
+        { id: "f1", artist_id: "liked", signal: "thumbs_up", deleted_at: null },
+        { id: "f2", artist_id: "unliked", signal: "thumbs_up", deleted_at: ago(1) },
+      ],
+    })
+
+    await call()
+
+    expect(mb.searched).toEqual(["listed", "unseen", "saved", "liked", "never", "retry-old", "retry-new", "unliked"])
+  })
+
+  it("caps a run at 240, visible artists included", async () => {
+    db = createRouteFakeDb({
+      artists: Array.from({ length: 250 }, (_, i) => row(`a${i}`, `a${i}`)),
+      saves: [{ id: "s", artist_id: "a249" }],
+    })
+
+    expect((await (await call()).json()).scanned).toBe(240)
+    expect(mb.searched[0]).toBe("a249")
+    expect(new Set(mb.searched).size).toBe(240)
+  })
+
+  it("orders a tier across its URL-sized chunks", async () => {
+    const artists = Array.from({ length: 450 }, (_, i) => row(`a${i}`, `a${i}`, { mbid_attempted_at: ago(i === 449 ? 90 : 20) }))
+    db = createRouteFakeDb({ artists, saves: artists.map((a) => ({ id: `s-${a.id}`, artist_id: a.id })) })
+
+    await call()
+
+    expect(mb.searched[0]).toBe("a449")
+    expect(mb.searched).toHaveLength(240)
+  })
+
+  it("starts no artist once the time budget is spent", async () => {
+    db = createRouteFakeDb({ artists: [row("a", "a"), row("b", "b")] })
+    const real = Date.now()
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real + (mb.searched.length ? 241_000 : 0))
+
+    const body = await (await call()).json()
+    clock.mockRestore()
+
+    expect(mb.searched).toEqual(["a"])
+    expect(body.attempted).toBe(1)
+    expect(byId("b").mbid_attempted_at).toBeNull()
   })
 })
