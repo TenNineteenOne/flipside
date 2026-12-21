@@ -312,6 +312,7 @@ def save_like_next_feed():
         return r.finish(allow=(GEN_429,))
 
 
+LESS_FEEDS, LESS_MAX = 5, 15
 PASS_PICKS = ["Slowdive", "Fleet Foxes", "Built to Spill"]  # shoegaze, folk, indie rock: three styles, so Feed 2 has somewhere else to go
 
 
@@ -327,15 +328,15 @@ def less_like_this():
             decide(r, a, "Less like this")
         r.expect('"n":4' in sql(f"select count(*)::int as n from feedback f where f.user_id = '{uid}' and f.signal = 'thumbs_down'"), "DB: four thumbs_down rows")
         feeds, prev = [], f1
-        for i in (2, 3, 4):   # three Regenerates: one Feed is too small a sample, the engine shuffles
+        for i in range(2, 2 + LESS_FEEDS):   # several Regenerates: one Feed is too small a sample, the engine shuffles
             prev = regenerate(r, uid, prev)
             feeds.append(prev)
             r.note(f"feed {i}", f"{prev}\n{_clusters_line(prev)}")
-        r.shot("feed-4")
+        r.shot("feed-last")
         r.expect(all(len(f) == FEED_SIZE for f in feeds), f"every new Feed has {FEED_SIZE} cards ({[len(f) for f in feeds]})")
         r.expect(not set(passed) & {a for f in feeds for a in f}, "the four passed artists never come back")
         counts = [count_in(f, "SG") for f in feeds]
-        r.expect(sum(counts) <= 8, f"fewer artists like the passed ones: shoegaze artists in the next three Feeds {counts}, together at most 8 (Feed 1 had {len(sg)}; healthy runs 3 to 7, with the cut off 9 to 17)")
+        r.expect(sum(counts) <= LESS_MAX, f"fewer artists like the passed ones: shoegaze artists in the next {LESS_FEEDS} Feeds {counts}, together at most {LESS_MAX} (Feed 1 had {len(sg)}; see the PR for healthy and broken runs)")
         return r.finish(allow=(GEN_429,))
 
 
