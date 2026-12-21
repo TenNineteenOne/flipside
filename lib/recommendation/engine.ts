@@ -241,8 +241,6 @@ export interface AugmentAdjacentOpts {
   adjacentPool?: () => Promise<AdjacentPool | null>
   /** Score cut for artists similar to ones the user passed on (#247); omitted = none. */
   passCut?: PassCut
-  /** Gets the far and adjacent artists that found no place (slots used up, or a base too short), best first per pool: the Feed's reserve if some have no preview (#302). */
-  reserve?: ScoredArtist[]
 }
 
 /** Same formula for far and adjacent picks: main-pool scoring at a fixed relevance, plus the bleed bonus. */
@@ -360,9 +358,7 @@ export async function augmentWithAdjacent(
   // Exploration budget (M3), out of a 20-item feed.
   const N = opts.slots ?? EXPLORE_SLOTS
   const startPos = 3
-  // The merge replaces base items past the first three, so a short base has fewer places than slots.
-  const room = Math.max(0, Math.min(N, base.length - startPos))
-  if (room === 0 && !opts.reserve) return base
+  if (base.length <= startPos) return base
 
   // Far first; adjacent only tops up a far shortfall, so a full far pool never
   // waits on it. (The engine starts both pools before this step, so reading
@@ -371,11 +367,11 @@ export async function augmentWithAdjacent(
   const picks: ScoredArtist[] = []
   const take = (list: ScoredArtist[]) => {
     for (const c of list.sort((a, b) => b.score - a.score)) {
+      if (picks.length >= N) break
       if (used.has(c.artist.id)) continue
       if (opts.undergroundMode && (c.artist.popularity ?? 0) > UNDERGROUND_MAX_POPULARITY) continue
       used.add(c.artist.id)
-      if (picks.length < room) picks.push(c)
-      else opts.reserve?.push(c)
+      picks.push(c)
     }
   }
   if (far) take(await farCandidates(far, opts))
@@ -408,6 +404,28 @@ export async function augmentWithAdjacent(
     }
   }
   return out
+}
+
+/**
+ * The far and adjacent artists a build did not offer (#302): all that are not in `used`, best score first, under the
+ * underground limit. A pool's merge can leave some out (slots used up, a base too short for them, or the 25% genre
+ * cap swapping them out). Read after the tiers, so the pools are long done: no wait and no new Last.fm call.
+ */
+export async function bleedLeftovers(used: Set<string>, opts: AugmentAdjacentOpts): Promise<ScoredArtist[]> {
+  const lists = [
+    opts.far ? await farCandidates(opts.far, opts) : [],
+    opts.userGenres.length > 0 ? await adjacentCandidates([], opts) : [],
+  ]
+  const seen = new Set(used)
+  return lists
+    .flat()
+    .sort((a, b) => b.score - a.score)
+    .filter((c) => {
+      if (seen.has(c.artist.id)) return false
+      if (opts.undergroundMode && (c.artist.popularity ?? 0) > UNDERGROUND_MAX_POPULARITY) return false
+      seen.add(c.artist.id)
+      return true
+    })
 }
 
 export interface RunPipelineOpts {
@@ -755,17 +773,16 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // Adjacent-genre bleed, phase 2: merge into the pick (positions past the
   // top relevance picks only).
   let top = baseTop
-  const bleedReserve: ScoredArtist[] = []
+  let augmentOpts: AugmentAdjacentOpts | undefined
   /** Cards from outside the user's usual a build may write, in all tiers together (#242). */
   const slots = playedNames.length > 0 ? EXPLORE_SLOTS_WITH_HISTORY : EXPLORE_SLOTS
   if (userGenres.length > 0 || farResolved) {
     const augmentStart = Date.now()
-    top = await augmentWithAdjacent(baseTop, {
+    augmentOpts = {
       userGenres,
       popularityCurve,
       undergroundMode,
       passCut,
-      reserve: bleedReserve,
       slots,
       // Started alongside the primary resolve (above); null when there are no
       // user genres. Read only when the far pool leaves slots open; together the
@@ -792,7 +809,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
             labelOf: (name) => farLabels.get(name.toLowerCase()),
           }
         : undefined,
-    })
+    }
+    top = await augmentWithAdjacent(baseTop, augmentOpts)
   }
 
   // 25% cluster cap (M2) — greedyPickTop's soft penalty nudges diversity, but
@@ -801,10 +819,9 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // swapping over-budget picks with the best remaining pool tail whose primary
   // genre is under-cap.
   const topIds = new Set(top.map((s) => s.artist.id))
-  const capTail = pool.filter((s) => !topIds.has(s.artist.id))
   const capStats = applyClusterCap(
     top,
-    capTail,
+    pool.filter((s) => !topIds.has(s.artist.id)),
     (s: ScoredArtist) => s.artist.genres[0] ?? 'unknown',
   )
   console.log(
@@ -836,9 +853,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   //   Tier 2 (deferred): finish primary to TARGET, then secondary pool — all in after().
   // Every artist written in ANY phase is confirmed-playable (comes through confirmToTarget).
 
-  // A far or adjacent pick the cap swapped out is a reserve card too (the pool's own go to `tail`).
   const outside = (s: ScoredArtist) => s.source === 'far_pool' || s.source === 'adjacent_bleed'
-  bleedReserve.push(...capTail.filter(outside))
   const inTop = new Set(top.map((t) => t.artist.id))
   const tail = pool.filter((s) => !inTop.has(s.artist.id)) // already score-sorted
   const ordered = [...top, ...tail]
@@ -949,7 +964,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     for (const w of wrote) counts.set(genreOf(w), (counts.get(genreOf(w)) ?? 0) + 1)
     const lowest = Math.min(...(wrote.length > 0 ? wrote : ordered).map((s) => s.score))
     const limit = Math.ceil(TARGET * CLUSTER_CAP_PCT)
-    const late = bleedReserve.filter((r) => !queue.has(r.artist.id)).sort((x, y) => y.score - x.score)
+    const late = augmentOpts ? (await bleedLeftovers(new Set(ordered.map((s) => s.artist.id)), augmentOpts)).filter((r) => !queue.has(r.artist.id)) : []
     const fits = (r: ScoredArtist) => (counts.get(genreOf(r)) ?? 0) < limit
     const reserve = [...late.filter(fits), ...late.filter((r) => !fits(r))]
       .slice(0, TARGET)
