@@ -22,6 +22,7 @@
  */
 import { lookupArtistExternalIds, lookupArtistMbid } from "@/lib/artist-identity/musicbrainz"
 import { apiError } from "@/lib/errors"
+import { visibleArtistIds } from "@/lib/feed-queue/nightly"
 import { withCronRoute } from "@/lib/api/with-authed-route"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
 import type { createServiceClient } from "@/lib/supabase/server"
@@ -63,29 +64,19 @@ type ServiceClient = ReturnType<typeof createServiceClient>
  * Artists a user can see, most urgent first: on a saved Feed list or unseen in the cache, then
  * saved or liked. A failed read only costs its rows their place in the line.
  */
-async function visibleArtistIds(supabase: ServiceClient, now: Date): Promise<string[][]> {
-  const [lists, unseen, saved, liked] = await Promise.all([
-    readAllRows<{ id: string; feed_artist_ids: string[] | null }>(() =>
-      supabase.from("users").select("id, feed_artist_ids").not("feed_artist_ids", "is", null),
-    ),
-    readAllRows<{ id: string; artist_id: string | null }>(() =>
-      supabase
-        .from("recommendation_cache")
-        .select("id, artist_id")
-        .is("seen_at", null)
-        .is("skip_at", null)
-        .gt("expires_at", now.toISOString()),
-    ),
+async function priorityArtistIds(supabase: ServiceClient, now: Date): Promise<string[][]> {
+  const [onFeed, saved, liked] = await Promise.all([
+    visibleArtistIds(supabase, now),
     readAllRows<{ id: string; artist_id: string | null }>(() => supabase.from("saves").select("id, artist_id")),
     readAllRows<{ id: string; artist_id: string | null }>(() =>
       supabase.from("feedback").select("id, artist_id").eq("signal", "thumbs_up").is("deleted_at", null),
     ),
   ])
-  for (const read of [lists, unseen, saved, liked]) {
-    if (read.error) console.error(`[mb-backfill] priority read failed: ${read.error.message}`)
+  for (const error of [...onFeed.errors, saved.error, liked.error]) {
+    if (error) console.error(`[mb-backfill] priority read failed: ${error.message}`)
   }
   return [
-    [...lists.data.flatMap((u) => u.feed_artist_ids ?? []), ...unseen.data.map((r) => r.artist_id)],
+    onFeed.data,
     [...saved.data, ...liked.data].map((r) => r.artist_id),
   ].map((ids) => [...new Set(ids.filter((id): id is string => !!id))])
 }
@@ -112,7 +103,7 @@ async function readQueue(supabase: ServiceClient, now: Date) {
     for (const row of rows) if (queue.size < BATCH_LIMIT) queue.set(row.id, row)
   }
 
-  for (const ids of await visibleArtistIds(supabase, now)) {
+  for (const ids of await priorityArtistIds(supabase, now)) {
     if (queue.size >= BATCH_LIMIT) break
     const reads = await Promise.all(
       Array.from({ length: Math.ceil(ids.length / IN_CHUNK) }, (_, i) =>
