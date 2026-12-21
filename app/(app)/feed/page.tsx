@@ -38,10 +38,12 @@ export default async function FeedPage() {
   // onboarding PATCH stamps
   // onboarding_completed_at (even on Skip), so finishing can't loop back.
   if (!user.onboarding_completed_at && !user.lastfm_username) {
-    const { count } = await supabase
+    const { count, error } = await supabase
       .from("seed_artists")
       .select("id", { count: "exact", head: true })
       .eq("user_id", user.id)
+    // A failed count is not "no picks": it must not send an account that has them back to onboarding (#249, #313).
+    if (error) throw new Error(`[feed-page] seed_artists read failed: ${error.message}`)
     if ((count ?? 0) === 0) redirect("/onboarding")
   }
 

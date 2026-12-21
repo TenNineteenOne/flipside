@@ -6,7 +6,7 @@
  *   T3 curated backups ignore passes   T4 a credit led by a passed artist still starts a build   T5 so does a passed pick
  *   T6 a played credit makes its lead known, a favourite credit doesn't   T7 softening spares favourites and picks
  *   T8 a pass is dated by seen_at   T9 a changed username keeps the listened rows   T10 genres filled in from history
- *   T11 failed reads that look empty   T12 "met" is by id only   T13 Stats counts likes and saves apart
+ *   T11 (page fixed) failed reads that look empty   T12 "met" is by id only   T13 Stats counts likes and saves apart
  *   T14 one play marks a genre as touched   T15 a waiting card is not checked again
  *
  * Every scenario has a bystander with one of each signal (taste-kit.ts). Nothing waits on a clock: the build's own time
@@ -712,13 +712,15 @@ describe("reads of taste signals per build", () => {
 // ── Outside a build: where else the same signals are read ────────────────────
 
 describe("the same signals elsewhere", () => {
-  it("T11: a failed count of picks sends someone who has them back to onboarding", async () => {
+  it("T11: a failed count of picks shows the error page, not onboarding", async () => {
     const u = await world({ picks: ["seed", "pick two", "pick three"] }, { onboarding_completed_at: null })
     await admin.from("recommendation_cache").delete().eq("user_id", u.id) // an empty Feed renders the loader
     const open = () => FeedPage().then(() => "the Feed", (e: { digest?: string }) => e.digest ?? String(e))
     const healthy = await open()
     kit.failing({ table: "seed_artists", method: "HEAD" })
-    rec("elsewhere: T11 onboarding", { healthy, countFails: await open() })
+    const countFails = await open()
+    rec("elsewhere: T11 onboarding", { healthy, countFails })
+    expect(countFails).toMatch(/seed_artists read failed/)
   })
 
   it("T11: a failed 'is it saved already?' read counts the same save twice for the weekly challenge", async () => {
