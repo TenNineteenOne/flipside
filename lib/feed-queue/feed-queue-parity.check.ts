@@ -17,7 +17,6 @@ import { admin, call, cleanup, countingClient, kit, label, listOf, newUser, prev
 import { FeedQueue, type LiveRow } from "."
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
 import { POST as generate } from "@/app/api/recommendations/generate/route"
-import { POST as save } from "@/app/api/saves/route"
 import { extractArtistColor } from "@/lib/colour-extraction"
 import { dbError } from "@/lib/errors"
 import { isEligibleForCooldown } from "@/lib/recommendation/exclusions"
@@ -72,7 +71,6 @@ const oldQueue = (userId: string) => {
       return fresh
     },
     paint: (): Promise<unknown> => runColorPass(db, userId),
-    markSeen: async (id: string): Promise<void> => void (await call(save, "POST", "/api/saves", { artistId: id })),
     returnToFeed: async (id: string) => (await call(returnToFeed, "DELETE", `/api/dismiss/${id}`, undefined, { artistId: id })).status,
     invalidate: () => onTasteChanged(db, userId, { kind: "settings", fields: ["selectedGenres"] }),
   }
@@ -92,7 +90,6 @@ const newQueue = (userId: string): Queue => {
     replaceNow: (since) => q.replaceNow(since),
     replaceIfFull: (since) => q.replaceIfFull(since),
     paint: () => q.paint((rows) => colours(db, rows)).then(() => undefined),
-    markSeen: (id) => q.markSeen(id),
     returnToFeed: async (id) => {
       const failed = await q.returnToFeed(id)
       return failed ? dbError(failed.error, `dismiss/${failed.step}`).status : 204
@@ -416,18 +413,10 @@ describe("paint", () => {
   })
 })
 
-describe("what the person does", () => {
-  const mine = (r: Req) => (r.table === CACHE && r.method !== "GET") || r.table === "rpc/rpc_clear_dismiss_v2" || (r.table === "users" && r.method === "PATCH")
-  const rowsKeys = ["a", "expired", "dismissed", "missing"]
-  const seed = async (u: U) => { await seeded(STATES, ["a", "c"])(u); await roster(u, ["missing"]) }
-  it.each(rowsKeys)("markSeen and returnToFeed on %s", async (key) => {
-    await parity({ seed, run: (q, u) => q.markSeen(u.ids[key]), only: mine, logs: false })
-    await parity({ seed, run: (q, u) => q.returnToFeed(u.ids[key]), only: mine })
-  })
+describe("invalidate", () => {
+  const mine = (r: Req) => (r.table === CACHE && r.method !== "GET") || (r.table === "users" && r.method === "PATCH")
+  const seed = seeded(STATES, ["a", "c"])
   const cases: [string, Case["run"]][] = [
-    ["markSeen: the write fails", (q, u) => (fail({ table: CACHE, method: "PATCH" }), q.markSeen(u.ids.a))],
-    ["returnToFeed: the stamp fails", (q, u) => (fail({ table: CACHE, method: "PATCH" }), q.returnToFeed(u.ids.dismissed))],
-    ["returnToFeed: the RPC fails", (q, u) => (fail({ table: "rpc/rpc_clear_dismiss_v2" }), q.returnToFeed(u.ids.dismissed))],
     ["invalidate", (q) => q.invalidate()],
     ["invalidate: the delete fails, so the list stays", (q) => (fail({ table: CACHE, method: "DELETE" }), q.invalidate())],
     ["invalidate: the reset fails", (q) => (fail({ table: "users", method: "PATCH" }), q.invalidate())],

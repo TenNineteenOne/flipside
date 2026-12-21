@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 import { createServiceClient } from "@/lib/supabase/server"
 import { apiError, apiUnauthorized, dbError } from "@/lib/errors"
 import { isMusicPlatform } from "@/lib/music-links"
-import { onTasteChanged } from "@/lib/taste-change"
+import { FeedQueue } from "@/lib/feed-queue"
 import { claimCooldown } from "@/lib/cooldown"
 import { decryptUsername, encryptUsername } from "@/lib/crypto/username"
 import { withAuthedJsonRoute } from "@/lib/api/with-authed-route"
@@ -136,13 +136,8 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
   revalidatePath("/settings")
 
   // A genre-filter change wipes the unseen Feed queue; every other setting
-  // (fame) applies to the next batch only (lib/taste-change).
-  await onTasteChanged(supabase, userId, {
-    kind: "settings",
-    fields: Object.keys(body).filter(
-      (k) => body[k as keyof typeof body] !== undefined && !(sameGenres && k === "selectedGenres"),
-    ),
-  })
+  // (fame) applies to the next batch only.
+  if (update.selected_genres && !sameGenres) await new FeedQueue(supabase, userId).invalidate()
 
   if (connected.length === 0) return Response.json({ success: true })
   const history: Partial<Record<ListenSource, SourceStatus>> = {}

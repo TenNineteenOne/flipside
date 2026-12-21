@@ -12,7 +12,6 @@ const rpc = vi.fn(async (_name: string, args: { p_user_id: string; p_signal: str
 })
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({ from: db.client.from, rpc }) }))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })) }))
-vi.mock("@/lib/taste-change", () => ({ onTasteChanged: vi.fn(async () => {}) }))
 
 import { POST } from "./route"
 

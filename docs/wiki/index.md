@@ -1,6 +1,6 @@
 ---
 title: flipside — Codebase Wiki
-updated: 2026-12-18
+updated: 2026-12-21
 kind: hub
 ---
 
@@ -131,7 +131,7 @@ graph TD
 | `metrics/api-call-counter.ts` | per-upstream live-call counters for `[gen-timing]` |
 | `limiter.ts` | generic gate (`createLimiter`) behind the Last.fm and iTunes limiters |
 | `cooldown.ts` | atomic per-user generation cooldown claim |
-| `taste-change.ts` | taste-change invalidation policy (genre filter → unseen Feed wipe) |
+| `feed-queue/` | `FeedQueue`: the Feed's queue and saved list (see [[generation-engine]]) |
 | `external-links.ts` | `linkFor`: "Open in Apple Music" link resolution |
 
 **Removed in #175:** the Spotify user-token surface (`/api/spotify/*`, history syncer,

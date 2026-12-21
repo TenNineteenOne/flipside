@@ -1,7 +1,7 @@
 import { createServiceClient } from "@/lib/supabase/server"
 import { apiError, dbError } from "@/lib/errors"
 import { isValidArtistId, isValidSpotifyId } from "@/lib/spotify-ids"
-import { onTasteChanged } from "@/lib/taste-change"
+import { FeedQueue } from "@/lib/feed-queue"
 import { withAuthedJsonRoute } from "@/lib/api/with-authed-route"
 import { ensureCurrentChallenge, getISOWeekStart } from "@/lib/challenges/engine"
 
@@ -82,16 +82,7 @@ export const POST = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
     }
   }
 
-  // A save is a taste signal (see lib/taste-change). Awaited so the serverless
-  // function doesn't terminate mid-write after the response is sent.
-  await onTasteChanged(supabase, userId, { kind: "save" })
-
-  const { error: seenError } = await supabase
-    .from("recommendation_cache")
-    .update({ seen_at: new Date().toISOString() })
-    .eq("user_id", userId)
-    .eq("artist_id", artistId)
-  if (seenError) console.error(`[saves] seen_at err=${seenError.message}`)
+  await new FeedQueue(supabase, userId).markSeen(artistId)
 
   // playlistId is always null: the Spotify-playlist branch was removed with the
   // dead user-token surface (#175 A1). Kept in the body for response-shape parity.
@@ -112,8 +103,6 @@ export const DELETE = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
     .eq("artist_id", artistId)
 
   if (error) return dbError(error, "saves/delete")
-
-  await onTasteChanged(supabase, userId, { kind: "save" })
 
   return Response.json({ success: true })
 })

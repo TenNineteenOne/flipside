@@ -6,7 +6,6 @@ let db: ReturnType<typeof createRouteFakeDb>
 const rpc = vi.fn(async (_n: string, _a: Record<string, unknown>) => ({ error: null }))
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({ from: db.client.from, rpc }) }))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })) }))
-vi.mock("@/lib/taste-change", () => ({ onTasteChanged: vi.fn(async () => {}) }))
 
 import { POST } from "./route"
 
@@ -28,12 +27,22 @@ describe("POST /api/saves artist_name", () => {
     db.tables.recommendation_cache = [{ user_id: "u1", artist_id: ID, artist_data: { name: "Feed Name" } }]
     expect((await save()).status).toBe(200)
     expect(db.tables.saves[0].artist_name).toBe("Feed Name")
+    expect(db.tables.recommendation_cache[0].seen_at).toEqual(expect.any(String)) // off the Feed
   })
 
   it("falls back to the artists row name (artist not in recommendation_cache)", async () => {
     expect(await (await save()).json()).toEqual({ success: true, saved: true, playlistId: null })
     expect(db.tables.saves[0].artist_name).toBe("Radiohead")
   })
+})
+
+it("a card that cannot be marked met is logged, and the save still counts", async () => {
+  db = createRouteFakeDb({ artists: [{ id: ID, name: "Radiohead" }] }, { recommendation_cache: "update" })
+  const log = vi.spyOn(console, "error").mockImplementation(() => {})
+  expect((await save()).status).toBe(200)
+  expect(db.tables.saves).toHaveLength(1)
+  expect(log).toHaveBeenCalledWith("[saves] seen_at err=fake recommendation_cache update failed")
+  log.mockRestore()
 })
 
 describe("POST /api/saves weekly challenge", () => {
