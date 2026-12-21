@@ -2,7 +2,8 @@
  * The new `FeedQueue` module against the old code it will replace (#288, design step 4), on the real schema.
  * `parity` seeds the same rows twice (the bystander too), runs the same steps through the old code and then the new,
  * and compares the answer, every database request (its filters and its body, in order), the rows, the saved list and
- * the log lines. Nothing is recorded: the old code is the expected result. Goes away with the old code (step 10).
+ * the log lines. Nothing is recorded: the old code is the expected result. Goes away with the old code (step 10); a section
+ * goes earlier, with the caller that was its old side.
  *
  * The two adapters say how each caller will use the module. `oldQueue` calls the frozen code. Where that is part of a
  * route it calls the route, and only the queue's own requests count (`only`). `writeScored` is closed over inside the
@@ -12,12 +13,9 @@ import fs from "node:fs"
 import path from "node:path"
 import ts from "typescript"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { admin, call, cleanup, countingClient, kit, label, listOf, newUser, previewTrack, quietBystander, rowsOf, seedRows, type Match, type Req, type Spec, type U } from "./check-kit"
+import { admin, call, cleanup, countingClient, kit, label, listOf, newUser, previewTrack, rowsOf, seedRows, type Match, type Req, type Spec, type U } from "./check-kit"
 import { FeedQueue, type LiveRow } from "."
-import { expireAndPrune, visibleArtistIds } from "./nightly"
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
-import { GET as mbBackfill } from "@/app/api/cron/mb-backfill/route"
-import { GET as nightly } from "@/app/api/cron/recommendations/route"
 import { POST as generate } from "@/app/api/recommendations/generate/route"
 import { POST as save } from "@/app/api/saves/route"
 import { loadStats } from "@/app/(app)/stats/stats-data"
@@ -92,7 +90,6 @@ const oldQueue = (userId: string) => {
     markSeen: async (id: string): Promise<void> => void (await call(save, "POST", "/api/saves", { artistId: id })),
     returnToFeed: async (id: string) => (await call(returnToFeed, "DELETE", `/api/dismiss/${id}`, undefined, { artistId: id })).status,
     invalidate: () => onTasteChanged(db, userId, { kind: "settings", fields: ["selectedGenres"] }),
-    expireAndPrune: async () => (await call(nightly, "GET", "/api/cron/recommendations")).body,
   }
 }
 type Queue = ReturnType<typeof oldQueue>
@@ -123,14 +120,6 @@ const newQueue = (userId: string): Queue => {
       return failed ? dbError(failed.error, `dismiss/${failed.step}`).status : 204
     },
     invalidate: () => q.invalidate(),
-    expireAndPrune: async () => {
-      try {
-        return { success: true, ...(await expireAndPrune(db, new Date())) }
-      } catch (err) {
-        console.error("[cron/recommendations] Expire error:", (err as Error).message)
-        return { error: "An unexpected error occurred" }
-      }
-    },
   }
 }
 
@@ -524,61 +513,4 @@ describe("what the person does", () => {
     ["invalidate: the reset fails", (q) => (fail({ table: "users", method: "PATCH" }), q.invalidate())],
   ]
   it.each(cases)("%s", async (_, run) => void (await parity({ seed, run, only: mine })))
-})
-
-describe("nightly", () => {
-  const M = (key: string, created: number, rest: Partial<Spec> = {}): Spec => ({ key, created, minutes: true, expires: 30 * DAYM, ...rest })
-  const gone = (key: string, rest: Partial<Spec> = {}) => M(key, -40 * DAYM, { expires: -30 * DAYM - 5, seen: -35 * DAYM, ...rest })
-  const seed = async (u: U) => {
-    // The bystander is left out: the job rightly works on everyone's rows.
-    await seedRows(u, [
-      M("inside", -3 * DAYM + 5), M("outside", -3 * DAYM - 5), M("alreadyExpired", -3 * DAYM - 5, { expires: -2 * DAYM }), M("metOld", -4 * DAYM, { seen: -4 * DAYM }),
-      gone("prunedInside", { expires: -30 * DAYM + 5 }), gone("pruned"), gone("prunedUnseen", { seen: null }), gone("liked"), gone("saved"), gone("dismissed", { skip: -35 * DAYM }),
-    ], { mirror: false })
-    await admin.from("feedback").insert({ user_id: u.id, artist_id: u.ids.liked, signal: "thumbs_up" })
-    await admin.from("saves").insert({ user_id: u.id, artist_id: u.ids.saved, artist_name: "x" })
-  }
-  const only = (r: Req) => r.table === "rpc/rpc_prune_recommendation_cache" || (r.table === CACHE && r.method === "PATCH")
-  it.each<[string, Match | null]>([
-    ["both steps", null],
-    ["the expiry fails: nothing is pruned", { table: CACHE, method: "PATCH" }],
-    ["the prune fails: logged, nothing is deleted", { table: "rpc/rpc_prune_recommendation_cache" }],
-  ])("expireAndPrune: %s", async (_, match) => {
-    await expireAndPrune(admin, new Date()) // anything old that other tests left would be counted on the first side only
-    await parity({
-      seed,
-      run: async (q) => {
-        if (match) fail(match)
-        const answer = await q.expireAndPrune()
-        expect(vi.mocked(console.warn).mock.calls.length).toBe(match?.table.startsWith("rpc/") ? 1 : 0)
-        return answer
-      },
-      only, logs: false, // the old side is the whole job, which goes on to other work
-    })
-  })
-
-  it.each([null, "users", CACHE])("visibleArtistIds, with a failing read of %s", async (table) => {
-    const u = await newUser()
-    await quietBystander(u)
-    await roster(u, ["listed", "twice", "plain"])
-    await seedRows(u, STATES)
-    await admin.from(CACHE).insert({ user_id: u.id, artist_id: u.ids.twice, artist_data: { name: "twice" }, score: 0.1, why: {}, source: "check", expires_at: new Date(Date.now() + DAY).toISOString() })
-    await quietBystander(u)
-    await setList(u, ["listed", "twice"])
-    if (table) fail({ table, method: "GET" })
-    const read = (r: Req) => r.method === "GET" && ((r.table === "users" && r.query.includes("feed_artist_ids")) || r.table === CACHE)
-    const log = vi.spyOn(console, "error").mockImplementation(() => {})
-    kit.clearCounts()
-    await call(mbBackfill, "GET", "/api/cron/mb-backfill")
-    const old = kit.requests.filter(read).map((r) => [r.table, r.query.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/, "NOW")])
-    const failures = log.mock.calls.filter((c) => String(c[0]).includes("priority read failed")).length
-    kit.clearCounts()
-    const seen = await visibleArtistIds(countingClient(), new Date())
-    expect(kit.requests.map((r) => [r.table, r.query.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/, "NOW")])).toEqual(old)
-    expect(seen.errors.length).toBe(failures)
-    // The route looks its first tier up before anything else, in no fixed order.
-    const first = [...new Set(seen.data)]
-    expect(kit.mbLookups.slice(0, first.length).sort()).toEqual(first.map((id) => `${u.tag}-${Object.entries(u.ids).find(([, v]) => v === id)![0]}`).sort())
-    expect(first.length).toBe(table === null ? 4 : table === "users" ? 3 : 2)
-  })
 })

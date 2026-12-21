@@ -107,6 +107,16 @@ describe("GET /api/cron/mb-backfill (#250)", () => {
     expect(mb.searched).toEqual(["listed", "unseen", "saved", "liked", "never", "retry-old", "retry-new", "unliked"])
   })
 
+  it.each(["users", "recommendation_cache", "saves", "feedback"])("a failed read of %s is logged, and the run goes on", async (table) => {
+    db = createRouteFakeDb({ artists: [row("a", "never")] }, { [table]: "select" })
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect((await call()).status).toBe(200)
+    const lines = log.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith("[mb-backfill]"))
+    log.mockRestore()
+    expect(lines).toEqual([`[mb-backfill] priority read failed: fake ${table} select failed`])
+    expect(mb.searched).toEqual(["never"])
+  })
+
   it("caps a run at 240, visible artists included", async () => {
     db = createRouteFakeDb({
       artists: Array.from({ length: 250 }, (_, i) => row(`a${i}`, `a${i}`)),
