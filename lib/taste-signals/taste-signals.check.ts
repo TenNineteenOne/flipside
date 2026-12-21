@@ -93,7 +93,12 @@ describe("who a build starts from", () => {
       return name === nameOf(u, "hop") ? [] : [{ name: nameOf(u, "hop"), match: 0.5 }]
     })
     const { cards } = await build(u)
-    expect(cards.map((c) => c.name)).toEqual(["hop"]) // the build ran to its end
+    // The build ran to its end: "hop" is the only similar card. A one-card Feed is short, so the reserve (#302) adds far
+    // artists from the chosen or listened genres ("genre ..."), after it and never past the build's slots.
+    const names = cards.map((c) => c.name)
+    expect(names[0]).toBe("hop")
+    expect(names.slice(1).every((x) => x.startsWith("genre "))).toBe(true)
+    expect(names.length).toBeLessThanOrEqual(1 + 10)
     const n = asked.indexOf("hop")
     expect(n).toBeGreaterThan(0)
     return { starts: asked.slice(0, n), genres, topUp: (every = false) => (every ? asked.slice(n) : [...new Set(asked.slice(n))]).filter((x) => x !== "hop") }
