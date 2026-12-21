@@ -15,7 +15,8 @@ const LAST_HOUR = 23
  * Regenerate every user's Feed on Wednesday, a few users an hour so Last.fm and iTunes
  * never see a burst. Anyone whose Feed already generated that day is done: their cards are
  * fresh, and it may be open in front of them. `last_generated_at` is stamped before the
- * work, so each user gets one try a week and a failing one can't hold up the rest.
+ * work, so nobody gets two Feeds in a week. If a music service was down the stamp is taken back, and a later
+ * run that day tries again (#285); a build that merely found few artists is done for the week.
  */
 export const GET = withCronRoute("weekly-feed", async ({ supabase }) => {
   const started = Date.now()
@@ -36,10 +37,22 @@ export const GET = withCronRoute("weekly-feed", async ({ supabase }) => {
   let failed = 0
   for (const user of due.slice(0, shareOf(due.length, new Date(started), WEDNESDAY, LAST_HOUR))) {
     if (Date.now() - started > START_BUDGET_MS) break
-    if ((await claimCooldown(supabase, user.id, "last_generated_at", Date.now() - dayStart.getTime())) === "cooling") continue
+    const stamp = Date.now()
+    if ((await claimCooldown(supabase, user.id, "last_generated_at", stamp - dayStart.getTime(), stamp)) === "cooling") continue
     try {
-      if (await regenerateFeed(supabase, user.id, user.fame_level)) refreshed++
+      const result = await regenerateFeed(supabase, user.id, user.fame_level)
+      if (result === "fresh") refreshed++
       else failed++
+      if (result === "down") {
+        // Just before today: due again, but behind everyone not reached yet. Only our own stamp: the person may
+        // have pressed Regenerate meanwhile.
+        const { error: undoErr } = await supabase
+          .from("users")
+          .update({ last_generated_at: new Date(dayStart.getTime() - 1).toISOString() })
+          .eq("id", user.id)
+          .eq("last_generated_at", new Date(stamp).toISOString())
+        if (undoErr) console.error(`[weekly-feed] retry not booked err="${undoErr.message}"`)
+      }
     } catch (err) {
       failed++
       console.error(`[weekly-feed] failed err="${err instanceof Error ? err.message : err}"`)

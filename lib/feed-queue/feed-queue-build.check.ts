@@ -17,6 +17,7 @@ import { POST as feedback } from "@/app/api/feedback/route"
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
 import { PATCH as settings } from "@/app/api/settings/route"
 import { GET as readFeed } from "@/app/api/recommendations/route"
+import { latestWeekday, WEDNESDAY } from "@/lib/playlist/state"
 import { runColorPass } from "@/lib/recommendation/refresh-feed"
 import { createServiceClient } from "@/lib/supabase/server"
 
@@ -242,14 +243,53 @@ describe("the weekly job (cron/weekly-feed)", () => {
     rec("weekly: thin", await run(u))
   })
 
-  it("D3 (F2): the job stamps 'done' before it works, so a build that throws is not tried again that week", async () => {
-    const u = await world(8)
-    kit.failing({ table: "seed_artists", method: "GET" })
+  /** The three ways a build can fail for want of a service; `back` ends the outage. */
+  const outages: [string, (u: U) => void, (u: U) => void][] = [
+    ["a read the engine needs fails and the build throws", () => kit.failing({ table: "seed_artists", method: "GET" }), () => void (kit.fails = [])],
+    ["iTunes answers nothing", (u) => { for (let i = 0; i < 12; i++) kit.itunes.set(`${u.tag}-n${i}`, null) }, () => kit.itunes.clear()],
+    ["Last.fm answers nothing", () => kit.lastfm.similars.clear(), (u) => offer(u, "n", 12)],
+  ]
+  it.each(outages)("D3 (F2): when %s, the next hourly run tries again, and the week still gets one Feed", async (name, down, back) => {
+    const u = await world(12)
+    const before = await state(u)
+    down(u)
     const first = await run(u)
-    kit.reset(); kit.userId = u.id // clears the failure and the Last.fm fake; put them back
-    offer(u, "n", 1)
+    expect(first.answer.body).toMatchObject({ due: 1, refreshed: 0, failed: 1 })
+    expect({ rows: first.rows, list: first.list }).toEqual(before) // the old Feed stays meanwhile
+    const again = await run(u) // still down
+    expect(again.answer.body).toMatchObject({ due: 1, refreshed: 0, failed: 1 })
+    back(u)
     const second = await run(u)
-    rec("weekly: D3 failed build", { first, second: { answer: second.answer, lastGeneratedAt: second.lastGeneratedAt } })
+    expect(second.answer.body).toMatchObject({ due: 1, refreshed: 1, failed: 0 })
+    expect(second.lastGeneratedAt).toBe("now")
+    expect(Object.keys(second.rows).filter((k) => k.startsWith("n"))).toHaveLength(12)
+    const third = await run(u)
+    expect(third.answer.body).toMatchObject({ due: 0, refreshed: 0, failed: 0 })
+    expect({ rows: third.rows, list: third.list }).toEqual({ rows: second.rows, list: second.list })
+    // not `requests`: reads the failed build left running land before or after the count; not the stamp: its distance from now varies
+    if (name.startsWith("a read")) rec("weekly: D3 failed build", { first: { ...first, lastGeneratedAt: undefined, requests: undefined }, second: { answer: second.answer, lastGeneratedAt: second.lastGeneratedAt } })
+  })
+
+  it("F2: a build that merely found few artists is not tried again that week", async () => {
+    const u = await world(3)
+    expect((await run(u)).answer.body).toMatchObject({ due: 1, refreshed: 0, failed: 1 })
+    offer(u, "m", 12)
+    expect((await run(u)).answer.body).toMatchObject({ due: 0 })
+  })
+
+  it("F2: after a failed build, someone who pressed Regenerate meanwhile is left alone, and others go first", async () => {
+    const u = await world(12)
+    const at = new Date(Date.now() + 1000).toISOString()
+    kit.failing({ table: "seed_artists", method: "GET" })
+    kit.before({ table: "seed_artists", method: "GET" }, async () => void (await admin.from("users").update({ last_generated_at: at }).eq("id", u.id)))
+    await run(u)
+    const stamp = async () => Date.parse((await admin.from("users").select("last_generated_at").eq("id", u.id).single()).data!.last_generated_at)
+    expect(await stamp()).toBe(Date.parse(at))
+
+    await cooldownOff(u)
+    await run(u)
+    const wednesday = latestWeekday(new Date(), WEDNESDAY).getTime()
+    expect(wednesday - (await stamp())).toBe(1) // due again, behind everyone the job has not reached
   })
 
   it("D10: anyone who generated since Wednesday began is skipped, even if that build failed; so is someone still onboarding", async () => {

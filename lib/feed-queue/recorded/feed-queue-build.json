@@ -935,16 +935,11 @@
     },
     "status": 200
    },
-   "lastGeneratedAt": "now",
    "list": [
     "o1",
     "o2",
     "o3"
    ],
-   "requests": {
-    "users GET": 2,
-    "users PATCH": 1
-   },
    "rows": {
     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -957,9 +952,9 @@
   "second": {
    "answer": {
     "body": {
-     "due": 0,
+     "due": 1,
      "failed": 0,
-     "refreshed": 0,
+     "refreshed": 1,
      "success": true
     },
     "status": 200

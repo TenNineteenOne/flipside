@@ -1,6 +1,6 @@
 ---
 title: Infra & Ops
-updated: 2026-12-20
+updated: 2026-12-21
 related: [[auth-and-session]], [[api-routes]], [[data-model]]
 ---
 
@@ -39,8 +39,10 @@ Five jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
   logs `prune skipped` and deletes no Feed rows. It also deletes `login_attempts` rows older
   than 24 hours (which is also when a new-account bucket's 24h window ends, #218).
 - `GET /api/cron/weekly-feed`, hourly on Wednesdays 06:00 to 23:00 UTC: regenerates every onboarded user's Feed,
-  an even share per run (`shareOf`) so Last.fm and iTunes see no burst. `last_generated_at` is stamped first:
-  one try a week each, and anyone who generated that day is skipped. The old queue is dropped only once at least
+  an even share per run (`shareOf`) so Last.fm and iTunes see no burst. `last_generated_at` is stamped first,
+  so nobody gets two Feeds in a week, and anyone who generated that day is skipped. If the build failed or a music
+  service was down (`sourceDown`), the stamp is moved to just before that Wednesday, so a later hourly run tries again,
+  after everyone not reached yet (#285). A build that merely found few artists is not tried again. The old queue is dropped only once at least
   `MIN_FRESH_CARDS` new artists are in, so an outage cannot empty a Feed.
 - `GET /api/cron/weekly-playlist`, hourly 05:00 to 07:00 UTC on Thursdays (midnight to 3 am Eastern in winter,
   1 to 4 am in summer) plus 05:00 UTC daily for leftovers ([[spotify-playlist]]).

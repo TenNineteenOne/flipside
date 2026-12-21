@@ -2,7 +2,7 @@
  * What the Feed queue does TODAY, on the real schema (#288, design steps 1 and 2).
  * The results in recorded/feed-queue.json are the behaviour to keep; all but the genre change (#294) were produced
  * by the code FeedQueue replaced. Where the code looks wrong it is recorded anyway, with the fix that will change it:
- *   F1 done (#294): a genre change leaves the queue alone   F2 weekly job retries after a failed build
+ *   F1 done (#294): a genre change leaves the queue alone   F2 done: the weekly job retries after an outage
  *   F3 recovery after a cut-short Regenerate       F4 done: Settings saves nothing on open (journey settings-retired-genre)
  *   F5 done: the cap counts only cards the Feed can show   #285 = the issue those came from
  * This file: reading the Feed, the 60-card cap, what the person does to a card, and the genre change.

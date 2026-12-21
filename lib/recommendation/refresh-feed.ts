@@ -88,14 +88,22 @@ export async function runColorPass(supabase: ServiceClient, userId: string): Pro
 
 /**
  * What the Feed's Regenerate does, start to finish, for a scheduled job. Nobody is waiting, so the old
- * queue goes only once the whole build is in. False: too little came back, and the old queue stays too.
+ * queue goes only once the whole build is in. "thin": too little came back, and the old queue stays too.
+ * "down": the same, because the build failed or a music service did not answer.
  */
-export async function regenerateFeed(supabase: ServiceClient, userId: string, fameLevel: number): Promise<boolean> {
+export async function regenerateFeed(supabase: ServiceClient, userId: string, fameLevel: number): Promise<"fresh" | "thin" | "down"> {
   const { popularityCurve, undergroundMode } = fameToEngine(fameLevel)
   const genStart = Date.now()
-  const { finish } = await buildRecommendations({ userId, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode })
-  await finish()
+  let sourceDown: boolean | undefined
+  try {
+    const build = await buildRecommendations({ userId, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode })
+    sourceDown = build.sourceDown
+    await build.finish()
+  } catch (err) {
+    console.error(`[weekly-feed] build failed err="${err instanceof Error ? err.message : err}"`)
+    return "down"
+  }
   const fresh = await new FeedQueue(supabase, userId).replaceIfFull(genStart)
   await runColorPass(supabase, userId)
-  return fresh
+  return fresh ? "fresh" : sourceDown ? "down" : "thin"
 }
