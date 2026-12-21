@@ -186,7 +186,8 @@ far pool (step 10; always on).
 14. **Return fast** — the result carries `count`, `pending`, one `finish()` continuation,
     and `metrics`.
 15. **Background** (`finish()` via `after()`) — confirm the rest of the primary pool
-    (Tier 2, up to 20 in all) then the secondary pool (≤20), writing each batch; then flush every soften
+    (Tier 2, up to 20 in all) then the secondary pool (≤20), writing each batch. Only if the Feed is
+    still under 20 after both, the far and adjacent artists that got no slot are tried, up to 20 of them (#302). Then flush every soften
     run's confirm outcomes to `artist_tracks_cache` (even if the secondary pass threw).
 
 **Replace mode** (`POST /api/recommendations/generate?replace=true`, the Feed's Regenerate):

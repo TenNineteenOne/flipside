@@ -521,6 +521,58 @@ describe("buildRecommendations — far pool (Wander farther, #205)", () => {
   })
 })
 
+describe("buildRecommendations — artists without a preview (#302)", () => {
+  it("keeps trying the far artists that got no slot until the Feed has 20", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    const base = Array.from({ length: 12 }, (_, i) => `Base${i}`)
+    lf.similars.set("SeedA", similarRefs(base))
+    // Nine of the twelve have no preview anywhere, so the 10 far slots and the three left cannot fill a Feed.
+    for (const n of base.slice(0, 9)) h.itunes.set(n, [])
+    const head = Array.from({ length: 10 }, (_, i) => `Head${i}`)
+    lf.tags = (tag) => [...head, ...Array.from({ length: 12 }, (_, i) => `Far-${tag}-${i}`)]
+
+    await (await buildRecommendations(baseInput())).finish()
+
+    expect(cacheRows()).toHaveLength(20)
+    expect(new Set(cacheRows().map((r) => r.artist_id)).size).toBe(20)
+    // The 8 late cards take the lowest score: none outranks a pick.
+    const scores = cacheRows().map((r) => r.score as number)
+    expect(scores.filter((x) => x === Math.min(...scores)).length).toBeGreaterThanOrEqual(8)
+  })
+
+  it("asks about no far artist beyond the slots when the Feed fills without them", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 30 }, (_, i) => `Base${i}`)))
+    const head = Array.from({ length: 10 }, (_, i) => `Head${i}`)
+    lf.tags = (tag) => [...head, ...Array.from({ length: 12 }, (_, i) => `Far-${tag}-${i}`)]
+
+    await (await buildRecommendations(baseInput())).finish()
+
+    expect(cacheRows().length).toBeGreaterThanOrEqual(20)
+    expect(h.calls.itunes.filter((n) => n.startsWith("Far-")).length).toBeLessThanOrEqual(10) // the 10 slots
+  })
+
+  it("asks about at most 20 adjacent artists beyond the slots when none has a preview", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock"] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    const base = Array.from({ length: 12 }, (_, i) => `Base${i}`)
+    lf.similars.set("SeedA", similarRefs(base))
+    for (const n of base.slice(0, 9)) h.itunes.set(n, [])
+    const { adjacentGenres } = await import("@/lib/genre/adjacency")
+    for (const tag of adjacentGenres("indie-rock", "close")) {
+      const names = Array.from({ length: 40 }, (_, i) => `Adj-${tag}-${i}`)
+      for (const n of names) h.itunes.set(n, [])
+      tagArtists.set(tag, names)
+    }
+    vi.spyOn(Math, "random").mockReturnValue(0.42) // keeps the far pool off these tags
+
+    await (await buildRecommendations(baseInput())).finish()
+
+    const asked = h.calls.itunes.filter((n) => n.startsWith("Adj-")).length
+    expect(asked).toBeGreaterThan(10) // past the slots
+    expect(asked).toBeLessThanOrEqual(10 + 20) // the slots, then one Feed's worth of reserve
+  })
+})
+
 // ── #175 F17: writeScored fails safe when its cooldown read errors ──────────
 describe("buildRecommendations — writeScored cooldown read error (#175 F17)", () => {
   it("writes nothing (never nulls an existing seen_at) when the cooldown read fails", async () => {

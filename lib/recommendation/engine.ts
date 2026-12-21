@@ -241,6 +241,8 @@ export interface AugmentAdjacentOpts {
   adjacentPool?: () => Promise<AdjacentPool | null>
   /** Score cut for artists similar to ones the user passed on (#247); omitted = none. */
   passCut?: PassCut
+  /** Gets the far and adjacent artists that found no slot, best score first: the Feed's reserve if some have no preview (#302). */
+  reserve?: ScoredArtist[]
 }
 
 /** Same formula for far and adjacent picks: main-pool scoring at a fixed relevance, plus the bleed bonus. */
@@ -367,11 +369,11 @@ export async function augmentWithAdjacent(
   const picks: ScoredArtist[] = []
   const take = (list: ScoredArtist[]) => {
     for (const c of list.sort((a, b) => b.score - a.score)) {
-      if (picks.length >= N) break
       if (used.has(c.artist.id)) continue
       if (opts.undergroundMode && (c.artist.popularity ?? 0) > UNDERGROUND_MAX_POPULARITY) continue
       used.add(c.artist.id)
-      picks.push(c)
+      if (picks.length < N) picks.push(c)
+      else opts.reserve?.push(c)
     }
   }
   if (far) take(await farCandidates(far, opts))
@@ -751,6 +753,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // Adjacent-genre bleed, phase 2: merge into the pick (positions past the
   // top relevance picks only).
   let top = baseTop
+  const bleedReserve: ScoredArtist[] = []
   if (userGenres.length > 0 || farResolved) {
     const augmentStart = Date.now()
     top = await augmentWithAdjacent(baseTop, {
@@ -758,6 +761,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
       popularityCurve,
       undergroundMode,
       passCut,
+      reserve: bleedReserve,
       slots: playedNames.length > 0 ? EXPLORE_SLOTS_WITH_HISTORY : EXPLORE_SLOTS,
       // Started alongside the primary resolve (above); null when there are no
       // user genres. Read only when the far pool leaves slots open; together the
@@ -852,12 +856,14 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   )
 
   // ── Background continuation: tier-2 (finish primary to TARGET) + secondary pool ──
-  // runSecondary is the run's background half; finish() (called by after() in
+  // runSecondary (below) is the run's background half; finish() (called by after() in
   // the route) runs it, then flushes. It:
   //   1. Confirms the rest of `ordered`, up to (TARGET - firstBatch.length) more artists.
   //   2. Writes those (the writer leaves out what this run already wrote).
   //   3. Resolves + confirms + writes the secondary pool (unchanged from before).
-  const runSecondary = async (): Promise<number> => {
+  //   4. Only if the Feed is still short: tries the far and adjacent artists that got no slot.
+  // Steps 1-3 are `confirmPools`.
+  const confirmPools = async (): Promise<number> => {
     let backgroundWritten = 0
 
     // ── Tier 2: finish primary to TARGET ──
@@ -914,6 +920,21 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     }
 
     return backgroundWritten
+  }
+
+  // The far and adjacent artists that found no slot are the last reserve (#302), one Feed's worth at most. They are
+  // tried only when every tier left the Feed short, so a build with enough previews never asks about them. Under the
+  // lowest score, so a late card never outranks a pick.
+  const runSecondary = async (): Promise<number> => {
+    const written = await confirmPools()
+    const short = TARGET - tier1Written - written - queue.requeued
+    if (short <= 0 || bleedReserve.length === 0) return written
+    const lowest = Math.min(...ordered.map((s) => s.score))
+    const reserve = bleedReserve.slice(0, TARGET).map((s) => ({ ...s, score: Math.min(s.score, lowest) }))
+    const { kept } = await candidates.confirm(reserve, short)
+    const reserveWritten = await queue.write(kept)
+    console.log(`[engine] reserve source=${source} short=${short} tried=${reserve.length} confirmed=${kept.length} written=${reserveWritten}`)
+    return written + reserveWritten
   }
 
   return {
