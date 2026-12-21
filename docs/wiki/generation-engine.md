@@ -231,8 +231,8 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
   dead for client-credentials (Feb 2026 removal) — verify in logs.
 - **Preview cache tri-state** (`artist_tracks_cache`, owned by `PreviewStore`): no row =
   unknown; `[]` = confirmed-empty negative (honored 24h by confirm reads); `[..]` =
-  playable (no TTL for confirm/display reads; the tracks route refreshes after 24h, and
-  serves the stale positive unchanged when that refresh fails — #175 F-H). An iTunes
+  playable (no TTL: nothing refreshes a stored playable row. The tracks route could, but no
+  page called it, and it is gone, #288 P-2; whether to refresh is #327 P2). An iTunes
   *failure* never writes a negative.
 - **Doorway fill-only write** (`ArtistIdentity.write`): popularity 0 counts as empty (#175
   R2); it reuses the row `ensure()` landed on instead of a second SELECT per resolved miss

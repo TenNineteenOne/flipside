@@ -165,10 +165,10 @@ it("the recordings are all compared, and no two are the same", (t) => {
 })
 
 // Never reached: the server, the poller and Regenerate all drop a card without a playable preview, so no layout ever
-// gets one. V-2 removes the on-demand fetch behind these lines and leaves "No preview available" on all three.
+// gets one. If one did, it would say so and fetch nothing (V-2 removed the on-demand fetch, #288).
 describe("a card without a playable preview (impossible)", () => {
   const line = (layout: Layout, topTracks: Track[]) => /<p class="ev-tracks-empty">([^<]*)</.exec(render(layout, { artists: [artist("z", "Zed", { topTracks })] }))?.[1]
-  it.each(Object.keys(LAYOUTS) as Layout[])("%s: no tracks at all reads Loading tracks…", (layout) => expect(line(layout, [])).toBe("Loading tracks…"))
+  it.each(Object.keys(LAYOUTS) as Layout[])("%s: no tracks at all read No preview available", (layout) => expect(line(layout, [])).toBe("No preview available"))
   it.each(Object.keys(LAYOUTS) as Layout[])("%s: tracks without a preview read No preview available", (layout) =>
     expect(line(layout, [track("z1", { previewUrl: null })])).toBe("No preview available"))
 })

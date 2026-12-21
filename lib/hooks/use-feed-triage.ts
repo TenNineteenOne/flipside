@@ -70,25 +70,14 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
   const selectedId = chosenId === END_PAGE ? null : reconcileSelection(ids, signals, chosenId)
   const [lastPlan, setLastPlan] = useState<Plan | null>(null)
 
-  // Tracks fetched on demand (useArtistTracks) for artists that arrived without any.
-  const [fetched, setFetched] = useState<ReadonlyMap<string, Track[]>>(new Map())
-  const addTracks = useCallback(
-    (id: string, tracks: Track[]) => setFetched((m) => (m.get(id) === tracks ? m : new Map(m).set(id, tracks))),
-    [],
-  )
-  const tracksOf = useCallback(
-    (a: CardArtist): Track[] => (a.topTracks.length > 0 ? a.topTracks : fetched.get(a.id) ?? []),
-    [fetched],
-  )
-
   const current = audio.currentTrack
   // The artist this hook last started a track for (shared track ids: see nowPlayingArtistId).
   const [started, setStarted] = useState<{ trackId: string; artistId: string } | null>(null)
   /** The artist whose track is loaded in the player (playing or paused), or null. */
   const nowPlayingArtist = useMemo(() => {
-    const id = nowPlayingArtistId(current?.id ?? null, started, artists.map((a) => ({ id: a.id, tracks: tracksOf(a) })))
+    const id = nowPlayingArtistId(current?.id ?? null, started, artists.map((a) => ({ id: a.id, tracks: a.topTracks })))
     return id ? byId.get(id) ?? null : null
-  }, [current, started, artists, tracksOf, byId])
+  }, [current, started, artists, byId])
   const owns = useCallback((a: CardArtist) => nowPlayingArtist?.id === a.id, [nowPlayingArtist])
   /** The loaded track on this artist's card (progress ring, current chip / row); by artist, as tracks can be shared. */
   const isCurrentTrack = useCallback(
@@ -101,14 +90,14 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
   const { play, pause, resume } = audio
   const playArtist = useCallback(
     (a: CardArtist, index = 0) => {
-      const playable = tracksOf(a).filter((t) => t.previewUrl)
+      const playable = a.topTracks.filter((t) => t.previewUrl)
       const t = playable[index]
       if (t) {
         setStarted({ trackId: t.id, artistId: a.id })
         play(t, a.name, artworkFor(a), resolveArtistColor(a.artistColor, a.name))
       } else pause()
     },
-    [tracksOf, play, pause],
+    [play, pause],
   )
 
   const togglePlay = useCallback(
@@ -123,13 +112,13 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
   /** Play track `index` of the artist's playable tracks; the playing one toggles pause/resume; a missing one does nothing. */
   const playTrack = useCallback(
     (a: CardArtist, index: number) => {
-      const t = tracksOf(a).filter((x) => x.previewUrl)[index]
+      const t = a.topTracks.filter((x) => x.previewUrl)[index]
       if (!t) return // no such track (e.g. "3" on a one-preview artist): leave playback alone
       if (current?.id !== t.id || !owns(a)) playArtist(a, index)
       else if (audio.isPlaying) pause()
       else resume()
     },
-    [tracksOf, current, owns, playArtist, audio.isPlaying, pause, resume],
+    [current, owns, playArtist, audio.isPlaying, pause, resume],
   )
 
   // One toast at a time: each gets a fresh id and the previous one is dismissed.
@@ -323,8 +312,6 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
     isPlaying,
     togglePlay,
     playTrack,
-    tracksOf,
-    addTracks,
     judge,
     lastPlan,
     undoLast,

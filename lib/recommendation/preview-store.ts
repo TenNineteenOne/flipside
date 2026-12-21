@@ -11,21 +11,19 @@
  * One TTL policy (PREVIEW_TTL_MS, 24h) governs every read that cares about age:
  *   - confirm reads (`rehydrate`): positives have NO TTL (a known preview is
  *     reused forever); negatives are honored only within the TTL.
- *   - the tracks route (`serveTracks`): positives AND negatives refresh after
- *     the TTL.
  *   - display reads (`readForDisplay`): no TTL — a row is a row.
  *
- * Writers: the confirm collector (generation) and the tracks route.
- * Both go through `upsertGuarded`. The tracks route applies the shared-cache
+ * Writers: the confirm collector, for generation and for the nightly warm-up.
+ * Both go through `upsertGuarded`. The warm-up applies the shared-cache
  * poisoning guard (a row is never written when the name we searched iTunes
- * with disagrees with the canonical `artists.name` for that id); collector
- * writes skip it because they satisfy it by construction (see `collector`).
+ * with disagrees with the canonical `artists.name` for that id); generation
+ * skips it because it satisfies it by construction (see `collector`).
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Artist, Track } from "@/lib/music-provider/types"
 import { isValidArtistId } from "@/lib/spotify-ids"
-import type { ConfirmOutcome, PreviewAnswer } from "./confirm-previews"
+import type { ConfirmOutcome } from "./confirm-previews"
 
 /** Anything with `.from()` — the real service client or the test fake. */
 export type PreviewStoreClient = Pick<SupabaseClient, "from">
@@ -35,8 +33,7 @@ export type PreviewStoreClient = Pick<SupabaseClient, "from">
  * nightly MusicBrainz backfill (#159) can give a spotifyId-less artist a
  * Spotify id, and a long negative would blind generation to the newly-
  * reachable Spotify preview; (b) iTunes name-spelling mismatches (#164) can
- * yield legitimate-looking empties that should get re-checked soon. The tracks
- * route refreshes positives on the same clock.
+ * yield legitimate-looking empties that should get re-checked soon.
  */
 export const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000
 
@@ -196,55 +193,6 @@ export class PreviewStore {
         }
       },
     }
-  }
-
-  /**
-   * The tracks route's read/refresh/write path. Fresh row → its tracks. Missing
-   * or older than PREVIEW_TTL_MS (positive OR negative) → a live iTunes search
-   * by `name` (when given); a non-empty result is returned AND written back
-   * (guarded). Otherwise a stale positive's stored tracks (not rewritten), else
-   * `cacheMiss`. Returns null on a DB read error.
-   * The route never writes negatives: an empty live result writes nothing.
-   */
-  async serveTracks(
-    artistId: string,
-    name: string | null,
-    searchItunes: (name: string) => Promise<PreviewAnswer>,
-  ): Promise<{ tracks: Track[]; cacheMiss?: true } | null> {
-    const { data: cached, error } = await this.client
-      .from(TABLE)
-      .select("tracks, source, fetched_at")
-      .eq("artist_id", artistId)
-      .maybeSingle()
-    if (error) {
-      console.error(`[tracks] db-err artistId=${artistId} err=${error.message}`)
-      return null
-    }
-
-    const age = cached ? Date.now() - new Date(cached.fetched_at as string).getTime() : 0
-    if (cached && !(age >= PREVIEW_TTL_MS)) {
-      return { tracks: ((cached.tracks ?? []) as Track[]) }
-    }
-
-    if (name) {
-      try {
-        const liveTracks = await searchItunes(name)
-        if (Array.isArray(liveTracks) && liveTracks.length > 0) {
-          await this.upsertGuarded(
-            [{ artist_id: artistId, tracks: liveTracks, source: liveTracks[0].source, fetched_at: new Date().toISOString(), name }],
-            "tracks",
-          )
-          return { tracks: liveTracks }
-        }
-      } catch (err) {
-        console.error(`[tracks] API fallback failed:`, err)
-      }
-    }
-    // A stale positive still plays (#175 F-H): serve it (unchanged, so the next
-    // request retries the refresh) rather than an empty cache miss.
-    const stale = (cached?.tracks ?? []) as Track[]
-    if (stale.length > 0) return { tracks: stale }
-    return { tracks: [], cacheMiss: true }
   }
 
   /**
