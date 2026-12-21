@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
-import { tierMultiplier } from "./engine"
+import type { Artist } from "@/lib/music-provider/types"
+import { bleedScore, makeScorer, tierMultiplier } from "./score"
 import { UNDERGROUND_MAX_POPULARITY } from "./types"
 
 describe("tierMultiplier (exponential decay)", () => {
@@ -48,5 +49,63 @@ describe("UNDERGROUND_MAX_POPULARITY", () => {
     // Changing this value requires updating the curve-preview cliff, excluded-zone
     // shading, and user-facing docs that promise "never above X popularity".
     expect(UNDERGROUND_MAX_POPULARITY).toBe(50)
+  })
+})
+
+describe("makeScorer", () => {
+  const artist = (popularity: number, name = "A"): Artist => ({ id: name, name, genres: ["g1", "g2", "g3"], imageUrl: null, popularity })
+  const scorer = (o: Partial<Parameters<typeof makeScorer>[0]> = {}) =>
+    makeScorer({ popularityCurve: 0.95, undergroundMode: false, played: new Set(), ...o })
+
+  it("scores the tier and the seed relevance", () => {
+    const score = scorer()(artist(0), ["s"], "src").score
+    expect(score).toBeCloseTo(0.8 * 1 + 0.2 * (1 / Math.sqrt(6)))
+    expect(scorer()(artist(0), ["a", "b", "c", "d", "e", "f"], "src").score).toBeCloseTo(0.8 + 0.2) // relevance tops out at 6 seeds
+    expect(scorer({ popularityCurve: 0.9 })(artist(20), ["s"], "src").score).toBeLessThan(scorer()(artist(20), ["s"], "src").score)
+  })
+
+  it("takes 0.08 off above popularity 50, not at 50", () => {
+    const at = (p: number) => scorer({ popularityCurve: 1 })(artist(p), ["s"], "src").score
+    expect(at(50)).toBeCloseTo(at(51) + 0.08)
+  })
+
+  it("squares the obscurity in underground mode", () => {
+    const base = scorer()(artist(20), ["s"], "src").score
+    expect(scorer({ undergroundMode: true })(artist(20), ["s"], "src").score).toBeCloseTo(base * 0.8 ** 2)
+  })
+
+  it("applies the pass cut of that name", () => {
+    const base = scorer()(artist(20, "Near"), ["s"], "src").score
+    const cut = scorer({ passCut: (name) => (name === "Near" ? 0.5 : 0) })
+    expect(cut(artist(20, "Near"), ["s"], "src").score).toBeCloseTo(base * 0.5)
+    expect(cut(artist(20, "Far"), ["s"], "src").score).toBeCloseTo(base)
+  })
+
+  it("keeps the source, two seeds, two genres and an empty track list", () => {
+    const card = scorer()(artist(20), ["s1", "s2", "s3"], "multi_source")
+    expect([card.source, card.why.sourceArtists, card.why.genres, card.artist.topTracks]).toEqual(["multi_source", ["s1", "s2"], ["g1", "g2"], []])
+  })
+
+  it("labels a card played only when every source shown is a played artist", () => {
+    const played = new Set(["s1", "s2"])
+    expect(scorer({ played })(artist(20), ["S1", "s2"], "src").why.played).toBe(true)
+    expect(scorer({ played })(artist(20), ["s1", "other"], "src").why.played).toBeUndefined()
+    expect(scorer({ played })(artist(20), ["s1", "s2", "other"], "src").why.played).toBe(true) // only the first two are shown
+    expect(scorer({ played })(artist(20), [], "src").why.played).toBeUndefined()
+  })
+})
+
+describe("bleedScore", () => {
+  const artist = (popularity: number): Artist => ({ id: "a", name: "A", genres: [], imageUrl: null, popularity })
+
+  it("is the main-pool formula at relevance 0.3 plus the 0.08 bleed bonus", () => {
+    expect(bleedScore(artist(0), { popularityCurve: 0.95 })).toBeCloseTo(0.8 + 0.2 * 0.3 + 0.08)
+  })
+
+  it("takes the mainstream penalty, the underground square and the pass cut", () => {
+    const base = bleedScore(artist(60), { popularityCurve: 1 })
+    expect(base).toBeCloseTo(0.8 + 0.06 + 0.08 - 0.08)
+    expect(bleedScore(artist(60), { popularityCurve: 1, undergroundMode: true })).toBeCloseTo((0.8 + 0.06) * 0.4 ** 2 + 0.08 - 0.08)
+    expect(bleedScore(artist(60), { popularityCurve: 1, passCut: () => 0.5 })).toBeCloseTo(base * 0.5)
   })
 })

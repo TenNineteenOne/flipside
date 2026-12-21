@@ -19,16 +19,10 @@ import { shuffle } from './window'
 import { applyClusterCap } from './cluster-cap'
 import { splitResolvePools } from './resolve-pools'
 import { fetchFarNames, type FarName } from './far-picks'
-import { withCut, withoutCut, type PassCut } from './pass-cut'
+import { withoutCut, type PassCut } from './pass-cut'
+import { bleedScore, makeScorer } from './score'
 import { withinBudget } from '@/lib/within-budget'
 
-/** Soft penalty applied to candidates whose popularity > 50. */
-const ADVENTUROUS_MAINSTREAM_PENALTY = 0.08
-/** Score = popularity tier × POPULARITY_WEIGHT + seed relevance × RELEVANCE_WEIGHT. */
-const POPULARITY_WEIGHT = 0.8
-const RELEVANCE_WEIGHT = 0.2
-/** Source bonus for adjacent-bleed picks over same-formula main-pool scoring. */
-const ADJACENT_BLEED_BONUS = 0.08
 /** Slots of a 20-item feed for picks from outside the user's usual. */
 const EXPLORE_SLOTS = 10
 /** Fewer for someone whose listening history we know: half a feed of strangers read as "not me" (#242). */
@@ -48,16 +42,6 @@ export const FAR_WAIT_BUDGET_MS = 1500
  */
 const RESOLVE_CONCURRENCY = 6
 const RESOLVE_DELAY_MS = 0
-
-/**
- * Return the popularity-tier multiplier for a Spotify popularity value (0–100).
- * `curveK` is the base of the exponential (users.popularity_curve). Smaller =
- * steeper = stronger obscurity preference. Defaults to 0.95 for callers that
- * haven't been plumbed through yet.
- */
-export function tierMultiplier(popularity: number, curveK = 0.95): number {
-  return Math.pow(curveK, popularity)
-}
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
 
@@ -243,15 +227,6 @@ export interface AugmentAdjacentOpts {
   passCut?: PassCut
   /** Gets the far and adjacent artists that found no slot, best score first: the Feed's reserve if some have no preview (#302). */
   reserve?: ScoredArtist[]
-}
-
-/** Same formula for far and adjacent picks: main-pool scoring at a fixed relevance, plus the bleed bonus. */
-function bleedScore(artist: Artist, opts: AugmentAdjacentOpts): number {
-  const tier = tierMultiplier(artist.popularity, opts.popularityCurve)
-  const discoveryPenalty = opts.undergroundMode ? Math.pow((100 - artist.popularity) / 100, 2) : 1
-  const baseScore = tier * POPULARITY_WEIGHT + 0.3 * RELEVANCE_WEIGHT
-  const mainstreamPenalty = artist.popularity > 50 ? ADVENTUROUS_MAINSTREAM_PENALTY : 0
-  return withCut(baseScore * discoveryPenalty + ADJACENT_BLEED_BONUS - mainstreamPenalty, opts.passCut?.(artist.name))
 }
 
 /** The bleed's candidates: resolved artists keyed by input name, plus each name's first tag. */
@@ -669,30 +644,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 
   const passCut = await passCutPromise
 
-  // Local scorer — shared by the primary pool, the backfill reserve and the
-  // secondary pass so all three are ranked on the same scale.
-  const scoreCandidate = (artist: Artist, seedArtists: string[], src: string): ScoredArtist => {
-    const seedRelevance = Math.min(Math.sqrt(seedArtists.length) / Math.sqrt(6), 1)
-    const tier = tierMultiplier(artist.popularity, popularityCurve)
-    const discoveryPenalty = undergroundMode
-      ? Math.pow((100 - artist.popularity) / 100, 2)
-      : 1
-    const baseScore = tier * POPULARITY_WEIGHT + seedRelevance * RELEVANCE_WEIGHT
-    const mainstreamPenalty = artist.popularity > 50 ? ADVENTUROUS_MAINSTREAM_PENALTY : 0
-    const score = withCut(baseScore * discoveryPenalty - mainstreamPenalty, passCut?.(artist.name))
-    const sourceArtists = seedArtists.slice(0, 2)
-    return {
-      artist: { ...artist, topTracks: artist.topTracks ?? [] },
-      score,
-      why: {
-        sourceArtists,
-        genres: artist.genres.slice(0, 2),
-        friendBoost: [],
-        ...(sourceArtists.length > 0 && sourceArtists.every((n) => played.has(n.toLowerCase())) ? { played: true as const } : {}),
-      },
-      source: src,
-    }
-  }
+  const scoreCandidate = makeScorer({ popularityCurve, undergroundMode, passCut, played })
 
   const scored: ScoredArtist[] = filteredCandidates.map(({ artist, seedArtists }) =>
     scoreCandidate(artist, seedArtists, source)

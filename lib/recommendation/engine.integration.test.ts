@@ -573,6 +573,29 @@ describe("buildRecommendations — artists without a preview (#302)", () => {
   })
 })
 
+describe("buildRecommendations — the build's settings reach the scorer (#288)", () => {
+  /** Score of one warm artist (popularity 42, one seed) under the given settings. */
+  async function scoreOf(settings: { popularityCurve: number; undergroundMode?: boolean }) {
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: [artistsRow("00000000-0000-4000-8000-000000000001", "Warm0", { popularity: 42 })],
+    })
+    lf.similars.set("SeedA", similarRefs(["Warm0"]))
+    await (await buildRecommendations({ ...baseInput(), ...settings })).finish()
+    return cacheRows().find((r) => r.artist_data.name === "Warm0")!.score as number
+  }
+
+  it("a steeper popularity curve lowers the score", async () => {
+    const flat = await scoreOf({ popularityCurve: 0.95 })
+    expect(await scoreOf({ popularityCurve: 0.9 })).toBeLessThan(flat)
+  })
+
+  it("underground mode squares the obscurity into the score", async () => {
+    const plain = await scoreOf({ popularityCurve: 0.95 })
+    expect(await scoreOf({ popularityCurve: 0.95, undergroundMode: true })).toBeCloseTo(plain * 0.58 ** 2)
+  })
+})
+
 // ── #175 F17: writeScored fails safe when its cooldown read errors ──────────
 describe("buildRecommendations — writeScored cooldown read error (#175 F17)", () => {
   it("writes nothing (never nulls an existing seen_at) when the cooldown read fails", async () => {

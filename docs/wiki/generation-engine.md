@@ -109,7 +109,7 @@ far pool (step 10; always on).
    (`readTasteSignals`) and is shared by every soften run; the gather reuses the same
    thumbs-up, thumbs-down and saves reads.
    Then **rehydrate** from `artist_tracks_cache` via `PreviewStore`.
-8. **Score** (`scoreCandidate` / `tierMultiplier`) —
+8. **Score** (`makeScorer` / `tierMultiplier` in `score.ts`) —
    `k^popularity × 0.8 + seedRelevance × 0.2 − adventurousPenalty` (0.08 for every candidate
    with popularity > 50), where `k` comes from
    `users.fame_level` via `fameToEngine` (`lib/settings/fame.ts`). One scorer ranks the primary
@@ -214,7 +214,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `resolve-pools.ts` | blocking (36) / secondary (54) split; latency knobs |
 | `confirm-previews.ts` | iTunes playability confirm |
 | `cluster-cap.ts` | 25% per-genre diversity cap |
-| `scoring` (in engine) | `k^popularity` tier multiplier + relevance |
+| `score.ts` | the pure scoring: `tierMultiplier` (`k^popularity`), `makeScorer` (one build's scorer: tier + relevance, underground, pass cut, `played` label), `bleedScore` (far and adjacent picks) |
 | `window.ts` | weekly-stable seeds: `cacheWindowSeed`, `seededShuffle`, `sampleLikes`; and the plain `shuffle` |
 | `far-picks.ts` | the always-on far pool: outside-anchor + leftfield tag pickers, `fetchFarNames` (≤8 tag lookups), `loadListenedGenres` |
 | `gen-timing.ts` (+ `lib/metrics/api-call-counter.ts`) | instrumentation (`[gen-timing]` logs; `far=` far fetch wall-clock (so far, on a timeout) and `farWait=` bleed-step start until the far pool was ready or the wait budget ran out (`farTimeout=1`); `bleedTimeout=1` when the adjacent pool missed the same budget) |
