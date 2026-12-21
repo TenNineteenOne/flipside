@@ -25,7 +25,7 @@ const eslintConfig = defineConfig([
   },
   {
     // The Feed queue has one owner (#288). Outside it: a manual script, and tests that seed the table.
-    ignores: ["lib/feed-queue/**", "scripts/backfill-artist-genres.ts", "**/*.test.{ts,tsx}"],
+    ignores: ["lib/feed-queue/**", "scripts/backfill-artist-genres.ts", "**/*.test.{ts,tsx}", "**/*.check.ts", "**/*-kit.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",

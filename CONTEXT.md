@@ -52,7 +52,7 @@
 
 - **Feed queue**: the artists chosen for one user, with their state (`recommendation_cache`, one row per user and
   artist). A row is *waiting* (unseen, not expired: "live"), *expired*, *met* (rated or saved) or *dismissed*.
-  Owned by ONE module, `FeedQueue` (`lib/feed-queue/`); ESLint refuses the table's name elsewhere in the app.
+  Owned by ONE module, `FeedQueue` (`lib/feed-queue/`); ESLint refuses the table's name as a plain string elsewhere in the app.
 - **Feed list**: the up to 20 artists on the current Feed, in order: a selection from the queue
   (`users.feed_artist_ids`). A rated artist keeps its place, and so does one that expired.
 - **Reserve**: the waiting artists that are not on the Feed list. The list fills up from here.
