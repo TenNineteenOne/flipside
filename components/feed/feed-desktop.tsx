@@ -4,11 +4,11 @@ import "./feed.css"
 import { useEffect, useRef } from "react"
 import { Bookmark, Heart, Pause, Play } from "lucide-react"
 import { MiniPlayer } from "@/components/player/mini-player"
-import { Art, artistVar, CardActions, EndState, LoadMore, TrackList, VERDICT } from "@/components/feed/feed-parts"
+import { Art, artistVar, CardActions, EndState, LoadMore, Segments, TrackList, WhyLine, type FeedLayoutProps } from "@/components/feed/feed-parts"
 import { QueueColumns } from "@/components/feed/feed-skeleton"
 import { ShellSlot } from "@/components/shell/shell-context"
 import { artworkFor } from "@/lib/feed/artwork"
-import { listSeparator, whyParts, whyText } from "@/lib/feed/card-copy"
+import { whyParts, whyText } from "@/lib/feed/card-copy"
 import { useLeaving } from "@/lib/hooks/use-leaving"
 import { useReducedMotion } from "@/lib/hooks/use-reduced-motion"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
@@ -21,22 +21,7 @@ const rowKey = (a: CardArtist) => a.id
  * area (the `shell-fill` class opts out of the 520px column; see shell.css).
  * Presentation only: every decision goes through the triage hook.
  */
-interface FeedDesktopProps {
-  triage: FeedTriage
-  /** "Load more artists" (FeedClient's generate-more flow) and its in-flight state. */
-  onLoadMore: () => void
-  generating: boolean
-  /** The weekly challenge strip (FeedClient's Suspense slot), shown in the header's Load more row. */
-  challenge?: React.ReactNode
-  /** The Spotify playlist strip, above the challenge. */
-  playlist?: React.ReactNode
-  /** The playlist's link, for the last page. */
-  playlistLink?: React.ReactNode
-  /** Called once this layout is mounted (FeedClient enables the keyboard shortcuts then). */
-  onShown?: (layout: "phone" | "tablet" | "desktop") => void
-}
-
-export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlistLink, challenge, onShown }: FeedDesktopProps) {
+export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlistLink, challenge, onShown }: FeedLayoutProps) {
   useEffect(() => onShown?.("desktop"), [onShown])
   const { visible, selected, selectedId, signals, remaining, total, tuning } = triage
   // Less/dismissed rows fade and slide out (feed.css, .ev-row[data-leaving]); the list then closes up.
@@ -79,9 +64,7 @@ export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlist
           </div>
           <div className="ev-progress" aria-label={`${remaining} of ${total} left`}>
             <ol className="ev-strip" aria-hidden style={{ "--n": triage.ids.length } as React.CSSProperties}>
-              {triage.ids.map((id) => (
-                <li key={id} className="ev-seg" data-v={VERDICT[signals.get(id) ?? ""] ?? "none"} data-sel={id === selectedId || undefined} />
-              ))}
+              <Segments triage={triage} />
             </ol>
           </div>
           {playlist}
@@ -171,7 +154,6 @@ export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlist
 function FocusCard({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
   const tracks = a.topTracks
   const canPlay = tracks.some((t) => t.previewUrl)
-  const why = whyParts(a.why)
   const art = artworkFor({ imageUrl: a.imageUrl, topTracks: tracks })
 
   return (
@@ -184,14 +166,7 @@ function FocusCard({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
             {a.genres.length > 0 && <p className="ev-card-genres">{a.genres.join(" · ")}</p>}
           </div>
         </div>
-        {why && (
-          <p className="ev-card-why" data-far={why.far}>
-            {why.lead}
-            {why.names.length > 0
-              ? why.names.map((n, i) => <span key={n}>{listSeparator(i, why.names.length)}<strong>{n}</strong></span>)
-              : why.genres.join(", ")}
-          </p>
-        )}
+        <WhyLine why={a.why} className="ev-card-why" />
       </div>
 
       <CardActions a={a} triage={triage} />

@@ -111,7 +111,7 @@ describe("LoadMore", () => {
 
   it("does nothing when clicked while generating, nor does the top bar's icon", async () => {
     const { LoadMore } = await import("./feed-parts")
-    const { TopBarProgress } = await import("./feed-snap")
+    const { TopBarProgress } = await import("./feed-bars")
     const triage = { ids: [], signals: new Map() } as unknown as FeedTriage
     const button = (el: unknown): ReactElement<{ onClick?: () => void }> | undefined =>
       Array.isArray(el) ? el.map(button).find(Boolean)

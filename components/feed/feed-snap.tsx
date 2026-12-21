@@ -1,26 +1,15 @@
 "use client"
 
 import "./feed.css"
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react"
-import { RefreshCw } from "lucide-react"
-import { EndState, VERDICT } from "@/components/feed/feed-parts"
+import { useCallback, useEffect, useRef } from "react"
+import { EndState, type FeedLayoutProps } from "@/components/feed/feed-parts"
+import { PlayerBar, TopBarProgress } from "@/components/feed/feed-bars"
 import { SnapCard } from "@/components/feed/snap-card"
-import { MiniPlayer, useSuppressFloatingPlayer } from "@/components/player/mini-player"
-import { ShellSlot } from "@/components/shell/shell-context"
-import { useAudio } from "@/lib/audio-context"
-import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
 
 /** Fallback for browsers without `scrollend` (Safari), or when no scroll was needed: how long to wait for one to start. */
 const SCROLL_GUARD_MS = 900
 /** No scroll event for this long: the scroll is over. A long one (Rate the rest: the whole queue) outlasts SCROLL_GUARD_MS. */
 const SCROLL_IDLE_MS = 150
-/** Too short for the cards' preview rows at any width (feed.css hides them): keep in step with the ev-page rules there. */
-const NO_ROWS = "(height < 400px)"
-const subscribeNoRows = (cb: () => void) => {
-  const m = matchMedia(NO_ROWS)
-  m.addEventListener("change", cb)
-  return () => m.removeEventListener("change", cb)
-}
 /** data-id of the end-of-queue page (artist ids are UUIDs). */
 const END = "__end"
 
@@ -33,22 +22,7 @@ const END = "__end"
  * change (a decision's advance, J/K, undo, an append after the end) scrolls
  * its page into view. When nothing is left, a final page holds the end state.
  */
-interface FeedSnapProps {
-  triage: FeedTriage
-  /** "Load more artists" on the end page, and its in-flight state. */
-  onLoadMore: () => void
-  generating: boolean
-  /** The weekly challenge strip (FeedClient's Suspense slot), shown under the header. */
-  challenge?: React.ReactNode
-  /** The Spotify playlist strip, above the challenge. */
-  playlist?: React.ReactNode
-  /** The playlist's link, for the last page. */
-  playlistLink?: React.ReactNode
-  /** Called once this layout is mounted (FeedClient enables the keyboard shortcuts then). */
-  onShown?: (layout: "phone" | "tablet" | "desktop") => void
-}
-
-export function FeedSnap({ triage, onLoadMore, generating, playlist, playlistLink, challenge, onShown }: FeedSnapProps) {
+export function FeedSnap({ triage, onLoadMore, generating, playlist, playlistLink, challenge, onShown }: FeedLayoutProps) {
   useEffect(() => onShown?.("phone"), [onShown])
   const { ids, selectedId } = triage
   /** The page that should be in view: the selected artist, else the end page (always last, so Load more is always reachable). */
@@ -175,55 +149,4 @@ export function FeedSnap({ triage, onLoadMore, generating, playlist, playlistLin
       <PlayerBar triage={triage} />
     </div>
   )
-}
-
-/* ---- pieces shared by the phone (Snap) and tablet feeds ---- */
-
-/**
- * The segment strip and Load more in the shell top bar. Phones: wordmark, strip, Load more, avatar in
- * one row. Tablets: Regenerate in the bar, the strip as its second row. Load more is a regenerate icon
- * below 600px wide ("Regenerate" text from 600px); aria-disabled (focus stays) while generating, like
- * LoadMore, with the icon spinning.
- */
-export function TopBarProgress({ triage, onLoadMore, generating, phone = false }: {
-  triage: FeedTriage; onLoadMore: () => void; generating: boolean; phone?: boolean
-}) {
-  const strip = (
-    <ol className="ev-feed ev-m-strip" aria-hidden>
-      {triage.ids.map((id) => (
-        <li key={id} className="ev-seg" data-v={VERDICT[triage.signals.get(id) ?? ""] ?? "none"} data-sel={id === triage.selectedId || undefined} />
-      ))}
-    </ol>
-  )
-  const more = (
-    <button
-      type="button"
-      className="ev-btn ev-regen ev-m-more"
-      onClick={generating ? undefined : onLoadMore}
-      aria-disabled={generating || undefined}
-      aria-label={generating ? "Generating…" : "Regenerate"}
-    >
-      <RefreshCw size={18} strokeWidth={2} aria-hidden />
-      <span className="ev-m-more-text" aria-hidden>{generating ? "Generating…" : "Regenerate"}</span>
-    </button>
-  )
-  if (phone) return <ShellSlot name="top"><span className="ev-feed ev-m-topbar" data-phone>{strip}{more}</span></ShellSlot>
-  return (
-    <>
-      <ShellSlot name="top"><span className="ev-feed ev-m-topbar">{more}</span></ShellSlot>
-      <ShellSlot name="topSub">{strip}</ShellSlot>
-    </>
-  )
-}
-
-/**
- * The small player bar, shown while the loaded track (playing or paused) is not the selected
- * artist's, or the page is too short for preview rows (phones in landscape: the bar is then the
- * only pause control); the floating pill stays hidden while these feeds are mounted.
- */
-export function PlayerBar({ triage }: { triage: FeedTriage }) {
-  useSuppressFloatingPlayer()
-  const noRows = useSyncExternalStore(subscribeNoRows, () => matchMedia(NO_ROWS).matches, () => false)
-  const show = !!useAudio().currentTrack && (noRows || triage.nowPlayingArtist?.id !== triage.selectedId)
-  return show ? <div className="ev-m-mini"><MiniPlayer docked /></div> : null
 }

@@ -68,7 +68,6 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
   // the first newly arrived undecided artist is selected.
   // END_PAGE: the phone end page is in view; it holds even while artists are unrated (no snap back).
   const selectedId = chosenId === END_PAGE ? null : reconcileSelection(ids, signals, chosenId)
-  const [lastPlan, setLastPlan] = useState<Plan | null>(null)
 
   const current = audio.currentTrack
   // The artist this hook last started a track for (shared track ids: see nowPlayingArtistId).
@@ -203,7 +202,6 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
         const next = byId.get(plan.audio.artistId)
         if (next) playArtist(next)
       } else if (plan.audio.kind === "pause") pause()
-      setLastPlan(plan)
       const shown = plan.message ? notify(plan.message, plan.undo) : null
       // The request failed and the verdict rolled back (useArtistFeedback toasts the error): this
       // decision's "… Undo" toast would describe something that did not happen, so it goes, with its undo.
@@ -293,9 +291,7 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
     /** Every loaded artist by id. */
     byId,
     signals,
-    setSignal,
     savedIds,
-    toggleSave,
     selectedId,
     selected: selectedId ? byId.get(selectedId) ?? null : null,
     select: setSelectedId,
@@ -313,7 +309,6 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
     togglePlay,
     playTrack,
     judge,
-    lastPlan,
     undoLast,
     save,
     musicPlatform,

@@ -4,9 +4,8 @@ import "./feed.css"
 import { useRef, useState } from "react"
 import { motion, useMotionValue, useReducedMotion, useTransform, type PanInfo } from "framer-motion"
 import { Heart, Pause, Play, ThumbsDown, X } from "lucide-react"
-import { Art, artistVar, CardActions, TrackList, VERDICT } from "@/components/feed/feed-parts"
+import { Art, artistVar, CardActions, TrackList, VERDICT, WhyLine } from "@/components/feed/feed-parts"
 import { artworkFor } from "@/lib/feed/artwork"
-import { listSeparator, whyParts } from "@/lib/feed/card-copy"
 import { SWIPE_THRESHOLD, swipeDirection } from "@/lib/feed/swipe"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
@@ -63,7 +62,6 @@ export function SnapCard({ a, triage, eager = false, enter = false }: {
   enter?: boolean
 }) {
   const tracks = a.topTracks
-  const why = whyParts(a.why)
   const art = artworkFor({ imageUrl: a.imageUrl, topTracks: tracks })
 
   const playable = tracks.some((t) => t.previewUrl)
@@ -113,14 +111,7 @@ export function SnapCard({ a, triage, eager = false, enter = false }: {
       </div>
 
       <div className="ev-m-info">
-        {why && (
-          <p className="ev-m-why" data-far={why.far}>
-            {why.lead}
-            {why.names.length > 0
-              ? why.names.map((n, i) => <span key={n}>{listSeparator(i, why.names.length)}<strong>{n}</strong></span>)
-              : why.genres.join(", ")}
-          </p>
-        )}
+        <WhyLine why={a.why} className="ev-m-why" />
         <CardActions a={a} triage={triage} />
         {playable ? (
           <TrackList a={a} triage={triage} tracks={tracks} />
