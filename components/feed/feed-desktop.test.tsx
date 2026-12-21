@@ -20,7 +20,7 @@ function artist(id: string, name: string, imageUrl: string | null = `https://is1
     popularity: 40,
     artistColor: null,
     why: { sourceArtists: ["Khruangbin"], genres: [] },
-    topTracks: [],
+    topTracks: [{ id: `${id}1`, spotifyTrackId: null, name: `Song ${id}`, previewUrl: `https://audio.example.com/${id}.m4a`, durationMs: 200_000, albumName: "Album", albumImageUrl: null, source: "itunes" }],
   }
 }
 
@@ -80,7 +80,7 @@ describe("FeedDesktop server render", () => {
     expect(html).not.toContain('class="ev-cols"')
   })
 
-  it("an artist with no image and no tracks shows the letter panel, not an image", () => {
+  it("an artist with no image and no album art shows the letter panel, not an image", () => {
     const html = render([artist("z", "zola jesus", null)])
     expect(html).toMatch(/class="ev-card-art ev-letter" style="background:#[0-9a-f]{6};color:#(ffffff|14121a)" aria-hidden="true">Z</)
     expect(html).not.toContain("<img")
