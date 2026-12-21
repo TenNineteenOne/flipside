@@ -18,14 +18,11 @@ import { FeedQueue, type LiveRow } from "."
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
 import { POST as generate } from "@/app/api/recommendations/generate/route"
 import { POST as save } from "@/app/api/saves/route"
-import { loadStats } from "@/app/(app)/stats/stats-data"
 import { extractArtistColor } from "@/lib/colour-extraction"
 import { dbError } from "@/lib/errors"
-import { getHistoryPage } from "@/lib/history/query"
-import { isEligibleForCooldown, preloadExclusionRows } from "@/lib/recommendation/exclusions"
+import { isEligibleForCooldown } from "@/lib/recommendation/exclusions"
 import { loadFeed } from "@/lib/recommendation/feed-list"
 import { dropOldQueue, isFullBuild, restoreOldQueue, runColorPass } from "@/lib/recommendation/refresh-feed"
-import { loadPassCut } from "@/lib/recommendation/pass-cut"
 import type { ScoredArtist } from "@/lib/recommendation/types"
 import { onTasteChanged } from "@/lib/taste-change"
 
@@ -61,23 +58,11 @@ const oldQueue = (userId: string) => {
     const stamp = await dropOldQueue(db, userId, since)
     return { settle: async () => { if (!(await isFullBuild(db, userId, since))) await restoreOldQueue(db, userId, stamp) } }
   }
-  const exclusionReads = async () => {
-    const { seen, skipped, ...others } = preloadExclusionRows(db, userId) // starts all six reads at once
-    await Promise.all(Object.values(others))
-    return { seen: await seen, skipped: await skipped }
-  }
   return {
     load: (o?: { keep?: boolean }) => loadFeed(db, userId, o),
     isFull: async () => {
       const res = await call(generate, "POST", "/api/recommendations/generate")
       return { full: res.status === 429, failed: vi.mocked(console.error).mock.calls.some((c) => String(c[0]).includes("failed to check queue limit")) }
-    },
-    metIds: async () => ids((await exclusionReads()).seen),
-    metCount: async () => (await loadStats(db, userId)).totalDiscovered,
-    dismissed: async () => ids((await exclusionReads()).skipped),
-    metPage: async (p: { offset: number; limit: number }) => {
-      const { history, hasMore } = await getHistoryPage(db, userId, p)
-      return { rows: history.map((h) => [h.artist_id, h.artist_data.name, h.score, h.why, h.signal === "dismissed"] as unknown[]), hasMore }
     },
     writer: (source: string): Writer => oldWriter(db, userId, source, isEligibleForCooldown),
     replaceNow: drop,
@@ -103,13 +88,6 @@ const newQueue = (userId: string): Queue => {
       const { full, error } = await q.isFull()
       return { full, failed: !!error }
     },
-    metIds: async () => ids(await q.met(new Date(Date.now() - 7 * DAY))),
-    metCount: async () => (await q.met()).data.length,
-    dismissed: async () => ids(await q.dismissed()),
-    metPage: async (p) => {
-      const { rows, hasMore } = await q.metPage(p)
-      return { rows: rows.map((r) => [r.artist_id, (r.artist_data as { name: string }).name, r.score, r.why, !!r.skip_at]), hasMore }
-    },
     writer: (source) => q.writer(source),
     replaceNow: (since) => q.replaceNow(since),
     replaceIfFull: (since) => q.replaceIfFull(since),
@@ -134,8 +112,6 @@ async function colours(db: ReturnType<typeof countingClient>, rows: LiveRow[]) {
   }
   return out
 }
-
-const ids = (read: { data: { artist_id: string }[] | null; error?: { message: string } | null }) => ({ artists: (read.data ?? []).map((r) => r.artist_id), error: read.error?.message ?? null })
 
 // ── The comparison ───────────────────────────────────────────────────────────
 
@@ -259,62 +235,6 @@ describe("isFull", () => {
     expect(r.answer.value).toEqual({ full: specs.length === 64, failed: !!failing })
   })
   it("F5: rows that Underground only hides count", async () => void (await parity({ fields: { fame_level: 0 }, seed: seeded(many(60, () => ({ pop: 70 }))), run: (q) => q.isFull(), only, logs: false })))
-})
-
-describe("met, dismissed, metPage", () => {
-  const seen = (r: Req) => r.table === CACHE && r.method === "GET" && /seen_at=/.test(r.query)
-  const skipped = (r: Req) => r.table === CACHE && r.method === "GET" && /skip_at=not/.test(r.query)
-  /** 7 days less 5 minutes, and 5 minutes more. */
-  const EDGE: Spec[] = [7, 90].flatMap((d) => [-5, 5].map((m) => ({ key: `${d}d${m}`, minutes: true, expires: 30 * DAYM, created: -d * DAYM - m, seen: -d * DAYM - m })))
-  /** The database orders these by row id, which is random: named, and sorted. */
-  const named = (u: U, r: { artists: string[]; error: unknown }) => ({ ...r, artists: r.artists.map((id) => Object.keys(u.ids).find((k) => u.ids[k] === id)).sort() })
-
-  it("met in 7 days: both sides of the edge", async () => {
-    const r = await parity({ seed: seeded([...STATES, ...EDGE]), run: async (q, u) => named(u, await q.metIds()), only: seen })
-    expect(r.answer.value.artists).toEqual(["7d-5", "met"])
-  })
-  it("met at any time", async () => {
-    const r = await parity({ seed: seeded([...STATES, ...EDGE]), run: (q) => q.metCount(), only: seen })
-    expect(r.answer.value).toBe(7)
-  })
-  it("met in 90 days gives the dates the pass-cut read, one `not null` filter apart", async () => {
-    const u = await newUser()
-    await seedRows(u, [...STATES, ...EDGE])
-    await admin.from("feedback").insert({ user_id: u.id, artist_id: u.ids.met, signal: "thumbs_down" })
-    const query = () => kit.requests.filter(seen).at(-1)!.query.replace(/select=[^&]*&/, "").replace(/T[\d:.]+Z/, "")
-    const pre = preloadExclusionRows(countingClient(), u.id)
-    await Promise.all(Object.values(pre))
-    await loadPassCut(countingClient(), u.id, pre)
-    const old = query()
-    const { data } = await new FeedQueue(countingClient(), u.id).met(new Date(Date.now() - 90 * DAY))
-    expect(query().replace("seen_at=not.is.null&", "")).toBe(old)
-    expect(data.length).toBe(6)
-    expect(data.every((r) => r.seen_at)).toBe(true)
-  })
-  it("dismissed", async () => {
-    const r = await parity({ seed: seeded(STATES), run: async (q, u) => named(u, await q.dismissed()), only: skipped })
-    expect(r.answer.value.artists).toEqual(["dismissed", "skipOnly"])
-  })
-
-  it.each([["met", false], ["met", true], ["dismissed", false], ["dismissed", true]])("%s pages 1100 rows; second page failing: %s", async (which, failing) => {
-    const r = await parity({
-      seed: seeded(Array.from({ length: 1100 }, (_, i): Spec => ({ key: `r${i}`, seen: -1, skip: -1 }))),
-      run: async (q) => {
-        if (failing) fail({ table: CACHE, method: "GET", has: "id=gt." })
-        const { artists, error } = await (which === "met" ? q.metIds() : q.dismissed())
-        return { n: artists.length, error }
-      },
-      only: which === "met" ? seen : skipped,
-      logs: false, // the old side starts the other exclusion reads too
-    })
-    expect(r.answer.value).toEqual(failing ? { n: 1000, error: "injected failure" } : { n: 1100, error: null })
-  })
-
-  const page = (r: Req) => r.table === CACHE
-  it.each([[0, 2], [2, 2], [2, 3], [0, 5], [5, 5]])("metPage offset %i limit %i", async (offset, limit) =>
-    void (await parity({ seed: seeded([...STATES, { key: "m1", seen: -3 }, { key: "m2", seen: -2 }]), run: (q) => q.metPage({ offset, limit }), only: page })))
-  it("metPage throws on a failed read", async () =>
-    void (await parity({ seed: seeded(STATES), run: (q) => (fail({ table: CACHE, method: "GET" }), q.metPage({ offset: 0, limit: 5 })), only: page })))
 })
 
 describe("writer", () => {

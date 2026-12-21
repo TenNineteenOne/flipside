@@ -1,4 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/server"
+import { FeedQueue } from "@/lib/feed-queue"
 import { liftArtistColor } from "@/lib/cards/card-artist"
 
 export interface HistoryEntry {
@@ -36,18 +37,7 @@ export async function getHistoryPage(
   userId: string,
   { offset, limit }: { offset: number; limit: number }
 ): Promise<{ history: HistoryEntry[]; hasMore: boolean }> {
-  const { data: seenRaw, error: seenErr } = await supabase
-    .from("recommendation_cache")
-    .select("artist_id, artist_data, score, why, seen_at, skip_at")
-    .eq("user_id", userId)
-    .not("seen_at", "is", null)
-    .order("seen_at", { ascending: false })
-    .range(offset, offset + limit)
-
-  if (seenErr) throw seenErr
-
-  const hasMore = (seenRaw ?? []).length > limit
-  const seen = (seenRaw ?? []).slice(0, limit)
+  const { rows: seen, hasMore } = await new FeedQueue(supabase, userId).metPage({ offset, limit })
   const seenArtistIds = seen.map((r) => r.artist_id)
 
   if (seenArtistIds.length === 0) {

@@ -1,4 +1,5 @@
 import type { createServiceClient } from "@/lib/supabase/server"
+import { FeedQueue } from "@/lib/feed-queue"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
@@ -30,21 +31,14 @@ export interface StatsData {
  * rows.
  */
 export async function loadStats(supabase: SupabaseClient, userId: string): Promise<StatsData> {
-  const ids = (table: "recommendation_cache" | "saves", seenOnly = false) =>
-    readAllRows<{ id: string; artist_id: string }>(() => {
-      let q = supabase.from(table).select("id, artist_id").eq("user_id", userId)
-      if (seenOnly) q = q.not("seen_at", "is", null)
-      return q
-    })
-
   // One feedback read (every row, incl. un-thumbed) feeds Discovered, the
   // like/dislike counts and the liked ids, instead of four separate reads.
   const [seenRows, feedbackRows, savedRows] = await Promise.all([
-    ids("recommendation_cache", true),
+    new FeedQueue(supabase, userId).met(),
     readAllRows<{ id: string; artist_id: string; signal: string; deleted_at: string | null }>(() =>
       supabase.from("feedback").select("id, artist_id, signal, deleted_at").eq("user_id", userId),
     ),
-    ids("saves"),
+    readAllRows<{ id: string; artist_id: string }>(() => supabase.from("saves").select("id, artist_id").eq("user_id", userId)),
   ])
 
   // A failed read must not render as a smaller number: throw to the (app) error boundary.

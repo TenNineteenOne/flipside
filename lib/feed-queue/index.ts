@@ -21,6 +21,8 @@ import { readAllRows } from "@/lib/supabase/read-all-rows"
 import type { createServiceClient } from "@/lib/supabase/server"
 import { expiryFrom, QueueWriter } from "./writer"
 
+export { COOLDOWN_DAYS } from "./writer"
+
 type ServiceClient = ReturnType<typeof createServiceClient>
 
 /** Fewer artists than this is a build that a Last.fm or iTunes outage cut short, not a new Feed or playlist. */
