@@ -110,8 +110,10 @@ function deezerAnswer(url, res) {
   const path = url.pathname
   const search = url.searchParams
   const key = path === "/search/artist" ? `/search/artist?q=${encodeURIComponent(search.get("q") ?? "")}&limit=5` : /^\/artist\/\d+\/top$/.test(path) ? `${path}?limit=5` : path
-  const hit = deezer[key]
-  if (!hit) return refuse(res, `deezer ${path}${url.search}`)
+  const raw = deezer[key]
+  if (!raw) return refuse(res, `deezer ${path}${url.search}`)
+  // Recorded preview links expired minutes after the recording; a real answer carries a token ~15 min ahead, so the app's link cache path runs.
+  const hit = JSON.parse(JSON.stringify(raw).replace(/exp=\d+/g, `exp=${Math.floor(Date.now() / 1000) + 900}`))
   if (/\/top$/.test(path)) return json(res, 200, { ...hit, data: hit.data.slice(0, Number(search.get("limit") ?? 5)) })
   json(res, 200, hit)
 }

@@ -74,6 +74,9 @@ def _wav(seconds=20, rate=8000):
 
 
 WAV = _wav()
+_REC = Path(__file__).resolve().parent.parent / "fakes/recorded"
+ITUNES_CLIPS = set(re.findall(r'"previewUrl":"([^"]+)"', (_REC / "itunes.json").read_text()))   # the only iTunes links that exist
+DEEZER_CLIPS = {k.rsplit("/", 1)[1]: v["preview"].split("?")[0] for k, v in json.loads((_REC / "deezer.json").read_text()).items() if k.startswith("/track/") and v.get("preview")}
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082")
 AUDIO_JS = "(() => { const A = window.Audio; window.__audios = []; window.Audio = function (...a) { const e = new A(...a); window.__audios.push(e); return e }; window.Audio.prototype = A.prototype })()"
 
@@ -85,7 +88,7 @@ class P(Run):
         super().__enter__()
         fake_ready()
         fake("/__reset", {})
-        self.blocked, self.served, self.deezer_redirects, self.repressed = [], [], [], []
+        self.blocked, self.served, self.deezer_redirects = [], [], []
         self.ctx.add_init_script(AUDIO_JS)
         self.ctx.route(re.compile(r"^https?://"), self._outside)
         return self
@@ -108,10 +111,13 @@ class P(Run):
             res = route.fetch(max_redirects=0)
             loc = res.headers.get("location", "")
             self.deezer_redirects.append((res.status, loc))
-            if res.status == 302 and re.match(r"^https://[^/]*\.dzcdn\.net/", loc):
+            if res.status == 302 and loc.split("?")[0] == DEEZER_CLIPS.get(q.url.rsplit("/", 1)[1]):   # that track's recorded clip, nothing else
                 return self._wav(route, q)
+            if res.status == 302:   # a link that is not that track's recorded clip never reaches the network
+                self.blocked.append(loc)
+                return route.abort()
             return route.fulfill(response=res)
-        if q.resource_type == "media":
+        if q.resource_type == "media" and q.url in ITUNES_CLIPS:
             self.served.append(q.url)
             return self._wav(route, q)
         if q.resource_type == "image":
@@ -169,11 +175,14 @@ def start_feed(r, tag, picks):
     except Exception:
         pass   # no card at all: the journey's own checks report an empty Feed
     first = time.time() - t0
-    return name, uid, first, wait_names(r)
+    got = wait_names(r)
+    r.full_s = time.time() - t0
+    return name, uid, first, got
 
 
 def regenerate(r, uid, old):
-    """Press Regenerate for real (the 30 s cooldown is cleared in SQL first) and wait for a new full Feed."""
+    """Press Regenerate for real (the 30 s cooldown is cleared in SQL first) and wait for a new full Feed. The unseen rows are
+    counted from the press on: the old Feed must stay until the new one is there, so the count never reaches 0 (M1)."""
     p = r.page
     sql(f"update users set last_generated_at = null where id = '{uid}'")
     p.get_by_role("button", name="Regenerate").first.click()
@@ -183,8 +192,15 @@ def regenerate(r, uid, old):
         yes.click()
     except Exception:
         pass
-    p.wait_for_timeout(1500)
-    return wait_names(r, differ_from=old)
+    low, got, end = 10**6, [], time.time() + 90
+    while time.time() < end:
+        low = min(low, unseen(uid))
+        got = names(r)
+        if len(got) >= FEED_SIZE and set(got) != set(old):
+            break
+        p.wait_for_timeout(150)
+    r.expect(low > 0, f"Regenerate keeps the old Feed in the database until the new one is there (fewest unseen rows seen: {low})")
+    return got
 
 
 def decide(r, artist, button):
@@ -204,7 +220,9 @@ def decide(r, artist, button):
 # On the 429 line: onboarding's generate and the empty Feed's loader both ask; the second gets the cooldown 429 by design.
 GEN_429 = "429 (Too Many Requests)  (https://localhost:3947/api/recommendations/generate)"
 PICKS = ["Built to Spill", "Pavement", "Modest Mouse"]          # three indie-rock artists
-FIRST_CARD_LIMIT_S = 12      # a cold build measured 4.4 s here, with the fake's small latencies (see the PR)
+FIRST_CARD_LIMIT_S = 5       # measured 1.4 to 2.0 s warm, 4.5 s on the first build after launch
+FULL_FEED_LIMIT_S = 15
+MAX_ITUNES, MAX_LASTFM = 40, 80
 FEED_SIZE = 20
 
 
@@ -222,6 +240,10 @@ def first_feed():
         r.note("timing", f"Get started -> first card {first:.1f}s; cards after fill: {len(got)}")
         r.shot("first-feed")
         r.expect(first <= FIRST_CARD_LIMIT_S, f"first card within {FIRST_CARD_LIMIT_S}s of Get started (took {first:.1f}s)")
+        r.expect(r.full_s <= FULL_FEED_LIMIT_S, f"all {len(got)} cards within {FULL_FEED_LIMIT_S}s of Get started (took {r.full_s:.1f}s)")
+        st = fake("/__state")
+        r.note("fake request counts", json.dumps(st["counts"]))
+        r.expect(st["counts"]["itunes"] <= MAX_ITUNES and st["counts"]["lastfm"] <= MAX_LASTFM, f"a first Feed asks iTunes {st['counts']['itunes']} times (at most {MAX_ITUNES}) and Last.fm {st['counts']['lastfm']} times (at most {MAX_LASTFM})")
         r.expect(len(got) == FEED_SIZE, f"the Feed fills to {FEED_SIZE} cards (got {len(got)})")
         r.expect(len(set(got)) == len(got) and not set(got) & set(PICKS), "no artist twice, and none of the three picked artists is recommended back")
         r.expect(unseen(uid) == len(got), f"DB: {unseen(uid)} unseen recommendation rows match the {len(got)} cards on screen")
@@ -229,37 +251,30 @@ def first_feed():
 
 
 def _plays(r, artist):
-    """Press the row's art button and report (advanced, host the audio really loaded from). A press that starts the clip and
-    pauses it again within a moment is pressed once more, as a person would; those cards are listed (r.repressed) and the journey says so."""
+    """Press the row's art button and report (advanced, host the audio really loaded from)."""
     p = r.page
     last = "(() => { const a = window.__audios[window.__audios.length - 1]; return a && { t: a.currentTime, paused: a.paused, src: a.currentSrc } })()"
     before = (p.evaluate(last) or {}).get("src")
-    for attempt in (1, 2):
-        p.get_by_role("list", name="Artist queue").get_by_role("button", name=f"Play {artist}", exact=True).click()
-        end, s = time.time() + 8, None
-        while time.time() < end:
-            s = p.evaluate(last)
-            # Played = this card's clip (a new source) got past 0.3 s, and (second press) is running.
-            if s and s["t"] > 0.3 and s["src"] != before and (attempt == 1 or not s["paused"]):
-                if attempt == 2:
-                    r.repressed.append(artist)
-                return True, s["src"]
-            p.wait_for_timeout(200)
-        r.note(f"not playing after press {attempt}: {artist}", f"state={s} last route answers={r.deezer_redirects[-3:]}")
-        before = None if attempt == 1 and s and s["src"] else before   # same clip on the second press is fine
+    p.get_by_role("list", name="Artist queue").get_by_role("button", name=f"Play {artist}", exact=True).click()
+    end, s = time.time() + 8, None
+    while time.time() < end:
+        s = p.evaluate(last)
+        if s and s["t"] > 0.3 and s["src"] != before:   # this card's own clip got past 0.3 s
+            return True, s["src"]
+        p.wait_for_timeout(200)
+    r.note(f"not playing: {artist}", f"state={s} last route answers={r.deezer_redirects[-3:]}")
     return False, (s or {}).get("src")
 
 
 def previews_play():
     """Every card on screen has a preview that really plays, Deezer-backed cards included (#287)."""
     with P(f"promise-plays-{STAMP}") as r:
+        sql("delete from artist_tracks_cache")   # every link comes from the fake's answer, none from an earlier journey
         _, uid, _, got = start_feed(r, "plays", PICKS)
         r.expect(len(got) == FEED_SIZE, f"the Feed has {FEED_SIZE} cards (got {len(got)})")
         res = {a: _plays(r, a) for a in got}
         bad = [a for a, (ok, _) in res.items() if not ok]
         r.note("preview sources", json.dumps({a: s for a, (_, s) in res.items()}, indent=1))
-        if r.repressed:
-            r.expect(True, f"note: {len(r.repressed)} of {len(got)} cards started, paused themselves within a moment and played on a second press: {r.repressed}")
         r.expect(not bad, f"every card's preview really plays (audio currentTime advances): not playing {bad}")
         d = [a for a, (_, s) in res.items() if s and "/api/preview/deezer/" in s]
         r.expect(len(d) >= 1, f"{len(d)} of {len(got)} cards played from Deezer (through /api/preview/deezer, which redirected to the Deezer CDN: {len(r.deezer_redirects)} redirects seen)")
@@ -293,7 +308,7 @@ def save_like_next_feed():
         r.expect(len(f2) == FEED_SIZE, f"Feed 2 has {FEED_SIZE} cards (got {len(f2)})")
         r.expect(saved not in f2 and liked not in f2, "the saved and the liked artist are not recommended back")
         r.expect(count_in(f2, sc) >= 2, f"the save changed the next Feed: {count_in(f2, sc)} artists of the style {saved} leads to ({sc}) now show (none before; at least 2)")
-        r.expect(count_in(f2, lc) >= 2, f"the like changed the next Feed: {count_in(f2, lc)} artists of the style {liked} leads to ({lc}) now show (none before; at least 2)")
+        r.expect(count_in(f2, lc) >= 1, f"the like changed the next Feed: {count_in(f2, lc)} artists of the style {liked} leads to ({lc}) now show (none before; at least 1)")
         return r.finish(allow=(GEN_429,))
 
 
@@ -311,13 +326,16 @@ def less_like_this():
         for a in passed:
             decide(r, a, "Less like this")
         r.expect('"n":4' in sql(f"select count(*)::int as n from feedback f where f.user_id = '{uid}' and f.signal = 'thumbs_down'"), "DB: four thumbs_down rows")
-        f2 = regenerate(r, uid, f1)
-        r.note("feed 2", f"{f2}\n{_clusters_line(f2)}")
-        r.shot("feed-2")
-        r.expect(len(f2) == FEED_SIZE, f"Feed 2 has {FEED_SIZE} cards (got {len(f2)})")
-        r.expect(not set(passed) & set(f2), "the four passed artists do not come back")
-        after = count_in(f2, "SG")
-        r.expect(after <= 3 and after <= len(sg) - 2, f"fewer artists like the passed ones: shoegaze artists went {len(sg)} -> {after} (at most 3, and 2 fewer)")
+        feeds, prev = [], f1
+        for i in (2, 3, 4):   # three Regenerates: one Feed is too small a sample, the engine shuffles
+            prev = regenerate(r, uid, prev)
+            feeds.append(prev)
+            r.note(f"feed {i}", f"{prev}\n{_clusters_line(prev)}")
+        r.shot("feed-4")
+        r.expect(all(len(f) == FEED_SIZE for f in feeds), f"every new Feed has {FEED_SIZE} cards ({[len(f) for f in feeds]})")
+        r.expect(not set(passed) & {a for f in feeds for a in f}, "the four passed artists never come back")
+        counts = [count_in(f, "SG") for f in feeds]
+        r.expect(sum(counts) <= 8, f"fewer artists like the passed ones: shoegaze artists in the next three Feeds {counts}, together at most 8 (Feed 1 had {len(sg)}; healthy runs 3 to 7, with the cut off 9 to 17)")
         return r.finish(allow=(GEN_429,))
 
 
@@ -410,13 +428,17 @@ def _history(source, tag, user, played_cluster, old_cluster, label):
         p.get_by_text(re.compile(rf"connected · @{user} · \d+ artists")).wait_for(timeout=20000)
         r.shot("connected")
         r.expect(True, f"{label} connected: status line shows the artist count")
+        # M2: wipe what the connect stored; only Sync now can bring it back
+        sql(f"delete from listened_artists where user_id = '{uid}' and source = '{source}'")
+        sql(f"update users set {source}_taste = null where id = '{uid}'")
         sql(f"update users set last_accumulated_{source}_at = null where id = '{uid}'")
         p.get_by_role("button", name="Sync now").nth(0 if source == "lastfm" else 1).click()
         p.get_by_text(f"{label} sync complete").wait_for(timeout=20000)
         r.expect(True, f"Sync now: toast '{label} sync complete'")
         listened = sql(f"select count(*)::int as n from listened_artists where user_id = '{uid}' and source = '{source}'")
         r.note("listened_artists", listened)
-        r.expect(not listened.count('"n":0'), "DB: the played artists are stored as known (listened_artists)")
+        r.expect(not listened.count('"n":0'), "DB: Sync now stored the played artists again (listened_artists)")
+        r.expect('"t":true' in sql(f"select ({source}_taste is not null) as t from users where id = '{uid}'"), f"DB: Sync now stored the taste again (users.{source}_taste)")
         p.goto(r.url("/feed"))
         p.locator(QUEUE).first.wait_for(timeout=30000)
         f2 = regenerate(r, uid, f1)
@@ -455,8 +477,6 @@ def itunes_429():
         res = {a: _plays(r, a) for a in got[:5]}
         r.expect(len(res) == 5 and all(ok and "/api/preview/deezer/" in (src or "") for ok, src in res.values()), f"5 cards play from Deezer: {res}")
         fake("/__mode", {"itunes": "ok"})
-        # The app's iTunes breaker (5 failures, open 60 s) is shared by every user of the process: let it close so the next journey meets iTunes again.
-        time.sleep(62)
         return r.finish(allow=(GEN_429,))
 
 

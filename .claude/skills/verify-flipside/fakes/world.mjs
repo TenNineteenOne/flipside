@@ -9,10 +9,10 @@ export const CLUSTERS = {
   FK: ["Fleet Foxes", "Bon Iver", "Iron & Wine", "Sufjan Stevens", "Joanna Newsom", "Vashti Bunyan", "Nick Drake", "Bert Jansch", "Mount Eerie", "Elliott Smith", "Gillian Welch", "Devendra Banhart", "Midlake", "Josh Ritter", "José González", "Damien Jurado"],
   PP: ["Descendents", "Hüsker Dü", "Bad Religion", "Minor Threat", "Fugazi", "Black Flag", "The Replacements", "Dead Kennedys", "Rancid", "Operation Ivy", "NOFX", "Propagandhi", "Jawbreaker", "Bikini Kill", "Titus Andronicus", "Against Me!"],
   MT: ["Mastodon", "Baroness", "Opeth", "Gojira", "Isis", "Neurosis", "Converge", "Pelican", "Cult of Luna", "Russian Circles", "Agalloch", "Intronaut", "Kylesa", "High on Fire", "Torche", "Sleep"],
-  EL: ["Boards of Canada", "Aphex Twin", "Autechre", "Four Tet", "Tycho", "Bonobo", "Jon Hopkins", "Floating Points", "Burial", "Caribou", "Plaid", "Squarepusher", "Mount Kimbie", "Nicolas Jaar", "Apparat", "Moderat"],
+  EL: ["Boards of Canada", "Aphex Twin", "Autechre", "Four Tet", "Tycho", "Bonobo", "Jon Hopkins", "Floating Points", "Burial", "Caribou", "Plaid", "Squarepusher", "Mount Kimbie", "Nicolas Jaar", "Apparat", "Moderat", "Flying Lotus", "Jamie xx", "Kaytranada", "Amon Tobin", "Ulrich Schnauss", "Rival Consoles", "Lone", "Clark"],
   JZ: ["Miles Davis", "John Coltrane", "Bill Evans", "Thelonious Monk", "Charles Mingus", "Art Blakey", "Sonny Rollins", "Herbie Hancock", "Wayne Shorter", "Dave Brubeck", "Cannonball Adderley", "Lee Morgan", "Horace Silver", "Chet Baker", "Stan Getz", "Dexter Gordon"],
   SL: ["Sharon Jones & The Dap-Kings", "Curtis Mayfield", "Al Green", "Bill Withers", "Marvin Gaye", "Otis Redding", "Sly & The Family Stone", "The Meters", "Lee Fields", "Charles Bradley", "Aretha Franklin", "Isaac Hayes", "Gladys Knight & The Pips", "Bobby Womack", "Betty Davis", "Booker T. & the M.G.'s"],
-  HH: ["Madvillain", "MF DOOM", "Black Star", "Mos Def", "Jurassic 5", "A Tribe Called Quest", "De La Soul", "Pharoahe Monch", "Blackalicious", "Aesop Rock", "El-P", "Atmosphere", "Brother Ali", "Sage Francis", "Del the Funky Homosapien", "Company Flow"],
+  HH: ["Madvillain", "MF DOOM", "Black Star", "Mos Def", "Jurassic 5", "A Tribe Called Quest", "De La Soul", "Pharoahe Monch", "Blackalicious", "Aesop Rock", "El-P", "Atmosphere", "Brother Ali", "Sage Francis", "Del the Funky Homosapien", "Company Flow", "Madlib", "J Dilla", "Kendrick Lamar", "Run the Jewels", "Open Mike Eagle", "billy woods", "Danny Brown", "Little Simz"],
 }
 // No links between styles: each style is its own island, so what a seed, a save or a pass does to the Feed is easy
 // to read (real Last.fm lists do bridge styles; the tests only rely on islands being islands).
@@ -80,11 +80,12 @@ export const PROFILES = {
   "fixture-streamer": {
     // current favourites: electronic. Old favourites: jazz (lots of lifetime plays, none this year).
     current: [["Boards of Canada", 40], ["Four Tet", 32], ["Bonobo", 25], ["Tycho", 20], ["Jon Hopkins", 14], ["Caribou", 12], ["Floating Points", 9], ["Mount Kimbie", 6]],
-    old: [["Miles Davis", 400], ["John Coltrane", 300]],
+    // Five low-play artists (12 plays each, none this year) of the current style: only the listened-at-least-5-times exclusion can hide them.
+    old: [["Miles Davis", 400], ["John Coltrane", 300], ["Plaid", 12], ["Squarepusher", 12], ["Autechre", 12], ["Burial", 12], ["Apparat", 12]],
   },
   "fixture-scrobbler": {
     current: [["Madvillain", 38], ["Aesop Rock", 30], ["El-P", 24], ["Atmosphere", 18], ["Blackalicious", 13], ["Brother Ali", 10], ["Sage Francis", 8], ["Company Flow", 6]],
-    old: [["Curtis Mayfield", 350], ["Al Green", 260]],
+    old: [["Curtis Mayfield", 350], ["Al Green", 260], ["MF DOOM", 12], ["Black Star", 12], ["Mos Def", 12], ["Jurassic 5", 12], ["De La Soul", 12]],
   },
 }
 export const profileRows = (user) => {

@@ -620,11 +620,13 @@ if __name__ == "__main__":
         for k, f in JOURNEYS.items():
             print(f"{k:24} {f.__doc__}")
         sys.exit(0)
-    # `all` is the keyless stack's set; `promises` is the fake-backed set (#287), which a Last.fm key would upset the older seeded queues
+    # `all` = the older journeys (Last.fm switched off in the fake, so they meet a keyless app), then the promise journeys (#287),
+    # promise-itunes-429 last: it opens the app's iTunes breaker. Needs `FV_FAKES=1 fv launch`. `promises` = the promise journeys only.
+    promises = [n for n in PROMISES if n not in KNOWN_BROKEN and n != "promise-itunes-429"] + ["promise-itunes-429"]
     if names == ["all"]:
-        names = [n for n in JOURNEYS if n not in PROMISES]
+        names = [n for n in JOURNEYS if n not in PROMISES] + promises
     if names == ["promises"]:
-        names = [n for n in PROMISES if n not in KNOWN_BROKEN]
+        names = promises
     failed = []
     for n in names:
         print(f"=== {n}")
@@ -632,6 +634,9 @@ if __name__ == "__main__":
         # the same one. No journey here tests the limiter, so its window is cleared between journeys.
         from fvdrive import sql
         sql("delete from login_attempts")
+        if n not in PROMISES:
+            from journeys_promises import fake
+            fake("/__mode", {"lastfm": "down"})
         try:
             if not JOURNEYS[n]():
                 failed.append(n)
