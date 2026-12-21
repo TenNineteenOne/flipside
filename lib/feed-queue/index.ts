@@ -7,8 +7,8 @@
  * The one writer outside it is the SQL function `rpc_record_feedback_v2` (migration 0036): it stores a Like, Pass or
  * Dismiss, marks the row met and credits the weekly challenge in one transaction over three tables.
  *
- * It copies the behaviour of the code it replaced (#288), the parts to fix later included (F1 to F5 in
- * feed-queue.check.ts); feed-queue-parity.check.ts holds it to what is left of that code until step 10.
+ * It keeps the behaviour of the code it replaced (#288), the parts to fix later included: F1 to F5 in
+ * feed-queue.check.ts, whose recorded results were made by that code.
  */
 import "server-only"
 import type { PostgrestError } from "@supabase/supabase-js"

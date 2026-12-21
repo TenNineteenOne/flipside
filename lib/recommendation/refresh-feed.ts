@@ -4,7 +4,6 @@ import { FeedQueue, type LiveRow } from "@/lib/feed-queue"
 import { fillArtistPictures } from "@/lib/feed/artist-pictures"
 import type { Artist } from "@/lib/music-provider/types"
 import { buildRecommendations } from "@/lib/recommendation/engine"
-import { resetFeedList } from "@/lib/recommendation/feed-list"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 
@@ -85,56 +84,6 @@ async function runColorExtraction(supabase: ServiceClient, cachedRecs: LiveRow[]
 export async function runColorPass(supabase: ServiceClient, userId: string): Promise<void> {
   const error = await new FeedQueue(supabase, userId).paint((rows) => runColorExtraction(supabase, rows))
   if (error) console.error(`[generate] colour pass read failed err="${error.message}"`)
-}
-
-// From here to `restoreOldQueue`: the old code, used only as the parity check's old side until step 10 (#288).
-
-/**
- * Take the unseen rows written before `genStart` off the Feed. They are expired, not deleted: a card may be open
- * on a screen, and rating or dismissing it must still find its row (the nightly prune deletes it after 30 days).
- * The next read starts a new Feed list; if `restoreOldQueue` follows, that list fills up from the old queue.
- * Returns the stamp `restoreOldQueue` needs.
- */
-export async function dropOldQueue(supabase: ServiceClient, userId: string, genStart: number): Promise<string> {
-  const now = new Date().toISOString()
-  const { error } = await supabase
-    .from("recommendation_cache")
-    .update({ expires_at: now })
-    .eq("user_id", userId)
-    .is("seen_at", null)
-    .is("skip_at", null)
-    .gt("expires_at", now)
-    .lt("created_at", new Date(genStart).toISOString())
-  if (error) console.error("[generate] replace wipe failed", error.message)
-  await resetFeedList(supabase, userId)
-  return now
-}
-
-/** Fewer artists than this is a build that a Last.fm or iTunes outage cut short, not a new Feed or playlist. */
-export const MIN_FRESH_CARDS = 5
-
-/** Once a build has finished: did it leave enough new artists to stand as a Feed? */
-export async function isFullBuild(supabase: ServiceClient, userId: string, genStart: number): Promise<boolean> {
-  const { count, error } = await supabase
-    .from("recommendation_cache")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .is("seen_at", null)
-    .gte("created_at", new Date(genStart).toISOString())
-  if (error) console.error(`[generate] build count failed err="${error.message}"`)
-  return (count ?? 0) >= MIN_FRESH_CARDS
-}
-
-/** Undo `dropOldQueue`. The nightly job still expires these by age. */
-export async function restoreOldQueue(supabase: ServiceClient, userId: string, droppedAt: string): Promise<void> {
-  const { error } = await supabase
-    .from("recommendation_cache")
-    .update({ expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString() })
-    .eq("user_id", userId)
-    .is("seen_at", null)
-    .is("skip_at", null)
-    .eq("expires_at", droppedAt)
-  if (error) console.error("[generate] queue restore failed", error.message)
 }
 
 /**

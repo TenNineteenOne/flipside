@@ -51,23 +51,6 @@ export interface Exclusions {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/**
- * Cooldown gate for one recommendation_cache row: a `skip_at` timestamp is a
- * permanent hide; a passive `seen_at` is a 7-day soft cooldown.
- */
-export function isEligibleForCooldown(
-  seenAt: string | null | undefined,
-  skipAt: string | null | undefined,
-  now: Date = new Date()
-): boolean {
-  if (skipAt) return false
-  if (seenAt) {
-    const days = (now.getTime() - new Date(seenAt).getTime()) / DAY_MS
-    if (days < COOLDOWN_DAYS) return false
-  }
-  return true
-}
-
 /** A many-to-one embed comes back as an object; the untyped client infers an array. */
 type RosterName = { name: string | null }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { createFakeSupabase, type Tables } from "./__fixtures__/fake-supabase"
-import { isEligibleForCooldown, loadExclusions, preloadExclusionRows, type ExclusionPolicy } from "./exclusions"
+import { loadExclusions, preloadExclusionRows, type ExclusionPolicy } from "./exclusions"
 
 const NOW = new Date("2026-04-20T00:00:00Z")
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * 24 * 60 * 60 * 1000).toISOString()
@@ -154,41 +154,6 @@ describe("loadExclusions — keyset paging (#175 R8)", () => {
     const ex = await loadExclusions(fake.client, "u1", FEED, NOW)
     expect(ex.reason(a("l1000"))).toBe("listened")
     expect(ex.reason(a("l1999"))).toBe("listened")
-  })
-})
-
-describe("isEligibleForCooldown", () => {
-  const now = new Date("2026-04-20T00:00:00Z")
-
-  it("allows candidates with no history", () => {
-    expect(isEligibleForCooldown(null, null, now)).toBe(true)
-    expect(isEligibleForCooldown(undefined, undefined, now)).toBe(true)
-  })
-
-  it("blocks when seen_at is within 7 days", () => {
-    const sixDays = new Date(now.getTime() - 6 * 86400_000).toISOString()
-    expect(isEligibleForCooldown(sixDays, null, now)).toBe(false)
-  })
-
-  it("allows when seen_at is past 7 days", () => {
-    const eightDays = new Date(now.getTime() - 8 * 86400_000).toISOString()
-    expect(isEligibleForCooldown(eightDays, null, now)).toBe(true)
-  })
-
-  it("blocks when skip_at is set recently (permanent dismiss)", () => {
-    const fifteenDays = new Date(now.getTime() - 15 * 86400_000).toISOString()
-    expect(isEligibleForCooldown(null, fifteenDays, now)).toBe(false)
-  })
-
-  it("blocks when skip_at is set long ago (permanent dismiss, no expiry)", () => {
-    const hundredDays = new Date(now.getTime() - 100 * 86400_000).toISOString()
-    expect(isEligibleForCooldown(null, hundredDays, now)).toBe(false)
-  })
-
-  it("skip cooldown outranks seen cooldown (any skip_at blocks regardless of age)", () => {
-    const seen = new Date(now.getTime() - 1 * 86400_000).toISOString()
-    const skip = new Date(now.getTime() - 28 * 86400_000).toISOString()
-    expect(isEligibleForCooldown(seen, skip, now)).toBe(false)
   })
 })
 
