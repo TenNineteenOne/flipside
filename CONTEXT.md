@@ -47,3 +47,13 @@
   Owned by ONE module, `PreviewStore` (`lib/recommendation/preview-store.ts`): no row = unknown,
   `[]` = confirmed-empty negative, `[..]` = playable; one 24h TTL policy; every write passes the
   name/id poisoning guard.
+
+## The Feed (#288)
+
+- **Feed queue**: the artists chosen for one user, with their state (`recommendation_cache`, one row per user and
+  artist). A row is *waiting* (unseen, not expired: "live"), *expired*, *met* (rated or saved) or *dismissed*.
+- **Feed list**: the up to 20 artists on the current Feed, in order: a selection from the queue
+  (`users.feed_artist_ids`). A rated artist keeps its place, and so does one that expired.
+- **Reserve**: the waiting artists that are not on the Feed list. The list fills up from here.
+- **Set aside**: waiting rows a replacement (Regenerate, the weekly job) took off the Feed by expiring them. A card
+  still open on a screen can be rated, and until the build settles the rows can be restored if it came out too thin.

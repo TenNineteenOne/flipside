@@ -23,7 +23,7 @@ const DAY = 86_400_000
 // ── Database access ──────────────────────────────────────────────────────────
 
 export interface Match { table: string; method?: string; has?: string }
-export interface Req { method: string; table: string; query: string }
+export interface Req { method: string; table: string; query: string; body: string }
 const matches = (m: Match, r: Req) =>
   m.table === r.table && (!m.method || m.method === r.method) && (!m.has || r.query.includes(m.has))
 
@@ -34,6 +34,7 @@ async function dbFetch(input: string | URL | Request, init?: RequestInit): Promi
     method: (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase(),
     table: u.pathname.split("/rest/v1/")[1] ?? u.pathname,
     query: decodeURIComponent(u.search),
+    body: typeof init?.body === "string" ? init.body : "",
   }
   for (const h of kit.hooks) {
     if (h.done || !matches(h.match, req)) continue
