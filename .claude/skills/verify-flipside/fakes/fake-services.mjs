@@ -30,6 +30,17 @@ const json = (res, status, body) => { res.writeHead(status, { "content-type": "a
 const refuse = (res, what) => { unknown.push(what); console.log("[fake] UNKNOWN", what); json(res, 599, { error: "not in the fake world", what }) }
 const fold = (s) => s.normalize("NFC").toLowerCase().trim()
 
+// Every artist in the world must have a playable Deezer recording: with iTunes refusing everything (429) a card
+// without one is dropped and the Feed comes up short (#298). Run `node record.mjs` after adding artists; use a
+// name Deezer spells the same way (the app matches names exactly, accents included).
+{
+  const missing = ARTISTS.filter(({ name }) => {
+    const hit = deezer[`/search/artist?q=${encodeURIComponent(name)}&limit=5`]?.data?.find((x) => fold(x.name ?? "") === fold(name))
+    return !hit || !deezer[`/artist/${hit.id}/top?limit=5`]?.data?.some((t) => t.preview)
+  })
+  if (missing.length) throw new Error(`world artists without a Deezer recording: ${missing.map((m) => m.name).join(", ")}`)
+}
+
 function lastfm(q, res) {
   if (!q.get("api_key")) return json(res, 403, { error: 10, message: "Invalid API key" })
   const method = q.get("method")
