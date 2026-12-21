@@ -1,5 +1,5 @@
 import type { createServiceClient } from "@/lib/supabase/server"
-import { readAllRows } from "@/lib/recommendation/exclusions"
+import { readAllRows } from "@/lib/supabase/read-all-rows"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
 

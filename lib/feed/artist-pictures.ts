@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { extractArtistColor } from "@/lib/colour-extraction"
 import { PreviewStore } from "@/lib/recommendation/preview-store"
-import { readAllRows } from "@/lib/recommendation/exclusions"
+import { readAllRows } from "@/lib/supabase/read-all-rows"
 
 type Client = Pick<SupabaseClient, "from">
 
