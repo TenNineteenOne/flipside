@@ -1,0 +1,1051 @@
+{
+ "edges: favourites": {
+  "hidden": [
+   "cur 01",
+   "cur recent",
+   "life 100",
+   "life 25",
+   "recent 5",
+   "top 01",
+   "year 5"
+  ],
+  "scores": {
+   "cur 01": 60,
+   "cur recent": 15,
+   "life 100": 0,
+   "life 25": 0,
+   "recent 5": 15,
+   "top 01": 0,
+   "year 5": 5
+  },
+  "shown": [
+   "cur year",
+   "life 24",
+   "life 99",
+   "year 4"
+  ]
+ },
+ "edges: names": {
+  "hidden": [
+   "sep one & guest",
+   "sep one (feat. guest",
+   "sep one feat. guest",
+   "sep one featuring guest",
+   "sep one ft. guest",
+   "sep one vs guest",
+   "sep one vs. guest",
+   "sep one with guest",
+   "sep one x guest",
+   "sep one × guest",
+   "sep one, guest",
+   "solo feat. guest",
+   "Åse (Örn)"
+  ],
+  "shown": [
+   "Ase Orn",
+   "sep  one",
+   "sep one + guest",
+   "sep one X guest",
+   "sep one and guest",
+   "sep one, Jr.",
+   "solo & guest",
+   "solo, The Creator"
+  ]
+ },
+ "edges: normal": {
+  "hidden": [
+   "alias record",
+   "alias source",
+   "cred one",
+   "fav seven",
+   "favcred one & favcred guest",
+   "met six",
+   "p eleven",
+   "p six",
+   "p ten"
+  ],
+  "hiddenButPreviewed": [],
+  "shown": {
+   "cred guest": "multi_source",
+   "favcred one": "multi_source",
+   "met eight": "multi_source",
+   "p five": "multi_source",
+   "removed save": "multi_source",
+   "undone like": "multi_source",
+   "undone pass": "multi_source"
+  },
+  "softened": null,
+  "waiting": "c:-1d e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1"
+ },
+ "edges: softened": {
+  "hidden": [
+   "fav seven",
+   "fav seven!",
+   "met six",
+   "p eleven",
+   "pick one!"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "fav seven"
+  ],
+  "shown": {
+   "p six": "soften_play_threshold",
+   "p ten": "soften_play_threshold"
+  },
+  "softened": {
+   "coldStart": false,
+   "playThreshold": true
+  }
+ },
+ "elsewhere: T11 challenge": {
+  "again": {
+   "progress": 1,
+   "status": 200
+  },
+  "againWithFailedRead": {
+   "progress": 2,
+   "status": 200
+  },
+  "first": {
+   "progress": 1,
+   "status": 200
+  }
+ },
+ "elsewhere: T11 onboarding": {
+  "countFails": "NEXT_REDIRECT;replace;/onboarding;307;",
+  "healthy": "the Feed"
+ },
+ "elsewhere: T13 stats": {
+  "topGenres": [
+   {
+    "count": 1,
+    "genre": "liked genre"
+   }
+  ],
+  "totalLikes": 1,
+  "totalSaves": 1
+ },
+ "elsewhere: T9 username cleared": {
+  "hidden": [
+   "p six"
+  ],
+  "shown": [
+   "fav one"
+  ],
+  "status": 200
+ },
+ "failing: fatal": {
+  "dismissed": {
+   "failedReads": 1,
+   "status": 500
+  },
+  "genres and favourites": {
+   "failedReads": 1,
+   "status": 500
+  },
+  "likes": {
+   "failedReads": 1,
+   "status": 500
+  },
+  "listened": {
+   "failedReads": 1,
+   "status": 500
+  },
+  "met": {
+   "failedReads": 1,
+   "status": 500
+  },
+  "names of all verdicts": {
+   "failedReads": 1,
+   "status": 500
+  },
+  "names of the likes to start from": {
+   "failedReads": 1,
+   "status": 500
+  },
+  "names of the passes": {
+   "failedReads": 1,
+   "status": 500
+  },
+  "nothing fails": {
+   "status": 200
+  },
+  "passes": {
+   "failedReads": 1,
+   "status": 500
+  },
+  "picks": {
+   "failedReads": 1,
+   "status": 500
+  },
+  "rows": [
+   "dis one",
+   "near pass",
+   "pass one",
+   "str a",
+   "str b",
+   "str c",
+   "str d",
+   "str e",
+   "waiting"
+  ],
+  "saves": {
+   "failedReads": 1,
+   "status": 500
+  }
+ },
+ "failing: forgiven": {
+  "genres of the listened artists": {
+   "logged": 1,
+   "outside": [
+    "hip-hop 40",
+    "pop 40",
+    "metal 40",
+    "electronic 40"
+   ],
+   "scores": {
+    "near pass": 0.1774,
+    "str a": 0.2534,
+    "str b": 0.2534,
+    "str c": 0.2534,
+    "str d": 0.2534,
+    "str e": 0.2534
+   }
+  },
+  "names for the pass cut": {
+   "logged": 1,
+   "outside": [
+    "pop 40",
+    "hip-hop 40",
+    "experimental 40",
+    "folk 40"
+   ],
+   "scores": {
+    "near pass": 0.2534,
+    "str a": 0.2534,
+    "str b": 0.2534,
+    "str c": 0.2534,
+    "str d": 0.2534,
+    "str e": 0.2534
+   }
+  },
+  "nothing": {
+   "logged": 0,
+   "outside": [
+    "pop 40",
+    "hip-hop 40",
+    "experimental 40",
+    "folk 40"
+   ],
+   "scores": {
+    "near pass": 0.1774,
+    "str a": 0.2534,
+    "str b": 0.2534,
+    "str c": 0.2534,
+    "str d": 0.2534,
+    "str e": 0.2534
+   }
+  },
+  "when the passes were given": {
+   "logged": 1,
+   "outside": [
+    "pop 40",
+    "hip-hop 40",
+    "experimental 40",
+    "folk 40"
+   ],
+   "scores": {
+    "near pass": 0.2534,
+    "str a": 0.2534,
+    "str b": 0.2534,
+    "str c": 0.2534,
+    "str d": 0.2534,
+    "str e": 0.2534
+   }
+  }
+ },
+ "far: T10 filled genres": {
+  "neighbouring": [
+   "bebop 20",
+   "jazz-trio 20",
+   "dixieland 20",
+   "jazz-blues 20",
+   "italian-contemporary-jazz 20",
+   "jazz-clarinet 20",
+   "vintage-finnish-jazz 20",
+   "cool-jazz 20",
+   "jazz-guitar-trio 20",
+   "swedish-jazz-orkester 20",
+   "vocal-jazz 20"
+  ],
+  "outside": [
+   "pop 40",
+   "rock 40",
+   "metal 40",
+   "soul 40"
+  ],
+  "shown": {
+   "neighbour one": "adjacent_bleed"
+  }
+ },
+ "far: touched genres": {
+  "every genre touched": {
+   "outside": [
+    "electronic 40",
+    "classical 40",
+    "country 40",
+    "metal 40"
+   ],
+   "wild": [
+    "norwegian-house 30",
+    "west-end 30",
+    "sega 30",
+    "cumbia-villera 30"
+   ]
+  },
+  "nothing played": {
+   "outside": [
+    "hip-hop 40",
+    "pop 40",
+    "metal 40",
+    "electronic 40"
+   ],
+   "wild": [
+    "trap-queen 30",
+    "mashcore 30",
+    "chinese-punk 30",
+    "indian-violin 30"
+   ]
+  },
+  "seven genres played once, the first two more": {
+   "outside": [
+    "pop 40",
+    "metal 40",
+    "soul 40",
+    "folk 40"
+   ],
+   "wild": [
+    "telugu-worship 30",
+    "musique-tahitienne 30",
+    "libyan-hip-hop 30",
+    "irish-neo-traditional 30"
+   ]
+  }
+ },
+ "hidden: background: favourite, old favourite": {
+  "hidden": [
+   "fav one",
+   "fav one & fav guest",
+   "fav one!",
+   "fav two",
+   "old one",
+   "old one & old guest",
+   "old one!",
+   "old two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "fav one",
+   "fav two",
+   "old one",
+   "old two"
+  ],
+  "shown": {
+   "fav guest & fav one": "multi_source_secondary",
+   "old guest & old one": "multi_source_secondary"
+  },
+  "softened": null
+ },
+ "hidden: background: picked, liked, passed": {
+  "hidden": [
+   "liked one",
+   "liked one & liked guest",
+   "liked one!",
+   "liked two",
+   "passed one",
+   "passed one & passed guest",
+   "passed one!",
+   "passed two",
+   "picked one",
+   "picked one & picked guest",
+   "picked one!",
+   "picked two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "liked one",
+   "liked two",
+   "picked one",
+   "picked two"
+  ],
+  "shown": {
+   "liked guest & liked one": "multi_source_secondary",
+   "passed guest & passed one": "multi_source_secondary",
+   "picked guest & picked one": "multi_source_secondary"
+  },
+  "softened": null
+ },
+ "hidden: background: played, played by name, met": {
+  "hidden": [
+   "met one",
+   "named one",
+   "named one & named guest",
+   "named one!",
+   "named two",
+   "played one",
+   "played one & played guest",
+   "played one!",
+   "played two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "shown": {
+   "met guest & met one": "multi_source_secondary",
+   "met one & met guest": "multi_source_secondary",
+   "met one!": "multi_source_secondary",
+   "met two": "multi_source_secondary",
+   "named guest & named one": "multi_source_secondary",
+   "played guest & played one": "multi_source_secondary"
+  },
+  "softened": null
+ },
+ "hidden: background: saved, dismissed, starting": {
+  "hidden": [
+   "dismissed one",
+   "dismissed one & dismissed guest",
+   "dismissed one!",
+   "dismissed two",
+   "saved one",
+   "saved one & saved guest",
+   "saved one!",
+   "saved two",
+   "start one",
+   "start two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "saved one",
+   "saved two",
+   "start one",
+   "start two"
+  ],
+  "shown": {
+   "dismissed guest & dismissed one": "multi_source_secondary",
+   "saved guest & saved one": "multi_source_secondary",
+   "start guest & start one": "multi_source_secondary",
+   "start one & start guest": "multi_source_secondary",
+   "start one!": "multi_source_secondary"
+  },
+  "softened": null
+ },
+ "hidden: far: favourite, old favourite": {
+  "hidden": [
+   "fav one",
+   "fav one & fav guest",
+   "fav one!",
+   "fav two",
+   "old one",
+   "old one & old guest",
+   "old one!",
+   "old two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "shown": {
+   "fav guest & fav one": "far_pool",
+   "old guest & old one": "far_pool"
+  },
+  "softened": null
+ },
+ "hidden: far: picked, liked, passed": {
+  "hidden": [
+   "liked one",
+   "liked one & liked guest",
+   "liked one!",
+   "liked two",
+   "passed one",
+   "passed one & passed guest",
+   "passed one!",
+   "passed two",
+   "picked one",
+   "picked one & picked guest",
+   "picked one!",
+   "picked two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "shown": {
+   "liked guest & liked one": "far_pool",
+   "passed guest & passed one": "far_pool",
+   "picked guest & picked one": "far_pool"
+  },
+  "softened": null
+ },
+ "hidden: far: played, played by name, met": {
+  "hidden": [
+   "met one",
+   "named one",
+   "named one & named guest",
+   "named one!",
+   "named two",
+   "played one",
+   "played one & played guest",
+   "played one!",
+   "played two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "shown": {
+   "met guest & met one": "far_pool",
+   "met one & met guest": "far_pool",
+   "met one!": "far_pool",
+   "met two": "far_pool",
+   "named guest & named one": "far_pool",
+   "played guest & played one": "far_pool"
+  },
+  "softened": null
+ },
+ "hidden: far: saved, dismissed, starting": {
+  "hidden": [
+   "dismissed one",
+   "dismissed one & dismissed guest",
+   "dismissed one!",
+   "dismissed two",
+   "saved one",
+   "saved one & saved guest",
+   "saved one!",
+   "saved two",
+   "start one",
+   "start one & start guest",
+   "start two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "shown": {
+   "dismissed guest & dismissed one": "far_pool",
+   "saved guest & saved one": "far_pool",
+   "start guest & start one": "far_pool",
+   "start one!": "far_pool"
+  },
+  "softened": null
+ },
+ "hidden: neighbouring: favourite, old favourite": {
+  "hidden": [
+   "fav one",
+   "fav one & fav guest",
+   "fav one!",
+   "fav two",
+   "old one",
+   "old one & old guest",
+   "old one!",
+   "old two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "shown": {
+   "fav guest & fav one": "adjacent_bleed",
+   "old guest & old one": "adjacent_bleed"
+  },
+  "softened": null
+ },
+ "hidden: neighbouring: picked, liked, passed": {
+  "hidden": [
+   "liked one",
+   "liked one & liked guest",
+   "liked one!",
+   "liked two",
+   "passed one",
+   "passed one & passed guest",
+   "passed one!",
+   "passed two",
+   "picked one",
+   "picked one & picked guest",
+   "picked two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "shown": {
+   "liked guest & liked one": "adjacent_bleed",
+   "passed guest & passed one": "adjacent_bleed",
+   "picked guest & picked one": "adjacent_bleed",
+   "picked one!": "adjacent_bleed"
+  },
+  "softened": null
+ },
+ "hidden: neighbouring: played, played by name, met": {
+  "hidden": [
+   "met one",
+   "named one",
+   "named one & named guest",
+   "named one!",
+   "named two",
+   "played one",
+   "played one & played guest",
+   "played one!",
+   "played two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "shown": {
+   "met guest & met one": "adjacent_bleed",
+   "met one & met guest": "adjacent_bleed",
+   "met one!": "adjacent_bleed",
+   "met two": "adjacent_bleed",
+   "named guest & named one": "adjacent_bleed",
+   "played guest & played one": "adjacent_bleed"
+  },
+  "softened": null
+ },
+ "hidden: neighbouring: saved, dismissed, starting": {
+  "hidden": [
+   "dismissed one",
+   "dismissed one & dismissed guest",
+   "dismissed one!",
+   "dismissed two",
+   "saved one",
+   "saved one & saved guest",
+   "saved one!",
+   "saved two",
+   "start one",
+   "start one & start guest",
+   "start two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "shown": {
+   "dismissed guest & dismissed one": "adjacent_bleed",
+   "saved guest & saved one": "adjacent_bleed",
+   "start guest & start one": "adjacent_bleed",
+   "start one!": "adjacent_bleed"
+  },
+  "softened": null
+ },
+ "hidden: similar: favourite, old favourite": {
+  "hidden": [
+   "fav one",
+   "fav one & fav guest",
+   "fav one!",
+   "fav two",
+   "old one",
+   "old one & old guest",
+   "old one!",
+   "old two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "fav one",
+   "fav two",
+   "old one",
+   "old two"
+  ],
+  "shown": {
+   "fav guest & fav one": "multi_source",
+   "old guest & old one": "multi_source"
+  },
+  "softened": null
+ },
+ "hidden: similar: picked, liked, passed": {
+  "hidden": [
+   "liked one",
+   "liked one & liked guest",
+   "liked one!",
+   "liked two",
+   "passed one",
+   "passed one & passed guest",
+   "passed one!",
+   "passed two",
+   "picked one",
+   "picked one & picked guest",
+   "picked one!",
+   "picked two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "liked one",
+   "liked two",
+   "picked one",
+   "picked two"
+  ],
+  "shown": {
+   "liked guest & liked one": "multi_source",
+   "passed guest & passed one": "multi_source",
+   "picked guest & picked one": "multi_source"
+  },
+  "softened": null
+ },
+ "hidden: similar: played, played by name, met": {
+  "hidden": [
+   "met one",
+   "named one",
+   "named one & named guest",
+   "named one!",
+   "named two",
+   "played one",
+   "played one & played guest",
+   "played one!",
+   "played two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [],
+  "shown": {
+   "met guest & met one": "multi_source",
+   "met one & met guest": "multi_source",
+   "met one!": "multi_source",
+   "met two": "multi_source",
+   "named guest & named one": "multi_source",
+   "played guest & played one": "multi_source"
+  },
+  "softened": null
+ },
+ "hidden: similar: saved, dismissed, starting": {
+  "hidden": [
+   "dismissed one",
+   "dismissed one & dismissed guest",
+   "dismissed one!",
+   "dismissed two",
+   "saved one",
+   "saved one & saved guest",
+   "saved one!",
+   "saved two",
+   "start one",
+   "start two"
+  ],
+  "hiddenButPreviewed": [],
+  "neverLookedUp": [
+   "saved one",
+   "saved two",
+   "start one",
+   "start two"
+  ],
+  "shown": {
+   "dismissed guest & dismissed one": "multi_source",
+   "saved guest & saved one": "multi_source",
+   "start guest & start one": "multi_source",
+   "start one & start guest": "multi_source",
+   "start one!": "multi_source"
+  },
+  "softened": null
+ },
+ "pass cut: far picks": {
+  "far near": 0.2182,
+  "far one": 0.2534,
+  "near one": 0.1774,
+  "str a": 0.2534,
+  "str b": 0.2534,
+  "str c": 0.2534,
+  "str d": 0.2534,
+  "str e": 0.2534
+ },
+ "pass cut: limits": {
+  "near like 10": 0.2154,
+  "near like 11": 0.1774,
+  "near pass 20": 0.1774,
+  "near pass 21": 0.2534,
+  "str a": 0.2534,
+  "str b": 0.2534,
+  "str c": 0.2534,
+  "str d": 0.2534,
+  "str e": 0.2534
+ },
+ "pass cut: scores": {
+  "near 0": 0.1774,
+  "near 0, a like": 0.2154,
+  "near 0, a save": 0.1774,
+  "near 0+31": 0.152,
+  "near 29": 0.1774,
+  "near 31": 0.2154,
+  "near 31+89": 0.1774,
+  "near 89": 0.2154,
+  "near 91": 0.2534,
+  "near four": 0.0887,
+  "near three": 0.0887,
+  "near two": 0.1267,
+  "near undated": 0.2534,
+  "str a": 0.2534,
+  "str b": 0.2534,
+  "str c": 0.2534,
+  "str d": 0.2534,
+  "str e": 0.2534
+ },
+ "reads: 8,050 listened rows": {
+  "cards": [
+   "str a",
+   "str b",
+   "str c",
+   "str d",
+   "str e"
+  ],
+  "reads": {
+   "dismissed": 1,
+   "feedback": 2,
+   "listened": 9,
+   "listened genres": 3,
+   "met": 1,
+   "saves": 1,
+   "seed_artists": 1,
+   "total": 19,
+   "users": 1
+  }
+ },
+ "reads: normal and softened": {
+  "normal": {
+   "cards": [
+    "str a",
+    "str b",
+    "str c",
+    "str d",
+    "str e"
+   ],
+   "reads": {
+    "artist names": 4,
+    "dismissed": 1,
+    "feedback": 2,
+    "listened": 1,
+    "listened genres": 1,
+    "met": 2,
+    "saves": 1,
+    "seed_artists": 1,
+    "total": 14,
+    "users": 1
+   },
+   "softened": null
+  },
+  "softened": {
+   "cards": [
+    "p six"
+   ],
+   "reads": {
+    "artist names": 5,
+    "dismissed": 1,
+    "feedback": 2,
+    "listened": 1,
+    "listened genres": 1,
+    "met": 2,
+    "saves": 1,
+    "seed_artists": 1,
+    "total": 15,
+    "users": 1
+   },
+   "softened": {
+    "coldStart": false,
+    "playThreshold": true
+   }
+  }
+ },
+ "starts: 10 places, history but no chosen genre": {
+  "genres": [
+   "bebop 20"
+  ],
+  "starts": [
+   "fav 02",
+   "fav 06",
+   "fav 09",
+   "fav 07",
+   "fav 08",
+   "pick 09",
+   "pick 04",
+   "pick 06",
+   "like 03",
+   "save 02"
+  ]
+ },
+ "starts: 10 places, no history": {
+  "genres": [
+   "shoegaze 20"
+  ],
+  "starts": [
+   "pick 05",
+   "pick 07",
+   "pick 08",
+   "pick 06",
+   "pick 01",
+   "save 03",
+   "save 04",
+   "like 03",
+   "like 02",
+   "genre shoegaze 04"
+  ]
+ },
+ "starts: 10 places, with history": {
+  "genres": [
+   "shoegaze 20",
+   "bebop 20"
+  ],
+  "starts": [
+   "fav 01",
+   "fav 10",
+   "fav 08",
+   "fav 05",
+   "fav 06",
+   "pick 06",
+   "pick 04",
+   "save 03",
+   "save 05",
+   "genre shoegaze 02"
+  ]
+ },
+ "starts: 15 places, no history": {
+  "genres": [
+   "classic-soul 20",
+   "early-music 20",
+   "bachata 20",
+   "big-band 20",
+   "boom-bap 20"
+  ],
+  "starts": [
+   "pick 08",
+   "pick 05",
+   "pick 09",
+   "pick 04",
+   "pick 07",
+   "pick 01",
+   "pick 02",
+   "pick 06",
+   "save 01",
+   "save 03",
+   "save 04",
+   "save 02",
+   "like 01",
+   "like 02",
+   "genre big-band 04"
+  ]
+ },
+ "starts: 15 places, with history": {
+  "genres": [
+   "classic-soul 20",
+   "early-music 20",
+   "bachata 20",
+   "big-band 20",
+   "boom-bap 20"
+  ],
+  "starts": [
+   "fav 09",
+   "fav 07",
+   "fav 04",
+   "fav 10",
+   "fav 06",
+   "fav 08",
+   "fav 05",
+   "pick 07",
+   "pick 05",
+   "pick 03",
+   "pick 02",
+   "save 05",
+   "like 04",
+   "save 02",
+   "genre big-band 02"
+  ]
+ },
+ "starts: current and old favourites": {
+  "genres": [],
+  "starts": [
+   "now 02",
+   "now 04",
+   "now 03",
+   "now 06",
+   "now 07",
+   "now 01",
+   "now 05",
+   "old 03",
+   "old 02",
+   "old 08"
+  ]
+ },
+ "starts: old favourites": {
+  "genres": [],
+  "starts": [
+   "old 12",
+   "old 04",
+   "old 11",
+   "old 02",
+   "old 08",
+   "old 09",
+   "old 14",
+   "old 10",
+   "old 07",
+   "old 13"
+  ]
+ },
+ "starts: one save": {
+  "genres": [],
+  "starts": [
+   "save 01",
+   "Balming Tiger",
+   "Ichiko Aoba",
+   "Visible Cloaks",
+   "Marisa Anderson",
+   "Matana Roberts"
+  ]
+ },
+ "starts: one save and a favourite": {
+  "genres": [],
+  "starts": [
+   "fav 01",
+   "save 01"
+  ]
+ },
+ "starts: passed artists": {
+  "genres": [
+   "shoegaze 20"
+  ],
+  "starts": [
+   "lead passed & fav guest",
+   "fav kept",
+   "pick passed",
+   "pick kept",
+   "like kept",
+   "save kept",
+   "lead passed & saved guest",
+   "genre kept"
+  ]
+ },
+ "starts: T3 curated": {
+  "cold start": [
+   "Lili Refrain",
+   "Se So Neon",
+   "Grouper",
+   "Moor Mother",
+   "William Basinski"
+  ],
+  "passed": "Lili Refrain",
+  "softened": {
+   "asked": [
+    "seed",
+    "p eleven",
+    "Lili Refrain",
+    "seed",
+    "p eleven",
+    "Lili Refrain",
+    "Se So Neon",
+    "Grouper",
+    "Moor Mother",
+    "William Basinski"
+   ],
+   "filters": {
+    "coldStart": true,
+    "playThreshold": true
+   }
+  },
+  "top-up": [
+   "Lili Refrain",
+   "Se So Neon",
+   "Grouper",
+   "Moor Mother",
+   "William Basinski"
+  ],
+  "with a save": [
+   "save 01",
+   "Se So Neon",
+   "Grouper",
+   "Moor Mother",
+   "William Basinski"
+  ]
+ },
+ "starts: the like sample": {
+  "monday": "ifabemkhnl",
+  "nextWeek": "hledkbmfij",
+  "otherUser": "haneoljbdm",
+  "sameWeek": "ifabemkhnl"
+ }
+}

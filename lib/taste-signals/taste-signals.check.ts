@@ -1,0 +1,579 @@
+/**
+ * What a build knows about a person TODAY, on the real schema (#288 candidate 2, design PR 1): who it starts from, who it
+ * may show, and how hard "Less like this" cuts. The rules may move to a module, these results may not: recorded/ holds
+ * them, right or wrong. Where two places disagree the comment says which row of the design's list it is:
+ *   T1 a pick's other spelling passes the neighbouring pool   T2 a save doesn't soften the pass cut
+ *   T3 curated backups ignore passes   T4 a credit led by a passed artist still starts a build   T5 so does a passed pick
+ *   T6 a played credit makes its lead known, a favourite credit doesn't   T7 softening spares favourites and picks
+ *   T8 a pass is dated by seen_at   T9 a changed username keeps the listened rows   T10 genres filled in from history
+ *   T11 failed reads that look empty   T12 "met" is by id only   T13 Stats counts likes and saves apart
+ *   T14 one play marks a genre as touched   T15 a waiting card is not checked again
+ *
+ * Every scenario has a bystander with one of each signal (taste-kit.ts). Nothing waits on a clock: the build's own time
+ * budgets are taken out below, and Math.random is fixed, or seeded where the draw order is what is recorded.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { admin, call, cleanup, kit, listOf, rowsOf, type U } from "@/lib/feed-queue/check-kit"
+import { ago, build, BY, giveTaste, nameOf, offerSimilar, offerTags, plain, put, rec, roster, setUser, STRANGERS, verdict, world, type Favourite, type Taste } from "./taste-kit"
+import { likedArtists, type SourcePlays } from "@/lib/history/taste"
+import { sampleLikes } from "@/lib/recommendation/window"
+import { getISOWeekStart } from "@/lib/challenges/engine"
+import { loadStats } from "@/app/(app)/stats/stats-data"
+import FeedPage from "@/app/(app)/feed/page"
+import { POST as generate } from "@/app/api/recommendations/generate/route"
+import { DELETE as unsave, POST as save } from "@/app/api/saves/route"
+import { POST as feedback } from "@/app/api/feedback/route"
+import { DELETE as undo } from "@/app/api/feedback/[artistId]/route"
+import { PATCH as settings } from "@/app/api/settings/route"
+import { createServiceClient } from "@/lib/supabase/server"
+
+// A slow machine must not change a result: wait for every pool and lookup instead of giving up on it.
+vi.mock("@/lib/within-budget", () => ({ withinBudget: <T>(p: Promise<T>) => p }))
+
+beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.5))
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await cleanup()
+})
+
+/** The same sequence every run (mulberry32). */
+function seededRandom(seed: number) {
+  let s = seed
+  vi.spyOn(Math, "random").mockImplementation(() => {
+    s = (s + 0x6d2b79f5) >>> 0
+    let t = Math.imul(s ^ (s >>> 15), s | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32
+  })
+}
+
+const realFetch = globalThis.fetch
+const many = (word: string, n: number) => Array.from({ length: n }, (_, i) => `${word} ${String(i + 1).padStart(2, "0")}`)
+
+// ── 1. Starting artists ──────────────────────────────────────────────────────
+
+describe("who a build starts from", () => {
+  /**
+   * The starting artists, in order: the similar lists asked for before the first second-hop one. Every artist leads to the
+   * same single card, so all other work of the build is over quickly. `genres` = the genre lookups made before them; `topUp` =
+   * who was asked after them (not in the seeded records: by then the far pool draws from the same Math.random).
+   */
+  async function starts(u: U, own: Record<string, string[]> = {}) {
+    // Reads without an ORDER BY come in whatever order the database likes: sort them, so the seeded draw is all that decides.
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const res = await realFetch(input, init)
+      if ((init?.method ?? "GET") !== "GET" || String(input).includes("order=")) return res
+      const rows: unknown = await res.clone().json().catch(() => null)
+      if (!Array.isArray(rows) || !rows[0]?.name) return res
+      return Response.json(rows.sort((a, b) => (a.name < b.name ? -1 : 1)))
+    })
+    await roster(u, ["hop"])
+    const lookups = offerTags(u, { own })
+    const asked: string[] = []
+    let genres: string[] = []
+    vi.spyOn(kit.lastfm, "similarArtists").mockImplementation(async (name) => {
+      if (asked.length === 0) genres = lookups.filter((l) => l.endsWith(" 20"))
+      asked.push(plain(u, name))
+      return name === nameOf(u, "hop") ? [] : [{ name: nameOf(u, "hop"), match: 0.5 }]
+    })
+    const { cards } = await build(u)
+    expect(cards.map((c) => c.name)).toEqual(["hop"]) // the build ran to its end
+    const n = asked.indexOf("hop")
+    expect(n).toBeGreaterThan(0)
+    return { starts: asked.slice(0, n), genres, topUp: () => [...new Set(asked.slice(n))].filter((x) => x !== "hop") }
+  }
+  /** How many places each kind got: names are "<kind> 01". */
+  const places = (names: string[]) => names.reduce<Record<string, number>>((n, s) => ({ ...n, [s.split(" ")[0]]: (n[s.split(" ")[0]] ?? 0) + 1 }), {})
+
+  const TEN = ["shoegaze", "boom-bap", "big-band", "bachata", "bolero", "honky-tonk", "acid-house", "classic-soul", "early-music", "dance-pop"]
+  const own = Object.fromEntries([...TEN, "bebop"].map((g) => [g, many(`genre ${g}`, 4)]))
+  // "both 01" is picked and liked, and takes a like's place; the likes and saves together are the ten that are all sampled
+  const giving: Taste = { picks: [...many("pick", 9), "both 01"], likes: [...many("like", 4), "both 01"], saves: many("save", 5) }
+  const history: Taste = {
+    lastfm: [...many("fav", 9).map((key, i): Favourite => ({ key, score: 2 + i * 6, plays: 50, genres: ["bebop"] })), { key: "old 01", score: 0, plays: 300 }, { key: "fav 10", score: 0, plays: 50 }],
+    // two favourites in both sources, one spelled differently: one place each, and the higher score counts
+    statsfm: [{ key: "fav 09!", score: 3, plays: 60 }, { key: "fav 10", score: 60, plays: 60 }, { key: "old 02", score: 0, plays: 100 }],
+  }
+
+  // The wiki's places table (generation-engine.md). T10: with one chosen genre the favourites' "bebop" fills up the list
+  // that is looked up, but the held place is still the chosen genre's.
+  it.each<[string, Taste, Record<string, number>]>([
+    ["10 places, with history", { ...giving, ...history, genres: ["shoegaze"] }, { fav: 5, pick: 2, liked: 2, genre: 1 }],
+    ["10 places, history but no chosen genre", { ...giving, ...history }, { fav: 5, pick: 3, liked: 2 }],
+    ["10 places, no history", { ...giving, genres: ["shoegaze"] }, { pick: 5, liked: 4, genre: 1 }],
+    ["15 places, with history", { ...giving, ...history, genres: TEN }, { fav: 7, pick: 4, liked: 3, genre: 1 }],
+    ["15 places, no history", { ...giving, genres: TEN }, { pick: 8, liked: 6, genre: 1 }],
+  ])("%s", async (name, taste, expected) => {
+    const u = await world(taste)
+    seededRandom(1)
+    const got = await starts(u, own)
+    rec(`starts: ${name}`, got)
+    const { like = 0, save: saved = 0, both = 0, ...rest } = places(got.starts)
+    expect({ ...rest, liked: like + saved + both }).toEqual(expected)
+  })
+
+  it("only saves: the five curated artists join, so one save can't narrow the Feed to its neighbours", async () => {
+    const u = await world({ saves: ["save 01"] })
+    seededRandom(2)
+    rec("starts: one save", await starts(u))
+    await cleanup()
+    const known = await world({ saves: ["save 01"], lastfm: [{ key: "fav 01", score: 5, plays: 50 }] }) // with a favourite they stay out
+    seededRandom(2)
+    rec("starts: one save and a favourite", await starts(known))
+  })
+
+  it("only old favourites: they start the Feed after all, most played first in the odds", async () => {
+    const u = await world({ lastfm: many("old", 14).map((key, i) => ({ key, score: 0, plays: 100 + i * 100 })) })
+    seededRandom(3)
+    rec("starts: old favourites", await starts(u))
+    await cleanup()
+    const mixed = await world({ lastfm: [...many("now", 7), ...many("old", 8)].map((key) => ({ key, score: key.startsWith("now") ? 1 : 0, plays: 1000 })) })
+    seededRandom(3)
+    const got = await starts(mixed)
+    rec("starts: current and old favourites", got)
+    expect(places(got.starts)).toEqual({ now: 7, old: 3 }) // the old ones only for places the current ones leave
+  })
+
+  it("a passed artist never starts a build, whatever else speaks for them; a pick (T5) and a credit they lead (T4) still do", async () => {
+    // the pass sits on one roster record, the like and the save on another of the same name (#168)
+    const u = await world({
+      passes: ["pick passed", "like passed", "save passed", "fav passed", "genre passed", "lead passed"],
+      picks: ["pick passed", "pick kept"], likes: ["like passed#2", "like kept"],
+      saves: ["save passed#2", "save kept", "~lead passed & ~saved guest"],
+      lastfm: [{ key: "fav passed", score: 90, plays: 900 }, { key: "fav kept", score: 1, plays: 9 }, { key: "~lead passed & ~fav guest", score: 1, plays: 9 }],
+      genres: ["shoegaze"],
+    })
+    seededRandom(4)
+    const got = await starts(u, { shoegaze: ["genre passed", "genre kept"] })
+    rec("starts: passed artists", got)
+    expect([...got.starts].sort()).toEqual(["fav kept", "genre kept", "lead passed & fav guest", "lead passed & saved guest", "like kept", "pick kept", "pick passed", "save kept"])
+  })
+
+  it("of more than ten likes and saves, a sample of ten that holds for the week", async () => {
+    const u = await world({ likes: many("like", 7), saves: [...many("save", 6), "passed"], passes: ["passed"] }) // a passed one takes no place in the sample
+    const now = Date.now()
+    vi.spyOn(Date, "now").mockReturnValue(now) // one moment for both sides: the week can't turn in between
+    const ids = async (t: string) => (await admin.from(t).select("id, artist_id").eq("user_id", u.id).order("id")).data!.map((r) => r.artist_id as string)
+    const sampled = async () => {
+      await starts(u)
+      const read = kit.requests.find((r) => r.table === "artists" && r.query.includes("select=name&"))
+      return /id=in\.\((.*?)\)/.exec(read!.query)![1].split(",").sort()
+    }
+    const first = await sampled()
+    expect(first).toHaveLength(10)
+    expect(first).toEqual(sampleLikes([...(await ids("feedback")), ...(await ids("saves"))].filter((id) => id !== u.ids.passed), u.id).sort())
+    expect(await sampled()).toEqual(first)
+    // the draw itself, on a fixed person and date
+    const letters = [..."abcdefghijklmnop"]
+    const week = (d: string, user = "user-1") => (vi.spyOn(Date, "now").mockReturnValue(Date.parse(d)), sampleLikes(letters, user).join(""))
+    rec("starts: the like sample", { monday: week("2026-12-21"), sameWeek: week("2026-12-23T23:59Z"), nextWeek: week("2026-12-24T00:01Z"), otherUser: week("2026-12-21", "user-2") })
+  })
+
+  it("T3: the curated backups skip a passed artist next to a save, but not on a cold start, a top-up or a softened build", async () => {
+    const start = async (t: Taste) => { const u = await world(t); return { u, got: await starts(u) } }
+    const cold = (await start({})).got.starts // with Math.random fixed at 0.5 every build draws these five
+    await cleanup()
+    const id = crypto.randomUUID() // a curated artist has its real name, so cleanup() won't find it
+    await put("artists", [{ id, name: cold[0], name_lower: cold[0].toLowerCase(), genres: ["indie"], popularity: 30 }])
+    try {
+      const passing = async (t: Taste) => {
+        const u = await world(t)
+        await put("feedback", [{ user_id: u.id, artist_id: id, signal: "thumbs_down" }])
+        return u
+      }
+      const out: Record<string, unknown> = { passed: cold[0], "cold start": (await starts(await passing({}))).starts }
+      await cleanup()
+      out["with a save"] = (await starts(await passing({ saves: ["save 01"] }))).starts
+      await cleanup()
+      out["top-up"] = (await starts(await passing({ lastfm: [{ key: "fav 01", score: 5, plays: 50 }] }))).topUp()
+      await cleanup()
+      vi.mocked(kit.lastfm.similarArtists).mockRestore()
+      const u = await passing({ picks: ["seed"], plays: { "p eleven": 11 } })
+      offerSimilar(u, ["p eleven"])
+      const softened = await build(u)
+      out.softened = { filters: softened.softened, asked: kit.lastfm.calls.similar.map((n) => plain(u, n)) }
+      rec("starts: T3 curated", out)
+    } finally {
+      await admin.from("feedback").delete().eq("artist_id", id)
+      await admin.from("artists").delete().eq("id", id)
+    }
+  })
+})
+
+// ── 2. Who is hidden, per pool ───────────────────────────────────────────────
+
+/**
+ * Per signal: the same record ("one"), an artist with two records of which the resolver lands on the other ("two"),
+ * another spelling, a credit they lead, a credit where they come second.
+ */
+const forms = (s: string) => [`${s} one`, `${s} two`, `${s} one!`, `~${s} one & ~${s} guest`, `~${s} guest & ~${s} one`]
+const both = (s: string) => [`${s} one`, `${s} two`]
+const plays = (keys: string[], n: number) => Object.fromEntries(keys.map((k) => [k, n]))
+const favs = (keys: string[], score: number, n: number): Favourite[] => keys.map((key) => ({ key, score, plays: n }))
+
+describe("who a build hides", () => {
+  const groups: Record<string, { signals: string[]; taste: Taste }> = {
+    "picked, liked, passed": { signals: ["picked", "liked", "passed"], taste: { picks: ["seed", ...both("picked")], likes: both("liked"), passes: both("passed") } },
+    // "start" = came in through the chosen genre and starts this build: nothing the person said about them
+    "saved, dismissed, starting": { signals: ["saved", "dismissed", "start"], taste: { picks: ["seed"], saves: both("saved"), dismissed: both("dismissed") } },
+    // T12: "met" hides one record, so its other record, spelling and credits come back
+    "played, played by name, met": { signals: ["played", "named", "met"], taste: { picks: ["seed"], plays: plays(both("played"), 6), namePlays: plays(both("named"), 6), met: plays(both("met"), 6) } },
+    "favourite, old favourite": { signals: ["fav", "old"], taste: { picks: ["seed"], lastfm: favs(both("fav"), 5, 9), statsfm: favs(both("old"), 0, 200) } },
+  }
+  const cases = (["similar", "background", "neighbouring", "far"] as const).flatMap((pool) => Object.keys(groups).map((g) => [pool, g] as const))
+
+  // T1 is in "neighbouring: picked, liked, passed": "picked one!" is shown there and hidden in the other pools.
+  it.each(cases)("%s: %s", async (pool, group) => {
+    const { signals, taste } = groups[group]
+    const u = await world({ ...taste, genres: ["shoegaze"] })
+    const offered = signals.flatMap(forms)
+    await roster(u, [...offered, ...signals.map((s) => `${s} two#2`)])
+    // The last 36 names of a similar list are looked up first, the rest after the response ("background"): names Last.fm
+    // doesn't know push the offered ones out of those 36.
+    const unknown = many("unknown", 36 - BY.length - STRANGERS.length)
+    for (const k of unknown) kit.lastfm.enrichment.set(nameOf(u, k), null)
+    offerSimilar(u, pool === "background" ? [...offered, ...unknown, ...BY, ...STRANGERS] : [...BY, ...STRANGERS, ...(pool === "similar" ? offered : [])])
+    offerTags(u, { own: { shoegaze: signals.includes("start") ? both("start") : [] }, neighbouring: pool === "neighbouring" ? offered : [], far: pool === "far" ? offered : [] })
+    const { byId, others, ...got } = await verdict(u, offered)
+    rec(`hidden: ${pool}: ${group}`, got)
+    // Every other name was looked up in this very pool; the similar list leaves out the build's own starting names first.
+    if (pool === "neighbouring" || pool === "far") expect(got.neverLookedUp).toEqual([])
+    expect(new Set(Object.values(got.shown))).toEqual(new Set([{ similar: "multi_source", background: "multi_source_secondary", neighbouring: "adjacent_bleed", far: "far_pool" }[pool]]))
+    // What only the bystander said hides nobody, and all of them still fit in the 20.
+    expect(others).toEqual([...BY, ...STRANGERS].sort())
+    if (signals.includes("met")) expect(byId["met two"]).toBe(u.ids["met two#2"]) // the resolver did land on the other record
+  })
+})
+
+// ── 3. Edges ─────────────────────────────────────────────────────────────────
+
+describe("edges of the hide rules", () => {
+  it("play counts, met dates, undone verdicts, credits and aliases (T6, T15)", async () => {
+    const u = await world({
+      picks: ["seed"],
+      plays: { "p five": 5, "p six": 6, "p ten": 10, "p eleven": 11, "~cred one & ~cred guest": 9, "alias record": { plays: 9, as: "alias source" }, waiting: 20 },
+      lastfm: [{ key: "fav seven", score: 7, plays: 7 }, { key: "~favcred one & ~favcred guest", score: 5, plays: 5 }],
+      met: { "met six": 6, "met eight": 8 },
+    })
+    const offered = ["p five", "p six", "p ten", "p eleven", "cred one", "cred guest", "alias record", "alias source", "fav seven", "favcred one", "~favcred one & ~favcred guest", "met six", "met eight", "undone pass", "undone like", "removed save"]
+    await roster(u, offered)
+    // through the app's own routes, the way a person takes something back
+    for (const [key, signal] of [["undone pass", "thumbs_down"], ["undone like", "thumbs_up"]]) {
+      expect((await call(feedback, "POST", "/api/feedback", { artistId: u.ids[key], signal })).status).toBe(200)
+      expect((await call(undo, "DELETE", `/api/feedback/${u.ids[key]}`, undefined, { artistId: u.ids[key] })).status).toBeLessThan(300)
+    }
+    expect((await call(save, "POST", "/api/saves", { artistId: u.ids["removed save"] })).status).toBe(200)
+    expect((await call(unsave, "DELETE", "/api/saves", { artistId: u.ids["removed save"] })).status).toBe(200)
+    offerSimilar(u, [...BY, ...offered])
+    const got = await verdict(u, offered)
+    // T15: "waiting" was already on the Feed when 20 plays came in; it stays, untouched.
+    rec("edges: normal", { softened: got.softened, shown: got.shown, hidden: got.hidden, hiddenButPreviewed: got.hiddenButPreviewed, waiting: (await rowsOf(u)).waiting })
+    expect(got.others).toEqual([...BY].sort())
+  })
+
+  it("T7: a softened build allows up to 10 plays; favourites, picks and met artists stay hidden", async () => {
+    const u = await world({
+      picks: ["seed", "pick one"], plays: { "p six": 6, "p ten": 10, "p eleven": 11, "fav seven": 7 }, lastfm: [{ key: "fav seven", score: 7, plays: 7 }], met: { "met six": 6 },
+    })
+    const offered = ["p six", "p ten", "p eleven", "fav seven", "fav seven!", "pick one!", "met six"]
+    await roster(u, offered)
+    offerSimilar(u, offered)
+    const { byId, others, ...got } = await verdict(u, offered)
+    rec("edges: softened", got)
+    expect([Object.keys(byId), others]).toEqual([["p six", "p ten"], []])
+  })
+
+  it("which names are read as a credit, and which spellings are the same artist", async () => {
+    const u = await world({ picks: ["seed"], plays: { "sep one": 9, solo: 9, "Åse Örn": 9 } })
+    const credits = ["&", ",", "x", "×", "vs.", "vs", "with", "feat.", "ft.", "featuring", "(feat.", "X", "and", "+"].map((sep) => `~sep one${sep === "," ? "" : " "}${sep} ~guest`)
+    const offered = [...credits, "sep one, Jr.", "~solo & ~guest", "~solo feat. ~guest", "solo, The Creator", "Åse (Örn)", "Ase Orn", "sep  one"]
+    await roster(u, offered)
+    offerSimilar(u, [...BY, ...offered])
+    const got = await verdict(u, offered)
+    rec("edges: names", { shown: Object.keys(got.shown), hidden: got.hidden })
+    expect(got.others).toEqual([...BY].sort())
+  })
+
+  it("who counts as a favourite: the limits, from plays as a history source gives them", async () => {
+    const lastfm: SourcePlays[] = [
+      ...many("top", 20).map((name) => ({ name, plays: 500 })), { name: "life 100", plays: 100 }, { name: "life 99", plays: 99 }, // places 21 and 22 of a lifetime
+      ...many("cur", 49).map((name) => ({ name, year: 60 })), { name: "cur recent", year: 5, recent: 5 }, { name: "cur year", year: 14 }, // 15 against 14: the 50th place
+    ]
+    const statsfm: SourcePlays[] = [{ name: "life 25", plays: 25 }, { name: "life 24", plays: 24 }, { name: "year 5", year: 5 }, { name: "year 4", year: 4 }, { name: "recent 5", recent: 5 }]
+    const u = await world({ picks: ["seed"] })
+    const store = (list: SourcePlays[]) => ({ at: ago(0), count: list.length, liked: likedArtists(list.map((a) => ({ ...a, name: nameOf(u, a.name) }))) })
+    const taste = { lastfm_taste: store(lastfm), statsfm_taste: store(statsfm) }
+    await setUser(u.id, taste)
+    const offered = ["top 01", "life 100", "life 99", "cur 01", "cur recent", "cur year", "life 25", "life 24", "year 5", "year 4", "recent 5"]
+    await roster(u, offered)
+    offerSimilar(u, [...BY, ...offered])
+    const got = await verdict(u, offered)
+    const scores = Object.fromEntries([...taste.lastfm_taste.liked, ...taste.statsfm_taste.liked].map((a) => [plain(u, a.name), a.score]).filter(([n]) => offered.includes(n as string)))
+    rec("edges: favourites", { shown: Object.keys(got.shown), hidden: got.hidden, scores })
+    expect(got.others).toEqual([...BY].sort())
+  })
+})
+
+// ── 4. Failed reads ──────────────────────────────────────────────────────────
+
+describe("a read that fails", () => {
+  /** A pass from today that "near pass" resembles, a like, a dismissal, five candidates. */
+  async function ready() {
+    const u = await world({ picks: ["seed"], passes: ["pass one"], likes: ["like one"], dismissed: ["dis one"], met: { "pass one": 0 }, genres: ["shoegaze"] })
+    await roster(u, ["near pass", "p six"], { "p six": { genres: ["bachata"] } })
+    await giveTaste(u, u.id, { plays: { "p six": 6 } })
+    kit.lastfm.similars.set(nameOf(u, "pass one"), [{ name: nameOf(u, "near pass"), match: 0.9 }])
+    offerSimilar(u, ["near pass", ...STRANGERS, "p six"])
+    await setUser(u.id, { feed_artist_ids: [u.ids.waiting] })
+    return u
+  }
+  const regenerate = async (u: U) => {
+    await setUser(u.id, { last_generated_at: null }) // the 30 s cooldown
+    const { status } = await call(generate, "POST", "/api/recommendations/generate?replace=true")
+    await kit.runBackground()
+    return status
+  }
+  const failed = () => kit.requests.filter((r) => kit.fails.some((m) => r.table === m.table && r.method === m.method && r.query.includes(m.has ?? ""))).length
+  const day = (daysAgo: number) => ago(daysAgo).slice(0, 10)
+  const get = (table: string, has = "") => ({ table, method: "GET", has })
+
+  it("a read that decides who to hide or where to start fails the build, and the queue stays as it was", async () => {
+    const u = await ready()
+    const { "pass one": pass, "like one": like, "dis one": dis } = u.ids
+    const cases = {
+      "picks": get("seed_artists"),
+      "genres and favourites": get("users", "select=selected_genres"),
+      "likes": get("feedback", "signal=eq.thumbs_up"),
+      "passes": get("feedback", "signal=eq.thumbs_down"),
+      "saves": get("saves"),
+      "listened": get("listened_artists", "lastfm_artist_name"),
+      "met": get("recommendation_cache", `seen_at=gte.${day(7)}`),
+      "dismissed": get("recommendation_cache", "skip_at=not.is.null"),
+      "names of the likes to start from": get("artists", "select=name&"),
+      "names of the passes": get("artists", `select=id,name&id=in.(${pass})`),
+      "names of all verdicts": get("artists", `select=id,name&id=in.(${pass},${like},${dis})`),
+    }
+    const state = async () => ({ rows: await rowsOf(u), list: await listOf(u) })
+    const before = await state()
+    const out: Record<string, unknown> = {}
+    for (const [name, match] of Object.entries(cases)) {
+      kit.clearCounts()
+      kit.failing(match)
+      const status = await regenerate(u)
+      expect(failed(), `${name}: the read that should fail was never made`).toBeGreaterThan(0)
+      expect(await state(), name).toEqual(before)
+      out[name] = { status, failedReads: failed() }
+      kit.fails = []
+    }
+    // the same person and Last.fm, nothing failing: it was the reads
+    out["nothing fails"] = { status: await regenerate(u) }
+    rec("failing: fatal", { ...out, rows: Object.keys((await state()).rows) })
+  })
+
+  it("the pass cut's reads and the far pool's genres only cost a nicety: the build goes on", async () => {
+    const out: Record<string, unknown> = {}
+    for (const name of ["nothing", "when the passes were given", "names for the pass cut", "genres of the listened artists"]) {
+      const u = await ready()
+      const tags = offerTags(u, {})
+      const logged = vi.spyOn(console, "error")
+      const match = {
+        nothing: null,
+        // T8's date: without it the pass falls back to feedback.created_at, 100 days ago, and no longer counts
+        "when the passes were given": get("recommendation_cache", `seen_at=gte.${day(90)}`),
+        "names for the pass cut": get("artists", `select=id,name&id=in.(${u.ids["pass one"]},${u.ids["like one"]})`),
+        "genres of the listened artists": get("listened_artists", "genres"),
+      }[name]
+      if (match) kit.failing(match)
+      const { cards: got } = await build(u)
+      if (match) expect(failed(), `${name}: the read that should fail was never made`).toBe(1)
+      out[name] = { scores: Object.fromEntries(got.map((c) => [c.name, round(c.score)])), outside: tags.filter((t) => t.endsWith(" 40")), logged: logged.mock.calls.length }
+      logged.mockRestore()
+      await cleanup()
+    }
+    rec("failing: forgiven", out)
+  })
+})
+
+// ── 5. "Less like this" ──────────────────────────────────────────────────────
+
+const round = (n: number) => Number(n.toFixed(4))
+
+describe("the pass cut", () => {
+  /** Every candidate has the same fame and one source, so all scores are equal but for the cut. */
+  const scores = async (u: U) => Object.fromEntries((await build(u)).cards.map((c) => [c.name, round(c.score)]))
+  /**
+   * `near` are on the similar list of `key`, spelled with a "!": the cut matches by name key, while a build that starts
+   * from `key` (a like, a save) finds only a name Last.fm doesn't know, and so no second source that would raise the score.
+   */
+  const resembles = (u: U, key: string, ...near: string[]) => {
+    kit.lastfm.similars.set(nameOf(u, key), near.map((n) => ({ name: `${nameOf(u, n)}!`, match: 0.5 })))
+    for (const n of near) kit.lastfm.enrichment.set(`${nameOf(u, n)}!`, null)
+  }
+
+  it("by age and number of passes, near a like, near a save (T2), dated by seen_at (T8)", async () => {
+    // Feedback rows are 100 days old here: only the day the card was met makes a pass count.
+    const u = await world({
+      picks: ["seed"], passes: ["day 0", "day 29", "day 31", "day 89", "day 91", "never met", "again 1", "again 2", "again 3"], likes: ["a like"], saves: ["a save"],
+      met: { "day 0": 0, "day 29": 29, "day 31": 31, "day 89": 89, "day 91": 91, "again 1": 1, "again 2": 2, "again 3": 3, "a like": 1, "a save": 1 },
+    })
+    const near = ["near 0", "near 29", "near 31", "near 89", "near 91", "near undated", "near 0+31", "near 31+89", "near two", "near three", "near four", "near 0, a like", "near 0, a save"]
+    await roster(u, near)
+    resembles(u, "day 0", "near 0", "near 0+31", "near two", "near three", "near four", "near 0, a like", "near 0, a save")
+    resembles(u, "day 29", "near 29", "near two", "near three", "near four")
+    resembles(u, "day 31", "near 31", "near 0+31", "near 31+89")
+    resembles(u, "day 89", "near 89", "near 31+89")
+    resembles(u, "day 91", "near 91")
+    resembles(u, "never met", "near undated")
+    resembles(u, "again 1", "near three", "near four")
+    resembles(u, "again 2", "near four")
+    resembles(u, "a like", "near 0, a like")
+    resembles(u, "a save", "near 0, a save")
+    offerSimilar(u, [...STRANGERS, ...near])
+    const got = await scores(u)
+    rec("pass cut: scores", got)
+    expect(Object.keys(got)).toHaveLength(near.length + STRANGERS.length)
+  })
+
+  it("the 20 newest passes and the 10 newest likes count", async () => {
+    const passes = many("pass", 21), likes = many("like", 11)
+    const days = (keys: string[]) => Object.fromEntries(keys.map((k, i) => [k, i + 1])) // "pass 21" and "like 11" are the oldest
+    const u = await world({ picks: ["seed"], passes, likes, met: { ...days(passes), ...days(likes) } })
+    const near = ["near pass 20", "near pass 21", "near like 10", "near like 11"]
+    await roster(u, near)
+    resembles(u, "pass 01", "near like 10", "near like 11")
+    resembles(u, "pass 20", "near pass 20")
+    resembles(u, "pass 21", "near pass 21")
+    resembles(u, "like 10", "near like 10")
+    resembles(u, "like 11", "near like 11")
+    offerSimilar(u, [...STRANGERS, ...near])
+    rec("pass cut: limits", await scores(u))
+  })
+
+  it("a far pick that takes the place of a cut artist does not take over the cut; one that resembles a pass gets its own", async () => {
+    const u = await world({ picks: ["seed"], passes: ["pass one"], met: { "pass one": 0 } })
+    await roster(u, ["near one", "far one", "far near"])
+    resembles(u, "pass one", "near one", "far near")
+    offerSimilar(u, [...STRANGERS, "near one"])
+    offerTags(u, { far: ["far one", "far near"] })
+    rec("pass cut: far picks", await scores(u))
+  })
+})
+
+// ── The far pool: which genres count as touched ──────────────────────────────
+
+describe("genres the far pool stays away from", () => {
+  const GENRES = ["big-band", "early-music", "honky-tonk", "bachata", "noise", "boom-bap", "acid-house"]
+  it("T14: one play marks a genre as touched; a name without an artist record marks nothing; the two most played genres are left out of the wild cards", async () => {
+    const lookups = async (t: Taste, genreOf: Record<string, string> = {}) => {
+      const u = await world({ picks: ["seed"], genres: ["shoegaze"] })
+      await roster(u, Object.keys(t.plays ?? {}), Object.fromEntries(Object.entries(genreOf).map(([k, g]) => [k, { genres: ["no such genre", g] }])))
+      await giveTaste(u, u.id, t)
+      offerSimilar(u, STRANGERS)
+      const asked = offerTags(u, {})
+      await build(u)
+      await cleanup()
+      return { outside: asked.filter((a) => a.endsWith(" 40")), wild: asked.filter((a) => a.endsWith(" 30")) }
+    }
+    const touched = Object.fromEntries(GENRES.map((g, i) => [`one ${i}`, g]))
+    const got = {
+      "nothing played": await lookups({ namePlays: { "name only": 500 } }),
+      "seven genres played once, the first two more": await lookups({ plays: { ...plays(Object.keys(touched), 1), "one 0": 40, "one 1": 30 } }, touched),
+      "every genre touched": await lookups({ plays: { ...plays(Object.keys(touched), 1), "one 0": 40, "one 3": 11, "one 4": 12, "one 5": 13, more1: 9, more2: 8, more3: 7, more4: 6 } }, { ...touched, more1: "dance-pop", more2: "classic-soul", more3: "folk", more4: "metal" }),
+    }
+    rec("far: touched genres", got)
+    for (const g of Object.values(got)) expect([g.outside.length, g.wild.length]).toEqual([4, 4])
+  })
+})
+
+describe("genres filled in from history (T10)", () => {
+  it("someone who chose none gets their favourites' genre: its neighbours are offered, and it counts as touched", async () => {
+    const u = await world({ picks: ["seed"], lastfm: [{ key: "fav one", score: 5, plays: 50, genres: ["bebop"] }] })
+    await roster(u, ["neighbour one"])
+    offerSimilar(u, [...BY, ...STRANGERS])
+    const asked = offerTags(u, { own: { bebop: [] }, neighbouring: ["neighbour one"] })
+    const { shown } = await verdict(u, ["neighbour one"])
+    rec("far: T10 filled genres", { shown, outside: asked.filter((a) => a.endsWith(" 40")), neighbouring: asked.filter((a) => a.endsWith(" 20")) })
+  })
+})
+
+// ── 6. Request counts ────────────────────────────────────────────────────────
+
+describe("reads of taste signals per build", () => {
+  const everything: Taste = {
+    picks: ["seed"], likes: ["like one"], saves: ["save one"], passes: ["pass one"], dismissed: ["dis one"], met: { "pass one": 1 }, plays: { "p six": 6, "p eleven": 11 },
+    lastfm: [{ key: "fav one", score: 5, plays: 50 }], genres: ["shoegaze"],
+  }
+  it("normal, and softened once", async () => {
+    const out: Record<string, unknown> = {}
+    for (const [name, offered] of [["normal", STRANGERS], ["softened", ["p six"]]] as const) {
+      const u = await world(everything)
+      offerSimilar(u, [...offered])
+      const { reads, softened, cards: got } = await build(u)
+      out[name] = { reads, softened, cards: got.map((c) => c.name) }
+      await cleanup()
+    }
+    rec("reads: normal and softened", out)
+  })
+
+  it("8,050 listened rows, 2,050 of them with an artist record: every page is read, the last row still hides", async () => {
+    const u = await world({ picks: ["seed"] })
+    const recorded = many("heavy", 2050)
+    const chunks = <T,>(all: T[]) => Array.from({ length: Math.ceil(all.length / 1000) }, (_, i) => all.slice(i * 1000, (i + 1) * 1000))
+    for (const part of chunks(recorded)) await roster(u, part)
+    const rows = [
+      ...recorded.map((k) => ({ user_id: u.id, artist_id: u.ids[k], source: "lastfm", play_count: 9, lastfm_artist_name: null })),
+      ...many("name", 6000).map((k) => ({ user_id: u.id, artist_id: null, source: "lastfm", play_count: 9, lastfm_artist_name: nameOf(u, k) })),
+    ]
+    await Promise.all(chunks(rows).map((part) => put("listened_artists", part)))
+    const { data: last } = await admin.from("listened_artists").select("artist_id").eq("user_id", u.id).not("artist_id", "is", null).order("id", { ascending: false }).limit(1)
+    const lastKey = recorded.find((k) => u.ids[k] === last![0].artist_id)!
+    offerSimilar(u, [...STRANGERS, lastKey])
+    const { reads, cards: got } = await build(u)
+    rec("reads: 8,050 listened rows", { reads, cards: got.map((c) => c.name) })
+  })
+})
+
+// ── Outside a build: where else the same signals are read ────────────────────
+
+describe("the same signals elsewhere", () => {
+  it("T11: a failed count of picks sends someone who has them back to onboarding", async () => {
+    const u = await world({ picks: ["seed", "pick two", "pick three"] }, { onboarding_completed_at: null })
+    await admin.from("recommendation_cache").delete().eq("user_id", u.id) // an empty Feed renders the loader
+    const open = () => FeedPage().then(() => "the Feed", (e: { digest?: string }) => e.digest ?? String(e))
+    const healthy = await open()
+    kit.failing({ table: "seed_artists", method: "HEAD" })
+    rec("elsewhere: T11 onboarding", { healthy, countFails: await open() })
+  })
+
+  it("T11: a failed 'is it saved already?' read counts the same save twice for the weekly challenge", async () => {
+    const u = await world({}, {})
+    await roster(u, ["saved"])
+    await put("user_challenges", [{ user_id: u.id, week_start: getISOWeekStart(), challenge_key: "save_five", target_count: 5 }])
+    const press = async () => {
+      const { status } = await call(save, "POST", "/api/saves", { artistId: u.ids.saved })
+      const { data } = await admin.from("user_challenges").select("progress").eq("user_id", u.id).single()
+      return { status, progress: data!.progress }
+    }
+    const out = { first: await press(), again: await press(), againWithFailedRead: null as unknown }
+    kit.failing({ table: "saves", method: "GET" })
+    out.againWithFailedRead = await press()
+    rec("elsewhere: T11 challenge", out)
+  })
+
+  it("T9: clearing the Last.fm name drops the favourites, but what was listened to stays hidden", async () => {
+    const u = await world({ picks: ["seed"], plays: { "p six": 6 }, lastfm: [{ key: "fav one", score: 5, plays: 50 }] }, { lastfm_username: "x" })
+    const { status } = await call(settings, "PATCH", "/api/settings", { lastfmUsername: "" })
+    await roster(u, ["fav one"])
+    offerSimilar(u, [...BY, "p six", "fav one"])
+    const { shown, hidden } = await verdict(u, ["p six", "fav one"])
+    rec("elsewhere: T9 username cleared", { status, shown: Object.keys(shown), hidden })
+  })
+
+  it("T13: Stats counts a like and a save apart, and its genres come from likes only", async () => {
+    const u = await world({})
+    await roster(u, ["like one", "save one"], { "like one": { genres: ["liked genre"] }, "save one": { genres: ["saved genre"] } })
+    await giveTaste(u, u.id, { likes: ["like one"], saves: ["save one"] })
+    const { totalLikes, totalSaves, topGenres } = await loadStats(createServiceClient(), u.id)
+    rec("elsewhere: T13 stats", { totalLikes, totalSaves, topGenres })
+  })
+})

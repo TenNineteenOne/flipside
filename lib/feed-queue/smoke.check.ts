@@ -17,3 +17,9 @@ it("the check files and their records are the expected set", () => {
   expect(fs.readdirSync(dir).filter((f) => f.endsWith(".check.ts")).sort()).toEqual([...names.map((n) => `${n}.check.ts`), "feed-queue-parity.check.ts", "smoke.check.ts"].sort())
   expect(fs.readdirSync(path.join(dir, "recorded")).sort()).toEqual(names.map((n) => `${n}.json`).sort())
 })
+
+it("the taste check and its records are there", () => {
+  const dir = path.join(__dirname, "../taste-signals")
+  expect(fs.readdirSync(dir).filter((f) => f.endsWith(".check.ts"))).toEqual(["taste-signals.check.ts"])
+  expect(fs.readdirSync(path.join(dir, "recorded"))).toEqual(["taste-signals.json"])
+})
