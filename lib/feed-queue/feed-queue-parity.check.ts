@@ -469,7 +469,8 @@ describe("replaceNow and settle, replaceIfFull", () => {
 describe("paint", () => {
   const only = (r: Req) => r.table === CACHE
   const seed = async (u: U) => {
-    await seedRows(u, [...STATES, { key: "coloured", image: IMG }, { key: "default", image: IMG }, { key: "has", image: IMG }, { key: "noImage" }])
+    // `paint` reads newest first: no two live rows of the same age, or the order of the writes is up to the database.
+    await seedRows(u, [...STATES, { key: "coloured", image: IMG }, { key: "default", image: IMG }, { key: "has", image: IMG }, { key: "noImage" }].map((r, i) => ({ ...r, created: -1 - i })))
     for (const [key, color] of [["coloured", "#112233"], ["default", "#8b5cf6"], ["has", "#336699"]]) await admin.from("artists").update({ artist_color: color }).eq("id", u.ids[key])
     const { data } = await admin.from(CACHE).select("artist_data").eq("user_id", u.id).eq("artist_id", u.ids.has).single()
     await admin.from(CACHE).update({ artist_data: { ...data!.artist_data, artist_color: "#336699" } }).eq("user_id", u.id).eq("artist_id", u.ids.has)
