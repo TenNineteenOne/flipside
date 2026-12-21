@@ -69,8 +69,8 @@ export function FeedSnap({ triage, onLoadMore, generating, playlist, playlistLin
 
   /**
    * Put the selected page exactly in view, instantly. Browsers don't re-snap a scroller whose
-   * size changed during or after a smooth scroll (the player bar showing for a moment while
-   * playback hands over after J/K), which left it stuck between pages. Skipped while a
+   * size changed during or after a smooth scroll (the browser's own bars, a turned phone, the
+   * challenge line arriving), which left it stuck between pages. Skipped while a
    * programmatic scroll is in flight (its end calls this). The observer then only reports the
    * selected page again, which changes nothing.
    */

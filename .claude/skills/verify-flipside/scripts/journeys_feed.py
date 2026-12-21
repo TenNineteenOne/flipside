@@ -1,6 +1,6 @@
 """Feed journeys (#288, step V-1): what the three Feed layouts do TODAY when a person swipes, taps, scrolls, types
 or loses the network. They are the net under moving code between the layouts, so they record behaviour that looks
-wrong too, marked V1 to V9 (the table A2 in the design) and V10, summed up in features/feed.md.
+wrong too, marked V1 to V9 (the table A2 in the design), summed up in features/feed.md.
 
 They need `FV_FAKES=1 fv launch` (Regenerate builds from the fake Last.fm). Nothing here sleeps: every step waits
 for the state it leads to. The app ignores a second decision inside 350 ms, so `ready()` waits until the page's own
@@ -32,6 +32,7 @@ SKIP_503 = "503 (Service Unavailable)  (https://localhost:3947/api/recommendatio
 INIT_JS = """(() => {
   const stamp = () => { window.__acted = performance.now() }
   for (const t of ['click', 'keydown', 'pointerup', 'touchend']) window.addEventListener(t, stamp, true)
+  window.addEventListener('scroll', () => { window.__scrolled = performance.now() }, true)
 })()"""
 # The page of the phone's scroller that is exactly in view (null while it moves), and the selected segment of the strip.
 PHONE_AT = """() => { const s = document.querySelector('.ev-m-snap'); if (!s) return null
@@ -233,6 +234,8 @@ def feed_phone():
         def flick(way):          # a finger moved up (1) or down (-1); the scroller snaps to the next page
             r.ready()
             r.touch(195, 420 + 220 * way, 0, -440 * way)
+            # Where it comes to rest counts, not a page it passes: no scroll event for 200 ms.
+            r.until(lambda: p.evaluate("() => performance.now() - window.__scrolled > 200"), True, "the swipe has come to rest")
 
         def swipe(artist, dx, then):
             t0 = r.drag(artist, dx)
@@ -319,12 +322,18 @@ def feed_phone():
         r.card("The Clash").get_by_role("button", name=re.compile("^Pause (?!The Clash)")).tap()
         r.silent("Pause")
         r.ready()
-        p.keyboard.press("j")
+        # The bar comes and goes while the swipe still glides: each swipe moves one page all the same (#337: it was often two).
+        for _ in range(3):
+            flick(1)
+            see("The Kinks")
+            r.until(lambda: bar.inner_text().split("\n"), [r.tracks["The Clash"][0]["name"], "The Clash"], "the player bar shows the paused track of the artist left behind")
+            flick(-1)
+            see("The Clash")
+            r.until(bar.count, 0, "back on that artist the bar goes")
+        flick(1)
         see("The Kinks")
-        r.until(lambda: bar.inner_text().split("\n"), [r.tracks["The Clash"][0]["name"], "The Clash"], "the player bar shows the paused track of the artist left behind")
-        # V10: a swipe that makes the bar appear (the step above, had it been a swipe) often lands one artist too far: the
-        # scroller shrinks while the swipe still glides, `align` jumps to the right page, and the rest of the glide carries on
-        # past it. Not driven, as some tries go right. Now the bar stays.
+        low, high = r.card("The Kinks").bounding_box(), bar.bounding_box()
+        r.expect(low["y"] + low["height"] <= high["y"], "the bar covers nothing of the card")
         flick(1)
         see("The National")
         r.silent("scrolling while paused")
@@ -332,7 +341,7 @@ def feed_phone():
         see("The Kinks")
         bar.get_by_role("button", name="Play").tap()
         r.playing("The Clash", what="the bar's Play")
-        see("The Kinks")                                   # the bar changed the scroller's height: still exactly in view
+        see("The Kinks")
         r.ready()
         r.card("The Kinks").get_by_role("button", name="Less like this").tap()
         see("The National")
@@ -340,14 +349,10 @@ def feed_phone():
         # The decision itself leaves another artist's clip alone (tablet, desktop); here the scroll it causes hands over.
         r.playing("The National", what="a rating moves playback on even when another artist's clip was playing")
 
-        # The end page, with artists still unrated. First pause and step on, so the bar is there and stays: when it comes or
-        # goes during a scroll, the scroller changes size under it and can end on another page (V10).
+        # The end page, with artists still unrated. The bar comes on the way there and goes on the way back.
         r.ready()
         p.keyboard.press("1")
         r.silent("1 pauses the first track")
-        p.keyboard.press("j")
-        see("Radiohead")
-        r.until(bar.count, 1, "the bar is there")
 
         def to_end():
             r.ready()
