@@ -588,32 +588,49 @@ describe("buildRecommendations — artists without a preview (#302)", () => {
     expect(outsideRows().map((r) => r.artist_data.name).filter((n) => n.startsWith("FarJazz") || n.startsWith("FarRock")).sort()).toEqual(jazz)
   })
 
-  it("far artists the 25% genre cap swapped out of the top are reserve cards", async () => {
+  it("far artists the 25% genre cap swapped out of the top replace planned ones that have no preview", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
     similarOnly(14)
     for (let i = 0; i < 14; i++) setUp([`Base${i}`], 30, `genre${i % 7}`)
     const far = Array.from({ length: 10 }, (_, i) => `Far${i}`)
-    setUp(far, 10, "fx") // all 10 take slots: 10 of 14 in one genre, so the cap swaps 6 of them out for base artists
+    setUp(far.slice(0, 4), 5, "fx") // 10 far picks in one genre: the cap swaps 6 out and keeps the 4 best, which have no preview
+    setUp(far.slice(4), 10, "fx")
+    for (const n of far.slice(0, 4)) h.itunes.set(n, [])
     farList(far)
 
     await build()
 
-    expect(cacheRows()).toHaveLength(20)
-    expect(outsideRows()).toHaveLength(6) // 4 stayed, and 2 of the 6 swapped out come back for the places the Feed lacks
+    const names = outsideRows().map((r) => String(r.artist_data.name))
+    expect(names).toHaveLength(4) // the 4 planned that stayed after the cap have no preview: 4 swapped-out ones take their places
+    expect(names.every((n) => ["Far4", "Far5", "Far6", "Far7", "Far8", "Far9"].includes(n))).toBe(true)
   })
 
-  it("a thin account gets 10 cards from outside its usual, not 16", async () => {
+  it("a thin account is not filled up: it writes what it did before when every preview works", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
     similarOnly(4)
     farTags((tag) => Array.from({ length: 12 }, (_, i) => `Far-${tag}-${i}`))
 
     await build()
 
-    expect(outsideRows()).toHaveLength(10)
-    expect(cacheRows()).toHaveLength(14)
+    expect(outsideRows()).toHaveLength(1) // a base of 4 has one place past the first three
+    expect(cacheRows()).toHaveLength(5)
   })
 
-  it("an account with history favourites only gets 5", async () => {
+  it("a thin account whose planned far card has no preview gets another far card, not more than planned", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(4)
+    const far = Array.from({ length: 12 }, (_, i) => `Far${i}`)
+    setUp(far, 10)
+    for (const n of far.slice(0, 11)) h.itunes.set(n, []) // only the last one can play, and it is not the planned one
+    farList(far)
+
+    await build()
+
+    expect(outsideRows().map((r) => r.artist_data.name)).toEqual(["Far11"])
+    expect(cacheRows()).toHaveLength(5)
+  })
+
+  it("an account with history favourites only gets its 2 planned far cards, and none more", async () => {
     const fav = { name: "Fav1", plays: 300, score: 300, genres: [] }
     seed({ users: [{ id: "u1", selected_genres: [], lastfm_taste: null, statsfm_taste: { at: "2026-12-20T00:00:00.000Z", count: 1, liked: [fav] } }] })
     lf.similars.set("Fav1", similarRefs(Array.from({ length: 5 }, (_, i) => `Fav1-sim${i}`)))
@@ -621,8 +638,50 @@ describe("buildRecommendations — artists without a preview (#302)", () => {
 
     await build()
 
-    expect(outsideRows()).toHaveLength(5)
+    expect(outsideRows()).toHaveLength(2)
   })
+
+  it("the reserve takes the 25% genre cap with it: one genre cannot fill every replacement", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(14)
+    setUp(Array.from({ length: 14 }, (_, i) => `Base${i}`), 30, "rock")
+    const jazz = Array.from({ length: 16 }, (_, i) => `FarJazz${i}`)
+    const folk = Array.from({ length: 6 }, (_, i) => `FarFolk${i}`)
+    jazz.forEach((n, i) => setUp([n], 1 + i, "jazz")) // the rarer the better: FarJazz0 to 9 are the 10 planned cards
+    setUp(folk, 30, "folk")
+    for (const n of jazz.slice(0, 10)) h.itunes.set(n, []) // none of the planned cards has a preview
+    farList([...jazz, ...folk])
+
+    await build()
+
+    const outside = outsideRows().map((r) => String(r.artist_data.name))
+    expect(outside).toHaveLength(6)
+    expect(outside.filter((n) => n.startsWith("FarJazz")).length).toBe(5) // the cap's 25% of 20, and folk takes the sixth
+  })
+
+  it("a far pool that arrives after the 1.5 s wait still gives replacements", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock"] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(14)
+    const { adjacentGenres } = await import("@/lib/genre/adjacency")
+    const adjacent = new Set<string>(adjacentGenres("indie-rock", "close"))
+    const orig = lf.tagTopArtists
+    lf.tagTopArtists = async (tag: string, limit?: number) => {
+      if (!adjacent.has(tag)) await new Promise((r) => setTimeout(r, 1800)) // only the far pool's tags are slow
+      return orig(tag, limit)
+    }
+    farTags((tag) => Array.from({ length: 40 }, (_, i) => {
+      const n = adjacent.has(tag) ? `Adj-${tag}-${i}` : `Far-${tag}-${i}`
+      if (adjacent.has(tag)) h.itunes.set(n, []) // the planned adjacent cards have no preview
+      return n
+    }))
+    try {
+      const b1 = await buildRecommendations(baseInput())
+      await new Promise((r) => setTimeout(r, 2500)) // the far pool missed the wait but is done when finish() runs
+      await b1.finish()
+    } finally { lf.tagTopArtists = orig }
+
+    expect(outsideRows().some((r) => r.source === "far_pool")).toBe(true)
+  }, 15000)
 
   it("leaves out the far artists that another tier wrote already, so fresh ones get their places", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })

@@ -409,7 +409,7 @@ export async function augmentWithAdjacent(
 /**
  * The far and adjacent artists a build did not offer (#302): all that are not in `used`, best score first, under the
  * underground limit. A pool's merge can leave some out (slots used up, a base too short for them, or the 25% genre
- * cap swapping them out). Read after the tiers, so the pools are long done: no wait and no new Last.fm call.
+ * cap swapping them out). Reads the pools that are already being fetched, so it makes no new Last.fm call.
  */
 export async function bleedLeftovers(used: Set<string>, opts: AugmentAdjacentOpts): Promise<ScoredArtist[]> {
   const lists = [
@@ -859,6 +859,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const ordered = [...top, ...tail]
 
   // Opened here: the writer fixes the run's clock, which every row it writes carries.
+  const planned = top.filter(outside).length // far and adjacent picks this build set out to write, after the cap swap
   const queue = new FeedQueue(supabase, userId).writer(source)
   /** Everything handed to the writer, in every tier; `queue.has` says which of it landed. */
   const attempted: ScoredArtist[] = []
@@ -950,29 +951,39 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     return backgroundWritten
   }
 
-  // The far and adjacent artists that found no place are the last reserve (#302). They are tried only when every tier
-  // left the Feed short, and only up to the build's `slots` of cards from outside the user's usual in all tiers
-  // together (#242). A card whose genre is already at the 25% cap comes after the others, and late cards sit below every card this
-  // build wrote, best first, so none outranks a pick.
+  // A far or adjacent pick that finds no preview is replaced (#302), from the artists that found no place: those past the
+  // slots, a short base's surplus, a base of three or fewer, and those the 25% cap swapped out. Only when every tier left
+  // the Feed short, and never more than were planned, so a build with every preview writes what it always did. A card whose
+  // genre is at the 25% cap comes after the others, and late cards sit below every card this build wrote, best first.
   const runSecondary = async (): Promise<number> => {
     const written = await confirmPools()
     const wrote = attempted.filter((s) => queue.has(s.artist.id))
-    const need = Math.min(TARGET - tier1Written - written - queue.requeued, slots - wrote.filter(outside).length)
-    if (need <= 0) return written
+    const need = Math.min(TARGET - tier1Written - written - queue.requeued, planned - wrote.filter(outside).length)
+    if (need <= 0 || !augmentOpts) return written
     const genreOf = (s: ScoredArtist) => s.artist.genres[0] ?? 'unknown'
     const counts = new Map<string, number>()
     for (const w of wrote) counts.set(genreOf(w), (counts.get(genreOf(w)) ?? 0) + 1)
     const lowest = Math.min(...(wrote.length > 0 ? wrote : ordered).map((s) => s.score))
     const limit = Math.ceil(TARGET * CLUSTER_CAP_PCT)
-    const late = augmentOpts ? (await bleedLeftovers(new Set(ordered.map((s) => s.artist.id)), augmentOpts)).filter((r) => !queue.has(r.artist.id)) : []
-    const fits = (r: ScoredArtist) => (counts.get(genreOf(r)) ?? 0) < limit
-    const reserve = [...late.filter(fits), ...late.filter((r) => !fits(r))]
-      .slice(0, TARGET)
-      .map((r, i) => ({ ...r, score: lowest - (i + 1) * 1e-9 }))
-    if (reserve.length === 0) return written
-    const { kept } = await candidates.confirm(reserve, need)
+    // Pools that missed their wait are used if they have arrived since: `0` takes what has settled, without waiting.
+    const lateOpts: AugmentAdjacentOpts = {
+      ...augmentOpts,
+      adjacentPool: bleedPool ? () => withinBudget(bleedPool, 0).then((r) => r ?? null) : undefined,
+      far: farResolved && augmentOpts.far ? { ...augmentOpts.far, resolved: withinBudget(farResolved, 0).then((r) => r ?? null) } : undefined,
+    }
+    const late = (await bleedLeftovers(new Set(ordered.map((s) => s.artist.id)), lateOpts)).filter((r) => !queue.has(r.artist.id))
+    const reserve: ScoredArtist[] = []
+    const over: ScoredArtist[] = []
+    for (const r of late) {
+      if ((counts.get(genreOf(r)) ?? 0) >= limit) { over.push(r); continue }
+      counts.set(genreOf(r), (counts.get(genreOf(r)) ?? 0) + 1) // counted as taken, so one genre cannot fill the list
+      reserve.push(r)
+    }
+    const tried = [...reserve, ...over].slice(0, TARGET).map((r, i) => ({ ...r, score: lowest - (i + 1) * 1e-9 }))
+    if (tried.length === 0) return written
+    const { kept } = await candidates.confirm(tried, need)
     const reserveWritten = await queue.write(kept)
-    console.log(`[engine] reserve source=${source} need=${need} tried=${reserve.length} confirmed=${kept.length} written=${reserveWritten}`)
+    console.log(`[engine] reserve source=${source} need=${need} tried=${tried.length} confirmed=${kept.length} written=${reserveWritten}`)
     return written + reserveWritten
   }
 
