@@ -72,6 +72,58 @@ describe("loadPassCut", () => {
     expect(lf.calls.similar.filter((n) => n.startsWith("L"))).toHaveLength(10)
   })
 
+  it("dates a save by its own created_at: one 100 days old beats ten likes 300 days old, with no Feed row", async () => {
+    for (const [n, similar] of [["A", ["Near save", "Near like"]], ["S", ["Near save"]], ["L9", ["Near like"]]] as const) lf.similars.set(n, similar.map((x) => ({ name: x, match: 1 })))
+    const likes = Array.from({ length: 10 }, (_, i) => `L${i}`)
+    for (const l of likes.slice(0, 9)) lf.similars.set(l, [{ name: `Else ${l}`, match: 1 }])
+    const { client } = createFakeSupabase({
+      artists: ["A", "S", ...likes].map((name) => ({ id: name, name })),
+      feedback: [
+        { id: "A", user_id: "u1", artist_id: "A", signal: "thumbs_down", deleted_at: null, created_at: daysAgo(1) },
+        ...likes.map((l, i) => ({ id: l, user_id: "u1", artist_id: l, signal: "thumbs_up", deleted_at: null, created_at: daysAgo(300 + i) })),
+      ],
+      saves: [{ id: "S", user_id: "u1", artist_id: "S", created_at: daysAgo(100) }],
+      recommendation_cache: [{ id: "A", user_id: "u1", artist_id: "A", seen_at: daysAgo(1) }],
+    })
+    const cut = await loadPassCut(client, "u1", preloadExclusionRows(client, "u1", NOW), NOW)
+    expect([cut("Near save"), cut("Near like")]).toEqual([0.15, 0.3]) // the oldest like is the one left out, not the save
+  })
+
+  it("a like and a save of one artist: the newer date counts", async () => {
+    lf.similars.set("A", [{ name: "N", match: 1 }])
+    const likes = Array.from({ length: 10 }, (_, i) => `L${i}`)
+    for (const l of likes) lf.similars.set(l, [{ name: "N", match: 1 }])
+    lf.similars.set("B", [{ name: "N", match: 1 }])
+    lf.similars.set("C", [{ name: "N", match: 1 }])
+    const { client } = createFakeSupabase({
+      artists: ["A", "B", "C", ...likes].map((name) => ({ id: name, name })),
+      feedback: [
+        { id: "A", user_id: "u1", artist_id: "A", signal: "thumbs_down", deleted_at: null, created_at: daysAgo(1) },
+        ...likes.map((l) => ({ id: l, user_id: "u1", artist_id: l, signal: "thumbs_up", deleted_at: null, created_at: daysAgo(200) })),
+        { id: "B", user_id: "u1", artist_id: "B", signal: "thumbs_up", deleted_at: null, created_at: daysAgo(400) },
+        { id: "C", user_id: "u1", artist_id: "C", signal: "thumbs_up", deleted_at: null, created_at: daysAgo(5) },
+      ],
+      saves: [{ id: "B", user_id: "u1", artist_id: "B", created_at: daysAgo(5) }, { id: "C", user_id: "u1", artist_id: "C", created_at: daysAgo(400) }],
+      recommendation_cache: [{ id: "A", user_id: "u1", artist_id: "A", seen_at: daysAgo(1) }],
+    })
+    await loadPassCut(client, "u1", preloadExclusionRows(client, "u1", NOW), NOW)
+    // 12 candidates, 10 looked up: B (liked 400 days ago, saved 5) and C (liked 5, saved 400) both stay in
+    expect(lf.calls.similar).toContain("B")
+    expect(lf.calls.similar).toContain("C")
+  })
+
+  it("a saved artist passed on later keeps its pass's date", async () => {
+    lf.similars.set("A", [{ name: "N", match: 1 }])
+    const { client } = createFakeSupabase({
+      artists: [{ id: "A", name: "A" }],
+      feedback: [{ id: "A", user_id: "u1", artist_id: "A", signal: "thumbs_down", deleted_at: null, created_at: daysAgo(40) }],
+      saves: [{ id: "A", user_id: "u1", artist_id: "A", created_at: daysAgo(2) }],
+      recommendation_cache: [],
+    })
+    const cut = await loadPassCut(client, "u1", preloadExclusionRows(client, "u1", NOW), NOW)
+    expect(cut("N")).toBeCloseTo(0.15) // a 40-day-old pass counts half; the save does not make it new
+  })
+
   it("reads only the 20 newest passes", async () => {
     const cut = await load(Array.from({ length: 25 }, (_, i) => [`P${i}`, "thumbs_down", i + 1, [`S${i}`]]))
     expect([cut("S19"), cut("S20")]).toEqual([0.3, 0])
