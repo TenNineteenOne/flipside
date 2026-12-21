@@ -14,13 +14,14 @@ const lf = lastfm as FakeLastfm
 const NOW = new Date("2026-12-20T12:00:00Z")
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString()
 
-/** One verdict per entry: [artist, signal, days ago, its similar artists]. */
-function load(verdicts: [string, "thumbs_down" | "thumbs_up", number, string[]][], fail = {}) {
+/** One verdict per entry: [artist, signal, days ago, its similar artists]. A save is a verdict without a feedback row. */
+function load(verdicts: [string, "thumbs_down" | "thumbs_up" | "saved", number, string[]][], fail = {}) {
   for (const [name, , , similar] of verdicts) lf.similars.set(name, similar.map((n) => ({ name: n, match: 1 })))
   const { client } = createFakeSupabase({
     artists: verdicts.map(([name]) => ({ id: name, name })),
     // created_at is the first verdict ever: it must not decide the age.
-    feedback: verdicts.map(([name, signal]) => ({ id: name, user_id: "u1", artist_id: name, signal, deleted_at: null, created_at: daysAgo(400) })),
+    saves: verdicts.filter(([, signal]) => signal === "saved").map(([name]) => ({ id: name, user_id: "u1", artist_id: name })),
+    feedback: verdicts.filter(([, signal]) => signal !== "saved").map(([name, signal]) => ({ id: name, user_id: "u1", artist_id: name, signal, deleted_at: null, created_at: daysAgo(400) })),
     recommendation_cache: verdicts.map(([name, , days]) => ({ id: name, user_id: "u1", artist_id: name, seen_at: daysAgo(days) })),
   }, { fail })
   return loadPassCut(client, "u1", preloadExclusionRows(client, "u1", NOW), NOW)
@@ -52,6 +53,23 @@ describe("loadPassCut", () => {
   it("halves the cut for an artist who is also similar to a liked one", async () => {
     const cut = await load([["A", "thumbs_down", 1, ["Both", "Only"]], ["L", "thumbs_up", 200, ["Both"]]])
     expect(["Both", "Only"].map(cut)).toEqual([0.15, 0.3])
+  })
+
+  it("halves the cut for an artist who is also similar to a saved one (T2, #313)", async () => {
+    const cut = await load([["A", "thumbs_down", 1, ["Both", "Only"]], ["S", "saved", 200, ["Both"]]])
+    expect(["Both", "Only"].map(cut)).toEqual([0.15, 0.3])
+  })
+
+  it("does not let a saved artist who was passed on later halve its own cut", async () => {
+    const cut = await load([["A", "thumbs_down", 1, ["Near"]], ["A", "saved", 1, ["Near"]]])
+    expect(cut("Near")).toBe(0.3)
+  })
+
+  it("looks a liked and saved artist up once, and reads the 10 newest likes and saves together", async () => {
+    const likes: [string, "thumbs_up" | "saved", number, string[]][] = Array.from({ length: 12 }, (_, i) => [`L${i}`, i % 2 ? "saved" : "thumbs_up", i + 1, [`N${i}`]])
+    const cut = await load([["A", "thumbs_down", 1, [...likes.map((l) => `N${l[0].slice(1)}`), "Other"]], ...likes, ["L0", "saved", 1, ["N0"]]])
+    expect([cut("N0"), cut("N9"), cut("N10"), cut("N11"), cut("Other")]).toEqual([0.15, 0.15, 0.3, 0.3, 0.3])
+    expect(lf.calls.similar.filter((n) => n.startsWith("L"))).toHaveLength(10)
   })
 
   it("reads only the 20 newest passes", async () => {

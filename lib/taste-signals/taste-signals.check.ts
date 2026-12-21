@@ -2,7 +2,7 @@
  * What a build knows about a person TODAY, on the real schema (#288 candidate 2, design PR 1): who it starts from, who it
  * may show, and how hard "Less like this" cuts. The rules may move to a module, these results may not: recorded/ holds
  * them, right or wrong. Where two places disagree the comment says which row of the design's list it is:
- *   T1 (fixed) a pick's other spelling passed the neighbouring pool   T2 a save doesn't soften the pass cut
+ *   T1 (fixed) a pick's other spelling passed the neighbouring pool   T2 (fixed) a save didn't soften the pass cut
  *   T3 curated backups ignore passes   T4 a credit led by a passed artist still starts a build   T5 so does a passed pick
  *   T6 a played credit makes its lead known, a favourite credit doesn't   T7 softening spares favourites and picks
  *   T8 a pass is dated by seen_at   T9 a changed username keeps the listened rows   T10 genres filled in from history
@@ -605,6 +605,7 @@ describe("the pass cut", () => {
     offerSimilar(u, [...STRANGERS, ...near])
     const got = await scores(u)
     rec("pass cut: scores", got)
+    expect(got["near 0, a save"]).toBe(got["near 0, a like"]) // T2: a save softens like a like
     expect(Object.keys(got)).toHaveLength(near.length + STRANGERS.length)
   })
 

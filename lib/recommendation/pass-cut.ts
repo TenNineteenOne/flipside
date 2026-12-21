@@ -1,6 +1,7 @@
 /**
  * "Less like this" (#247): artists similar to ones the user passed on score lower, so they show up less often.
  * Similar = on Last.fm's similar list of the passed artist. Never a block, and genre plays no part.
+ * Also similar to a liked or saved artist: the cut is halved.
  */
 import type { createServiceClient } from "@/lib/supabase/server"
 import { artistNameKey } from "@/lib/artist-identity/name-key"
@@ -15,7 +16,7 @@ export type PassCut = (name: string) => number
 const DAY_MS = 24 * 60 * 60 * 1000
 const FULL_DAYS = 30
 const FADE_DAYS = 90
-/** Newest passes and likes looked up: bounds the Last.fm calls. */
+/** Newest passes, and likes and saves together, looked up: bounds the Last.fm calls. */
 const MAX_PASSED = 20
 const MAX_LIKED = 10
 /** Lists that take longer are left out of this build. */
@@ -40,13 +41,15 @@ export const withoutCut = (score: number, cut = 0): number => score / (score > 0
 export async function loadPassCut(
   supabase: ReturnType<typeof createServiceClient>,
   userId: string,
-  rows: Pick<PreloadedRows, "thumbsDown" | "thumbsUp">,
+  rows: Pick<PreloadedRows, "thumbsDown" | "thumbsUp" | "saved">,
   now: Date = new Date(),
 ): Promise<PassCut> {
   try {
     const passes = (await rows.thumbsDown)?.data ?? []
     if (passes.length === 0) return () => 0
+    // A save counts as a like (#245, T2 #313). Saves carry no date: `seen_at` below dates them, as it does a like.
     const likes = (await rows.thumbsUp)?.data ?? []
+    const saves = (await rows.saved)?.data ?? []
 
     // When each verdict was given: `seen_at`, as on History. `feedback.created_at` keeps the date of the
     // first verdict ever, also after an Undo or a Like turned into a pass, so it only fills in for a missing row.
@@ -59,7 +62,9 @@ export async function loadPassCut(
 
     const passed = passes.map((r) => r.artist_id).filter((id) => ageDays(id) <= FADE_DAYS).sort(newestFirst).slice(0, MAX_PASSED)
     if (passed.length === 0) return () => 0
-    const liked = likes.map((r) => r.artist_id).sort(newestFirst).slice(0, MAX_LIKED)
+    // A saved artist passed on later is a pass, not a like (as in the start): it must not halve its own cut.
+    const passedAny = new Set(passes.map((r) => r.artist_id))
+    const liked = [...new Set([...likes, ...saves].map((r) => r.artist_id))].filter((id) => !passedAny.has(id)).sort(newestFirst).slice(0, MAX_LIKED)
 
     const { data: artists, error } = await supabase.from("artists").select("id, name").in("id", [...passed, ...liked])
     if (error) throw new Error(error.message)
