@@ -199,7 +199,7 @@ export function ArtistSearch({ selected, onAdd, onRemove, cap, minForHint = 3 }:
       )}
       {!error && degraded && results.length > 0 && (
         <div className="mono muted" style={{ fontSize: 11 }}>
-          Showing cached results. Live search is rate-limited
+          Showing cached results. Live search isn&rsquo;t answering
         </div>
       )}
       {!error && !searching && query.trim().length >= MIN_QUERY && results.length === 0 && (

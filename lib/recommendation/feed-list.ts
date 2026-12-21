@@ -68,7 +68,8 @@ export async function loadFeed(supabase: ServiceClient, userId: string, { keep =
     const onList = new Set(saved)
     const reserve = queued.filter((r) => !onList.has(r.artist_id) && !(capped && tooFamous(r)))
     const rows = [...listed, ...reserve].filter(isRenderableRow)
-    const cards = new Map((await loadFeedCards(supabase, rows)).map((c) => [c.id, c]))
+    let partial = false // the preview cache could not be read: some cards are left out
+    const cards = new Map((await loadFeedCards(supabase, rows, () => { partial = true })).map((c) => [c.id, c]))
     const unrated = new Set(rows.filter((r) => isUnrated(r) && cards.has(r.artist_id)).map((r) => r.artist_id))
 
     const pick = (ids: string[]) => ids.flatMap((id) => cards.get(id) ?? [])
@@ -79,7 +80,8 @@ export async function loadFeed(supabase: ServiceClient, userId: string, { keep =
       (group) => interleave(pick(group)).map((c) => c.id),
       keep ? 0 : FEED_LOW,
     )
-    const changed = ids.length !== (saved?.length ?? 0) || ids.some((id, i) => id !== saved![i])
+    // A partial read must not shorten the saved list: the left-out artists come back with the next good read.
+    const changed = !partial && (ids.length !== (saved?.length ?? 0) || ids.some((id, i) => id !== saved![i]))
     // Another request may have changed the list meanwhile: then start over from theirs.
     if (changed && !(await saveList(supabase, userId, saved, ids)) && attempt < MAX_TRIES) continue
     const all = pick(ids)

@@ -7,6 +7,9 @@ import { lastfm } from "@/lib/lastfm"
 const RESOLUTION_BATCH_SIZE = 10
 /** Per pull, most played first: each one is a Last.fm lookup, and the Feed skips the rest by name. */
 const RESOLUTION_LIMIT = 500
+/** A name Last.fm did not know is asked again after this long; one it failed to answer, after TRANSIENT_RETRY_DAYS. */
+const RETRY_DAYS = 7
+const TRANSIENT_RETRY_DAYS = 1
 
 interface UnresolvedRow {
   id: string
@@ -44,7 +47,7 @@ export async function resolveUnresolvedArtistIds(params: {
     .not("lastfm_artist_name", "is", null)
     .or(
       "id_resolution_attempted_at.is.null,id_resolution_attempted_at.lt." +
-        new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
+        new Date(Date.now() - RETRY_DAYS * 86_400_000).toISOString()
     )
     .order("play_count", { ascending: false, nullsFirst: false })
     .limit(RESOLUTION_LIMIT)
@@ -169,19 +172,22 @@ async function resolveLastFmBatch(params: {
   const identity = new ArtistIdentity(supabase)
   // Names getInfo confirmed — absent from `resolved` afterwards means the mint failed.
   const confirmed = new Set<string>()
+  // Names whose getInfo FAILED, as opposed to answering "not found": not stamped for a week (#284).
+  const failed = new Set<string>()
   const resolved = await identity.resolve(
     batch.map((r) => r.lastfm_artist_name),
     async (name) => {
       try {
-        const enrichment = await lastfm.artistInfo(name)
+        const enrichment = await lastfm.artistInfo(name, { throwOnFailure: true })
         if (!enrichment) {
-          // Genuine "artist not found" (or no apiKey / transient swallowed to null).
+          // Genuine "artist not found" (or no apiKey).
           console.log(`[resolveLastFmArtistIds] no-getInfo name="${name}" → unresolved`)
           return null
         }
         confirmed.add(name)
         return { name, genres: enrichment.genres, popularity: enrichment.popularity }
       } catch (err) {
+        failed.add(name)
         console.error(
           `[resolveLastFmArtistIds] getInfo/mint threw for "${name}":`,
           err instanceof Error ? err.message : err
@@ -196,6 +202,7 @@ async function resolveLastFmBatch(params: {
     if (!artist && confirmed.has(row.lastfm_artist_name)) {
       // Mint failed → treat as no-match (degrade, don't throw).
       console.log(`[resolveLastFmArtistIds] mint-failed name="${row.lastfm_artist_name}" → unresolved`)
+      failed.add(row.lastfm_artist_name) // the database failed, not Last.fm's answer: retry in a day
     }
 
     // Write result (resolved uuid or null) + update timestamp.
@@ -222,9 +229,12 @@ async function resolveLastFmBatch(params: {
     } else {
       // No match — only bump the attempt timestamp; artist_id stays null and the
       // row is retried after the 7-day window.
+      // A failed lookup is stamped so that it comes due again in a day, not a week; a row that fails
+      // every time must not sit at the head of the queue unstamped.
+      const stamp = failed.has(row.lastfm_artist_name) ? new Date(Date.now() - (RETRY_DAYS - TRANSIENT_RETRY_DAYS) * 86_400_000).toISOString() : now
       const { error: updateErr } = await supabase
         .from("listened_artists")
-        .update({ id_resolution_attempted_at: now })
+        .update({ id_resolution_attempted_at: stamp })
         .eq("id", row.id)
 
       if (updateErr) {

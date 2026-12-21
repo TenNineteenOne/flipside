@@ -40,9 +40,17 @@ export interface ConfirmOutcome {
   source: 'itunes' | 'spotify' | 'deezer'
 }
 
+/**
+ * "Nothing playable, but a source did not answer": not a definitive none (no negative is written)
+ * and not an outage either (it does not count as a failed lookup, so the Feed still softens) (#284).
+ */
+export const UNSURE = "unsure" as const
+/** A preview search's answer: tracks, [] for none, null when the source failed, or UNSURE. */
+export type PreviewAnswer = Track[] | null | typeof UNSURE
+
 export interface ConfirmPreviewDeps {
-  /** Preview search by artist name (iTunes, Deezer fallback; see `searchPreviews`). Returns tracks, [] for no match, or null on failure. */
-  searchItunes: (name: string) => Promise<Track[] | null>
+  /** Preview search by artist name (iTunes, Deezer fallback; see `searchPreviews`). Returns tracks, [] for no match, null on failure, or UNSURE. */
+  searchItunes: (name: string) => Promise<PreviewAnswer>
   /**
    * Optional persistence hook (#162). Called ONCE per live confirm — see the
    * firing matrix in `confirmPlayableTracks`. Never called on cache reuse or
@@ -166,7 +174,10 @@ export async function confirmPlayableTracks(
   if (artist.knownEmpty) return []
 
   // 3. iTunes-first
-  const it = await deps.searchItunes(artist.name).catch(() => null)
+  const answer = await deps.searchItunes(artist.name).catch(() => null)
+  // Nothing playable, nothing to remember: the artist stays unconfirmed.
+  if (answer === UNSURE) return []
+  const it = answer
   const p = playableTracks(it ?? [])
   if (p.length > 0) {
     deps.onConfirmOutcome?.({ artistId: artist.id, name: artist.name, tracks: p, definitiveEmpty: false, source: p[0].source === 'deezer' ? 'deezer' : 'itunes' })

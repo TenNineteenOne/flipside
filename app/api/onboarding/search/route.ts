@@ -117,7 +117,15 @@ export const GET = withAuthedRoute(async ({ userId, request }) => {
   //    volume low and prefers our enriched cache rows.
   if (suggestions.length < CACHE_SUFFICIENT) {
     const seen = new Set(suggestions.map((s) => artistNameKey(s.name)))
-    const candidates = await lastfm.searchArtists(trimmed)
+    let candidates: Awaited<ReturnType<typeof lastfm.searchArtists>> = []
+    try {
+      candidates = await lastfm.searchArtists(trimmed)
+    } catch (err) {
+      // Last.fm failed: "no artists found" would blame the spelling (#284). Cached hits still show, flagged.
+      console.log(`[onboard-search] lastfm-fail q="${trimmed}" err="${err instanceof Error ? err.message : err}"`)
+      if (suggestions.length === 0) return apiError("Search is temporarily unavailable", 503)
+      return Response.json({ artists: suggestions, degraded: true })
+    }
     for (const c of candidates) {
       if (suggestions.length >= RESULT_CAP) break
       const norm = artistNameKey(c.name)

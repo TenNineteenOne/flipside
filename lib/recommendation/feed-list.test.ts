@@ -80,4 +80,26 @@ describe("loadFeed", () => {
     const db = createRouteFakeDb({ users: [], recommendation_cache: [row(1), row(2)] }, { users: "select" })
     await expect(loadFeed(db.client, "u1")).rejects.toThrow("feed list read failed")
   })
+
+  describe("when the preview cache cannot be read (#284)", () => {
+    const legacy = (n: number) => row(n, { artist_data: { id: `a${n}`, name: `Artist ${n}`, popularity: n, topTracks: [] } })
+
+    it("shows the cards with baked previews and does not shorten the saved list", async () => {
+      const db = createRouteFakeDb(
+        { users: [{ id: "u1", fame_level: 2, feed_artist_ids: ["a1"] }], recommendation_cache: [row(1), legacy(2), row(3)], artist_tracks_cache: [] },
+        { artist_tracks_cache: "select" },
+      )
+      const feed = await loadFeed(db.client, "u1")
+      expect(feed.cards.map((c) => c.id)).toEqual(["a1", "a3"]) // the reserve still fills the shown list
+      expect(db.tables.users[0].feed_artist_ids).toEqual(["a1"]) // but nothing is saved from a partial read
+    })
+
+    it("is an error only when nothing can be shown", async () => {
+      const db = createRouteFakeDb(
+        { users: [{ id: "u1", fame_level: 2, feed_artist_ids: ["a2"] }], recommendation_cache: [legacy(2)], artist_tracks_cache: [] },
+        { artist_tracks_cache: "select" },
+      )
+      await expect(loadFeed(db.client, "u1")).rejects.toThrow("read failed")
+    })
+  })
 })

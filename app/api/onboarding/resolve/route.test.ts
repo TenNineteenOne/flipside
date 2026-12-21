@@ -81,3 +81,26 @@ describe("POST /api/onboarding/resolve mint name", () => {
     expect(db.tables.artists[0]).toMatchObject({ spotify_id: SPOTIFY, name: mb })
   })
 })
+
+describe("POST /api/onboarding/resolve when MusicBrainz fails (#284)", () => {
+  // A 5xx from a user with no `users` row reads as 401 (#222), so give the user a row.
+  beforeEach(() => { db = createRouteFakeDb({ artists: [], users: [{ id: "u1" }] }) })
+
+  it("answers 503, not the 404 of a genuine non-match, and mints nothing", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).includes("musicbrainz") ? new Response("busy", { status: 503 }) : mbResponse("x")))
+    const res = await call("Radiohead")
+    expect(res.status).toBe(503)
+    expect(db.tables.artists).toHaveLength(0)
+  })
+
+  it("a name search that fails is 503 too", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).includes("musicbrainz") ? new Response("busy", { status: 503 }) : mbResponse("x")))
+    const res = await POST(new Request("https://flipside.test/api/onboarding/resolve", {
+      method: "POST",
+      headers: { origin: "https://flipside.test", host: "flipside.test" },
+      body: JSON.stringify({ name: "Radiohead", mbid: null }),
+    }))
+    expect(res.status).toBe(503)
+  })
+})
+

@@ -167,6 +167,8 @@ describe("searchArtistMbid", () => {
     expect(await lookupArtistMbid("R", opts(async () => jsonResponse({}, false, 503)))).toEqual(TRANSIENT)
     expect(await lookupArtistMbid("R", opts(async () => { throw new Error("timeout") }))).toEqual(TRANSIENT)
     expect(await lookupArtistMbid("R", opts(async () => jsonResponse({ artists: [] })))).toEqual({ ok: true, value: null })
+    // #284: an answer without an `artists` list is a changed shape, not a no-match to stamp for 14 days.
+    expect(await lookupArtistMbid("R", opts(async () => jsonResponse({ count: 0 })))).toEqual(TRANSIENT)
     expect(await lookupArtistExternalIds("m", opts(async () => jsonResponse({}, false, 503)))).toEqual(TRANSIENT)
     expect(await lookupArtistExternalIds("m", opts(async () => jsonResponse({ relations: RADIOHEAD_RELATIONS })))).toEqual({
       ok: true,

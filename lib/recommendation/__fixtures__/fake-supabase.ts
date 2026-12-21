@@ -42,8 +42,11 @@ export function createFakeSupabase(
   initial: Tables = {},
   opts: {
     rpcs?: Record<string, RpcHandler>
-    /** Per-table failure injection: "error" → `{ error }` result, "throw" → rejected promise. */
-    fail?: Record<string, "error" | "throw">
+    /**
+     * Per-table failure injection: "error" → `{ error }` result, "throw" → rejected promise,
+     * a function → `{ error }` for a select whose matching rows it accepts (fail one read of a shared table).
+     */
+    fail?: Record<string, "error" | "throw" | ((matching: Row[]) => boolean)>
   } = {},
 ): FakeSupabase {
   const queries: FakeSupabase["queries"] = []
@@ -88,7 +91,7 @@ export function createFakeSupabase(
       queries.push({ table, op, in: inVals })
       const failure = opts.fail?.[table]
       if (failure === "throw") throw new Error(`fake ${table} ${op} threw`)
-      if (failure === "error") return { data: null, error: { message: `fake ${table} ${op} failed` } }
+      if (failure === "error" || (typeof failure === "function" && op === "select" && failure(matching()))) return { data: null, error: { message: `fake ${table} ${op} failed` } }
       const t = ensure(table)
       if (op === "select") {
         // PostgREST's max-rows cap: a select never returns more than 1000 rows.

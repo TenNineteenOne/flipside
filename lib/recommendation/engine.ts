@@ -10,6 +10,7 @@ import {
 } from './types'
 import { isEligibleForCooldown, loadExclusions, preloadExclusionRows, readSaved, readFeedbackIds, readNameKeys, type PreloadedRows } from './exclusions'
 import { PlayableCandidates, livePlayablePorts } from './playable-candidates'
+import type { ResolveResult } from './resolve-candidates'
 import { ArtistIdentity } from '@/lib/artist-identity'
 import { normalizeGenre } from '@/lib/genre/normalize'
 import { adjacentGenres } from '@/lib/genre/adjacency'
@@ -71,7 +72,7 @@ export function tierMultiplier(popularity: number, curveK = 0.95): number {
 type SupabaseClient = ReturnType<typeof createServiceClient>
 
 /** A failed read must fail the build, not pass for "no picks" and give a generic Feed (#249). */
-function rowsOrThrow<T>(table: string, { data, error }: { data: T[] | null; error: { message: string } | null }): T[] {
+function rowsOrThrow<T>(table: string, { data, error }: { data: T[] | null; error?: { message: string } | null }): T[] {
   if (error) throw new Error(`${table} read failed: ${error.message}`)
   return data ?? []
 }
@@ -95,7 +96,7 @@ async function gatherSeedContext(
     // below draws a stable 10 of them within a cache window.
     // See docs/archive/prd-diversity-overhaul.md (M1).
     Promise.all([thumbsUp, saved, thumbsDown]).then(([up, saves, down]) => {
-      const passed = new Set((down.data ?? []).map((r) => r.artist_id))
+      const passed = new Set(rowsOrThrow('feedback', down).map((r) => r.artist_id))
       const ids = [...rowsOrThrow('feedback', up), ...rowsOrThrow('saves', saves)].map((r) => r.artist_id)
       return [...new Set(ids)].filter((id) => id && !passed.has(id))
     }),
@@ -113,7 +114,7 @@ async function gatherSeedContext(
     // A thumbs-down outranks a play count, a save and a genre's top list. By
     // name: the roster can hold several rows for one artist (#168).
     thumbsDown
-      .then(({ data }) => readNameKeys(supabase, (data ?? []).map((r) => r.artist_id)))
+      .then((res) => readNameKeys(supabase, rowsOrThrow('feedback', res).map((r) => r.artist_id)))
       .then((keys) => new Set(keys.values())),
   ])
   const allowed = (name: string) => !disliked.has(artistNameKey(name))
@@ -872,6 +873,11 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     : candidates.resolve(secondaryNames, {
         keep: (a) => feedKeeps(a),
         ...(short ? { concurrency: RESOLVE_CONCURRENCY, delayMs: RESOLVE_DELAY_MS } : {}),
+      }).catch((err): Awaited<ReturnType<typeof candidates.resolve>> => {
+        // A failed secondary resolve must neither go unhandled (a zero-top run never awaits it) nor
+        // take the cards already confirmed down with it (#284).
+        console.error(`[engine] secondary_resolve_fail source=${source} err=${err instanceof Error ? err.message : err}`)
+        return { artists: new Map(), stats: { resolved: new Map() } as ResolveResult }
       })
 
   // Adjacent-genre bleed, phase 2: merge into the pick (positions past the

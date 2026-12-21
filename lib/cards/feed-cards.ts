@@ -92,6 +92,8 @@ export function assembleFeedCards(
 export async function loadFeedCards(
   supabase: ReturnType<typeof createServiceClient>,
   rows: UnseenRecommendation[],
+  /** Called when the preview-cache read failed and the cards that need it were left out (#284). */
+  onPartial?: () => void,
 ): Promise<CardArtist[]> {
   const renderable = rows.filter(isRenderableRow)
   if (renderable.length === 0) return []
@@ -101,11 +103,22 @@ export async function loadFeedCards(
     .filter((r) => !((r.artist_data as ArtistDataRow).topTracks?.length))
     .map((r) => r.artist_id)
   const unlinkedIds = renderable.filter((r) => !(r.artist_data as ArtistDataRow).spotifyId).map((r) => r.artist_id)
+  let readError: unknown
   const [tracksByArtistId, spotifyIds] = await Promise.all([
-    new PreviewStore(supabase).readForDisplay(legacyIds),
+    new PreviewStore(supabase).readForDisplay(legacyIds).catch((err) => {
+      readError = err
+      return new Map<string, Track[]>()
+    }),
     readSpotifyIds(supabase, unlinkedIds),
   ])
-  return assembleFeedCards(renderable, tracksByArtistId).map((c) => ({ ...c, spotifyId: c.spotifyId ?? spotifyIds.get(c.id) ?? null }))
+  const cards = assembleFeedCards(renderable, tracksByArtistId).map((c) => ({ ...c, spotifyId: c.spotifyId ?? spotifyIds.get(c.id) ?? null }))
+  if (readError) {
+    // Cards with baked previews still show; only when nothing can be shown is it an error (#284).
+    if (cards.length === 0) throw readError
+    console.error(`[feed-cards] preview cache read failed, ${legacyIds.length} legacy cards left out: ${readError instanceof Error ? readError.message : readError}`)
+    onPartial?.()
+  }
+  return cards
 }
 
 /** artist_id → Spotify ID, for those that have one. A failed read leaves the cards on the search link. */
