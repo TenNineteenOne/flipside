@@ -1,18 +1,21 @@
 /**
- * Exclusions — the one "never show this artist" policy (#175 D3) for the Feed
- * engine. Loads the user's exclusion state once and
- * answers one question: why (if at all) is this artist excluded?
+ * The gate — the one "never show this artist" policy (#175 D3) for the Feed
+ * engine. Loads the user's hide lists once per run and
+ * answers one question: why (if at all) may this artist not be shown?
  *
+ *   - favourite   : their listening history says they like the artist
+ *   - picked      : chosen in onboarding or Settings
  *   - thumbs_down : an active thumbs-down feedback row
  *   - listened    : the user already knows them (see `playThreshold`)
- *   - liked       : an active thumbs-up or a save (policy `liked`, Feed only —
- *                   owner decision D1: liked/saved artists never come back)
+ *   - liked       : an active thumbs-up or a save (owner decision D1:
+ *                   liked/saved artists never come back)
  *   - cooldown    : passive `seen_at` within 7 days, or `skip_at` set
  *                   (permanent "Dismiss"; undo lives on the History page)
+ *   - starting    : this run starts from the artist
  *
- * A joint credit ("Jorge Rivera-Herrans & Cast of EPIC") is excluded for the
- * reason of its lead artist (`leadArtistName`) when that artist is thumbed
- * down, listened, liked/saved or dismissed (#290). The 7-day passive
+ * A joint credit ("Jorge Rivera-Herrans & Cast of EPIC") is hidden for the
+ * reason of its lead artist (`leadArtistName`) when that artist is a favourite,
+ * picked, thumbed down, listened, liked/saved or dismissed (#290). The 7-day passive
  * `seen_at` cooldown is by id only: it is not a verdict on the artist.
  */
 
@@ -24,29 +27,24 @@ import type { createServiceClient } from "@/lib/supabase/server"
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 
-export type ExclusionReason = "thumbs_down" | "listened" | "liked" | "cooldown"
+/** Where a candidate comes from: similar artists, neighbouring genres, or the far pool. Two rules differ (T1, T16). */
+export type Pool = "similar" | "bleed" | "far"
 
-export interface ExclusionPolicy {
+export type HideReason = "favourite" | "picked" | "thumbs_down" | "listened" | "liked" | "cooldown" | "starting"
+
+/** First matching reason, in the order of `HideReason`; null = showable. */
+export type Gate = (artist: { id: string; name: string }, pool: Pool) => HideReason | null
+
+export interface GateRun {
   /**
    * A listened artist hides when `play_count > playThreshold`.
    */
   playThreshold: number
-  /**
-   * Also match every listened row by name (`lastfm_artist_name`, or the
-   * roster name behind its `artist_id`), not only rows without an `artist_id`.
-   */
-  nameFallback: boolean
-  /**
-   * Hide thumbs-up and saved artists (Feed, #175 F-B). Their cache rows carry
-   * a `seen_at`, so the 7-day cooldown alone would resurface them, and once
-   * the nightly cron deletes the row they'd come back as new recs.
-   */
-  liked?: boolean
-}
-
-export interface Exclusions {
-  /** First matching reason, in order thumbs_down → listened → liked → cooldown; null = showable. */
-  reason(artist: { id: string; name: string }): ExclusionReason | null
+  /** The artists this run starts from. */
+  starting: string[]
+  /** All of them, also past the seed cap. */
+  picks: string[]
+  favourites: string[]
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -54,40 +52,24 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** A many-to-one embed comes back as an object; the untyped client infers an array. */
 type RosterName = { name: string | null }
 
-type QueryRows<T> = PromiseLike<{ data: T[] | null; error?: { message: string } | null }>
+/** The hide-list reads, in flight. Promises, so each read runs once however often it's awaited. */
+export type PreloadedRows = ReturnType<typeof preloadExclusionRows>
 
-/**
- * Reads a caller already has in flight (see `preloadExclusionRows`).
- * `listened` must hold every row with an `artist_id` (and
- * `lastfm_artist_name` when the policy uses `nameFallback`); `thumbsDown` the
- * user's active thumbs-down feedback — ALL rows (page with `readAllRows`).
- * Pass promises, not builders, so each read runs once however often it's awaited.
- */
-export interface PreloadedRows {
-  listened?: QueryRows<{ artist_id: string | null; play_count?: number | null; lastfm_artist_name?: string | null; artists?: RosterName | RosterName[] | null }>
-  thumbsDown?: QueryRows<{ artist_id: string; created_at?: string }>
-  /** Cooldown rows (seen within 7 days of the preload, and skipped); thumbs-up + saves (used when `policy.liked`). */
-  seen?: QueryRows<{ artist_id: string }>
-  skipped?: QueryRows<{ artist_id: string }>
-  thumbsUp?: QueryRows<{ artist_id: string; created_at?: string }>
-  saved?: QueryRows<{ artist_id: string }>
-}
-
-export async function loadExclusions(
+/** Rejects if any hide-list read fails. */
+export async function loadGate(
   supabase: ServiceClient,
   userId: string,
-  policy: ExclusionPolicy,
+  run: GateRun,
   now: Date = new Date(),
-  preloaded: PreloadedRows = {},
-): Promise<Exclusions> {
-  const none = Promise.resolve({ data: [] as { artist_id: string }[], error: null })
+  preloaded: PreloadedRows = preloadExclusionRows(supabase, userId, now),
+): Promise<Gate> {
   const reads = await Promise.all([
-    preloaded.listened ?? readListened(supabase, userId),
-    preloaded.thumbsDown ?? readFeedbackIds(supabase, userId, "thumbs_down"),
-    preloaded.seen ?? readSeen(supabase, userId, now),
-    preloaded.skipped ?? new FeedQueue(supabase, userId).dismissed(),
-    policy.liked ? (preloaded.thumbsUp ?? readFeedbackIds(supabase, userId, "thumbs_up")) : none,
-    policy.liked ? (preloaded.saved ?? readSaved(supabase, userId)) : none,
+    preloaded.listened,
+    preloaded.thumbsDown,
+    preloaded.seen,
+    preloaded.skipped,
+    preloaded.thumbsUp,
+    preloaded.saved,
   ])
   // A hide-list that failed to load would let blocked or already-passed artists into the Feed (#284).
   const failed = reads.find((r) => r.error)
@@ -97,9 +79,8 @@ export async function loadExclusions(
   const listenedIds = new Set<string>()
   const listenedNames = new Set<string>()
   for (const row of listened.data ?? []) {
-    if (row.play_count == null || row.play_count <= policy.playThreshold) continue
+    if (row.play_count == null || row.play_count <= run.playThreshold) continue
     if (row.artist_id) listenedIds.add(row.artist_id as string)
-    if (!policy.nameFallback) continue
     // Name-matched too, so a duplicate record or other spelling can't slip through (#168).
     const roster = Array.isArray(row.artists) ? row.artists[0] : row.artists
     for (const n of [row.lastfm_artist_name, roster?.name]) {
@@ -132,18 +113,26 @@ export async function loadExclusions(
   const likedNames = namesOf(likedIds)
   const skippedNames = namesOf(skippedIds)
 
-  return {
-    reason(artist) {
-      const key = artistNameKey(artist.name)
-      const lead = leadArtistName(artist.name)
-      const leadKey = lead ? artistNameKey(lead) : null
-      const named = (set: Set<string>) => set.has(key) || (leadKey !== null && set.has(leadKey))
-      if (thumbsDownIds.has(artist.id) || named(thumbsDownNames)) return "thumbs_down"
-      if (listenedIds.has(artist.id) || named(listenedNames)) return "listened"
-      if (likedIds.has(artist.id) || named(likedNames)) return "liked"
-      if (cooldownIds.has(artist.id) || named(skippedNames)) return "cooldown"
-      return null
-    },
+  /** Same artist, other spelling: "Tyler the Creator" for "Tyler, The Creator". */
+  const favouriteKeys = new Set(run.favourites.map(artistNameKey))
+  const pickKeys = new Set(run.picks.map(artistNameKey))
+  const exactNames = new Set([...run.starting, ...run.picks, ...run.favourites].map((n) => n.toLowerCase()))
+
+  return (artist, pool) => {
+    const key = artistNameKey(artist.name)
+    const lead = leadArtistName(artist.name)
+    const leadKey = lead ? artistNameKey(lead) : null
+    const named = (set: Set<string>) => set.has(key) || (leadKey !== null && set.has(leadKey))
+    if (named(favouriteKeys)) return "favourite"
+    // T1 (#313): neighbouring genres know a pick by its exact name only (below), not by another spelling.
+    if (pool !== "bleed" && named(pickKeys)) return "picked"
+    if (thumbsDownIds.has(artist.id) || named(thumbsDownNames)) return "thumbs_down"
+    if (listenedIds.has(artist.id) || named(listenedNames)) return "listened"
+    if (likedIds.has(artist.id) || named(likedNames)) return "liked"
+    if (cooldownIds.has(artist.id) || named(skippedNames)) return "cooldown"
+    // T16 (#313): among similar artists the engine only leaves out the starting names themselves, not a credit they lead.
+    if (pool !== "similar" && (exactNames.has(artist.name.toLowerCase()) || (lead && exactNames.has(lead.toLowerCase())))) return "starting"
+    return null
   }
 }
 
@@ -160,16 +149,16 @@ export async function readNameKeys(supabase: Pick<SupabaseClient, "from">, ids: 
 }
 
 /**
- * Start every policy-independent read once (listened, thumbs-down, the cooldown
+ * Start every hide-list read once (listened, thumbs-down, the cooldown
  * rows as of `now`, thumbs-up, saves), to share across several
- * `loadExclusions` calls via `preloaded` — e.g. the Feed's softening reruns,
+ * `loadGate` calls via `preloaded` — e.g. the Feed's softening reruns,
  * which differ only in play threshold — and with the seed gather (thumbs-up, thumbs-down, saves).
  */
 export function preloadExclusionRows(
   supabase: ServiceClient,
   userId: string,
   now: Date = new Date(),
-): Required<PreloadedRows> & { thumbsUp: ReturnType<typeof readFeedbackIds>; saved: ReturnType<typeof readSaved> } {
+) {
   return {
     listened: readListened(supabase, userId),
     thumbsDown: readFeedbackIds(supabase, userId, "thumbs_down"),
@@ -184,7 +173,7 @@ export function preloadExclusionRows(
 const readSeen = (supabase: ServiceClient, userId: string, now: Date) =>
   new FeedQueue(supabase, userId).met(new Date(now.getTime() - COOLDOWN_DAYS * DAY_MS))
 
-export function readSaved(supabase: Pick<SupabaseClient, "from">, userId: string) {
+function readSaved(supabase: Pick<SupabaseClient, "from">, userId: string) {
   return readAllRows<{ id: string; artist_id: string }>(() =>
     supabase.from("saves").select("id, artist_id").eq("user_id", userId),
   )
@@ -197,7 +186,7 @@ function readListened(supabase: Pick<SupabaseClient, "from">, userId: string) {
 }
 
 /** The user's active thumbs-down / thumbs-up feedback, every row (paged). */
-export function readFeedbackIds(
+function readFeedbackIds(
   supabase: Pick<SupabaseClient, "from">,
   userId: string,
   signal: "thumbs_down" | "thumbs_up",

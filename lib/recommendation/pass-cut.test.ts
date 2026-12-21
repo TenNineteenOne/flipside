@@ -7,7 +7,7 @@ vi.mock("@/lib/lastfm", async () => ({
 }))
 
 import { lastfm } from "@/lib/lastfm"
-import { preloadExclusionRows } from "./exclusions"
+import { preloadExclusionRows } from "@/lib/taste-signals/gate"
 import { cutFor, loadPassCut, withCut, withoutCut } from "./pass-cut"
 
 const lf = lastfm as FakeLastfm

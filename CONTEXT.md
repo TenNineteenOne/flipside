@@ -66,4 +66,5 @@
 - **Like**: a thumbs-up or a save.
 - **Pass**: "Less like this" (a thumbs-down). **Dismiss**: hidden for good, neither positive nor negative.
 - **Favourite**: an artist their listening history says they like, *current* (played this year) or *old*.
+- **Known**: played more than the threshold (5, or 10 once a build softens), a favourite, or a pick. Never recommended.
 - **Starting artist**: one a build asks Last.fm about first.

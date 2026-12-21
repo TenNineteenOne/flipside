@@ -9,7 +9,7 @@ import { GET as nightly } from "@/app/api/cron/recommendations/route"
 import { getHistoryPage } from "@/lib/history/query"
 import { loadStats } from "@/app/(app)/stats/stats-data"
 import { loadPassCut } from "@/lib/recommendation/pass-cut"
-import { preloadExclusionRows } from "@/lib/recommendation/exclusions"
+import { preloadExclusionRows } from "@/lib/taste-signals/gate"
 
 const rec = (name: string, actual: unknown) => recorded("feed-queue-nightly", name, actual)
 afterEach(async () => {

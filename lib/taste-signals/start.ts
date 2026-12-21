@@ -5,7 +5,7 @@
  */
 import { lastfm } from '@/lib/lastfm'
 import type { createServiceClient } from '@/lib/supabase/server'
-import { readNameKeys, type PreloadedRows, type readFeedbackIds, type readSaved } from '@/lib/recommendation/exclusions'
+import { readNameKeys, type PreloadedRows } from './gate'
 import coldStartData from '@/data/cold-start-seeds.json'
 import { sampleLikes, shuffle, LIKE_SAMPLE_SIZE } from '@/lib/recommendation/window'
 import { shareSeedPlaces } from '@/lib/recommendation/seed-places'
@@ -42,9 +42,9 @@ export async function readStart(
   userId: string,
   supabase: SupabaseClient,
   /** The build's preloaded thumbs-up read (shared with the exclusions). */
-  thumbsUp: ReturnType<typeof readFeedbackIds>,
-  thumbsDown: NonNullable<PreloadedRows['thumbsDown']>,
-  saved: ReturnType<typeof readSaved>,
+  thumbsUp: PreloadedRows['thumbsUp'],
+  thumbsDown: PreloadedRows['thumbsDown'],
+  saved: PreloadedRows['saved'],
 ): Promise<Start> {
   const [dbSeeds, likedIds, userRow, disliked] = await Promise.all([
     supabase

@@ -9,19 +9,18 @@ import {
   type ScoredArtist,
   type SoftenedFilters,
 } from './types'
-import { loadExclusions, preloadExclusionRows, type PreloadedRows } from './exclusions'
 import { PlayableCandidates, livePlayablePorts } from './playable-candidates'
 import type { ResolveResult } from './resolve-candidates'
 import { ArtistIdentity } from '@/lib/artist-identity'
 import { normalizeGenre } from '@/lib/genre/normalize'
 import { adjacentGenres } from '@/lib/genre/adjacency'
 import { ADAPTIVE_BROADEN_THRESHOLD, curatedArtists, readStart, seedCapFor } from '@/lib/taste-signals/start'
+import { loadGate, preloadExclusionRows, type Pool, type PreloadedRows } from '@/lib/taste-signals/gate'
 import { shuffle } from './window'
 import { applyClusterCap } from './cluster-cap'
 import { splitResolvePools } from './resolve-pools'
 import { fetchFarNames, loadListenedGenres, type FarName } from './far-picks'
 import { loadPassCut, withCut, withoutCut, type PassCut } from './pass-cut'
-import { artistNameKey, leadArtistName } from '@/lib/artist-identity/name-key'
 import { withinBudget } from '@/lib/within-budget'
 
 /** Soft penalty applied to candidates whose popularity > 50. */
@@ -502,20 +501,18 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     `seeds=${JSON.stringify(capSeedNames)} userGenres=${userGenres.length}`
   )
 
-  // The one exclusion policy (#175 D3): thumbs-down, listened over the play
-  // threshold (by id, or by name for id-less history rows), and the 7-day
-  // seen / dismissed cooldown — applied BEFORE confirm so no iTunes call is
-  // spent on an artist the writer would discard. Depends only on the user,
-  // so it loads alongside the Last.fm hops; awaited where first needed.
+  // Who may be shown (lib/taste-signals/gate.ts), applied BEFORE confirm so no iTunes call is
+  // spent on an artist the writer would discard. Depends only on the user and
+  // the starting artists, so it loads alongside the Last.fm hops; awaited where first needed.
   const exclusionsStart = Date.now()
   let exclusionsMs = 0
-  const exclusionsPromise = loadExclusions(
-    supabase, userId, { playThreshold, nameFallback: true, liked: true }, undefined, o.preloadedRows,
-  ).then((e) => {
+  const gatePromise = loadGate(
+    supabase, userId, { playThreshold, starting: capSeedNames, picks: pinnedSeeds, favourites: playedNames }, undefined, o.preloadedRows,
+  ).then((g) => {
     exclusionsMs = Date.now() - exclusionsStart
-    return e
+    return g
   })
-  void exclusionsPromise.catch(() => {}) // an early-failing run never awaits it
+  void gatePromise.catch(() => {}) // an early-failing run never awaits it
 
   const similarStart = Date.now()
   const similarOf = async (seeds: string[]) => {
@@ -539,17 +536,9 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   }))
   const lfmResults = namesOf(lfmRefResults)
 
+  // Saves lookups: the gate has the last word on who may be shown.
   const knownNames = new Set([...capSeedNames, ...pinnedSeeds, ...playedNames].map((n) => n.toLowerCase()))
   const played = new Set(playedNames.map((n) => n.toLowerCase()))
-  /** Same artist, other spelling: "Tyler the Creator" for "Tyler, The Creator". */
-  const playedKeys = new Set(playedNames.map(artistNameKey))
-  /** Artists the user picked themselves (onboarding / Settings); genre and cold-start seeds are not in here. */
-  const pinnedKeys = new Set(pinnedSeeds.map(artistNameKey))
-  /** The name, or the lead of a joint credit, is one of `keys` (#290). */
-  const hasName = (keys: Set<string>, name: string) => {
-    const lead = leadArtistName(name)
-    return keys.has(artistNameKey(name)) || (lead !== null && keys.has(artistNameKey(lead)))
-  }
   // Provenance keyed by the SAME lowercase key buildRoundRobinNames dedupes on
   // (#175 F20): "Boards of Canada" (seed A) and "Boards Of Canada" (seed B)
   // are one candidate, so both seeds must be credited. Read via seedsOf().
@@ -579,24 +568,18 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false, similarMs } }
   }
 
-  const exclusions = await exclusionsPromise
+  const gate = await gatePromise
   // Distinct ids hidden as listened (baseline counted per id, not per name).
   const filtListenedIds = new Set<string>()
-  /** Every feed candidate gate: exclusions + underground cap. */
-  const feedKeeps = (artist: Artist, countListened = false): boolean => {
-    if (hasName(playedKeys, artist.name) || hasName(pinnedKeys, artist.name)) return false
-    const why = exclusions.reason(artist)
+  /** The gate + underground cap. */
+  const feedKeeps = (artist: Artist, pool: Pool, countListened = false): boolean => {
+    const why = gate(artist, pool)
     if (why) {
       if (countListened && why === 'listened') filtListenedIds.add(artist.id)
       return false
     }
     if (undergroundMode && (artist.popularity ?? 0) > UNDERGROUND_MAX_POPULARITY) return false
     return true
-  }
-  /** A picked or capped seed is never recommended back — the bleed and far pools skip round-robin's check. */
-  const notSeed = (artist: Artist) => {
-    const lead = leadArtistName(artist.name)
-    return !knownNames.has(artist.name.toLowerCase()) && !(lead && knownNames.has(lead.toLowerCase())) && !hasName(playedKeys, artist.name)
   }
 
   // Far pool (#205): resolved + gated in parallel with the primary resolve, so
@@ -611,7 +594,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
         for (const f of names) farLabels.set(f.name.toLowerCase(), f.label)
         if (names.length === 0) return null
         return (await candidates.resolve(names.map((f) => f.name), {
-          keep: (a) => feedKeeps(a) && notSeed(a),
+          keep: (a) => feedKeeps(a, 'far'),
           concurrency: RESOLVE_CONCURRENCY,
           delayMs: RESOLVE_DELAY_MS,
           signal,
@@ -636,7 +619,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
         fetchTagArtists: (tag) => lastfm.tagTopArtists(tag),
         resolveArtists: async (names) =>
           (await candidates.resolve(names, {
-            keep: (a) => !exclusions.reason(a) && notSeed(a),
+            keep: (a) => !gate(a, 'bleed'),
             concurrency: RESOLVE_CONCURRENCY,
             delayMs: RESOLVE_DELAY_MS,
             signal,
@@ -653,7 +636,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // Resolve → gate → rehydrate: warm artists arrive at preview-confirmation
   // already confirmed (no iTunes call); cold ones fall through to iTunes/Spotify.
   const resolvePrimary = (names: string[]) => candidates.resolve(names, {
-    keep: (a) => feedKeeps(a, true),
+    keep: (a) => feedKeeps(a, 'similar', true),
     concurrency: RESOLVE_CONCURRENCY,
     delayMs: RESOLVE_DELAY_MS,
   })
@@ -763,7 +746,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const secondaryResolvePromise = secondaryNames.length === 0
     ? null
     : candidates.resolve(secondaryNames, {
-        keep: (a) => feedKeeps(a),
+        keep: (a) => feedKeeps(a, 'similar'),
         ...(short ? { concurrency: RESOLVE_CONCURRENCY, delayMs: RESOLVE_DELAY_MS } : {}),
       }).catch((err): Awaited<ReturnType<typeof candidates.resolve>> => {
         // A failed secondary resolve must neither go unhandled (a zero-top run never awaits it) nor

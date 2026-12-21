@@ -4,8 +4,8 @@ import { createArtistFeedback, createArtistSaves, type ArtistFeedback } from "@/
 import { hasFeedbackRow } from "@/components/history/history-client"
 import { FeedQueue } from "@/lib/feed-queue"
 import { getHistoryPage } from "@/lib/history/query"
-import { loadExclusions } from "@/lib/recommendation/exclusions"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
+import { loadGate } from "@/lib/taste-signals/gate"
 import { POST as feedbackPost } from "@/app/api/feedback/route"
 import { DELETE as feedbackDelete } from "@/app/api/feedback/[artistId]/route"
 import { DELETE as dismissDelete } from "@/app/api/dismiss/[artistId]/route"
@@ -59,7 +59,7 @@ export async function pages() {
   const feed = await new FeedQueue(supabase, USER).load()
   const { history } = await getHistoryPage(supabase, USER, { offset: 0, limit: 50 })
   const entry = history.find((h) => h.artist_id === ARTIST)
-  const exclusions = await loadExclusions(supabase, USER, { playThreshold: FEED_PLAY_THRESHOLD, nameFallback: false, liked: true })
+  const gate = await loadGate(supabase, USER, { playThreshold: FEED_PLAY_THRESHOLD, starting: [], picks: [], favourites: [] })
   return {
     inQueue: feed.unrated.some((c) => c.id === ARTIST),
     inHistory: !!entry,
@@ -67,7 +67,7 @@ export async function pages() {
     historySignal: entry?.signal,
     bookmarked: entry?.bookmarked,
     /** Why the engine would refuse to recommend the artist again, or null. */
-    excluded: exclusions.reason({ id: ARTIST, name: "Test Artist" }),
+    excluded: gate({ id: ARTIST, name: "Test Artist" }, "similar"),
   }
 }
 

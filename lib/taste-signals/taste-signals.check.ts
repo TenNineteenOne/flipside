@@ -12,8 +12,8 @@
  * Every scenario has a bystander with one of each signal (taste-kit.ts). Nothing waits on a clock: the build's own time
  * budgets are taken out below, and Math.random is fixed, or seeded where the draw order is what is recorded.
  *
- * Not held here, only by unit tests in lib/recommendation. Port these before deleting them:
- *   - the order of the reasons (passed, listened, liked, cooldown), visible in the engine's log only: exclusions.test.ts
+ * Not held here, only by unit tests here and in lib/recommendation. Port these before deleting them:
+ *   - the order of the reasons (passed, listened, liked, cooldown), visible in the engine's log only: gate.test.ts
  *   - the pass cut is worked out afresh for every build, never kept: engine.integration.test.ts ("as many as before once the
  *     pass is undone"). Kept hide lists show here only as missing reads; most tests in that file fail then
  *   - how many cards come from outside the usual, 10 or 5 with favourites: engine.integration.test.ts (#242), engine.test.ts

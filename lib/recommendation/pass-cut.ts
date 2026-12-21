@@ -7,7 +7,7 @@ import { artistNameKey } from "@/lib/artist-identity/name-key"
 import { lastfm } from "@/lib/lastfm"
 import { withinBudget } from "@/lib/within-budget"
 import { FeedQueue } from "@/lib/feed-queue"
-import type { PreloadedRows } from "./exclusions"
+import type { PreloadedRows } from "@/lib/taste-signals/gate"
 
 /** Artist name → the share of its score to take off, 0 to 0.65. */
 export type PassCut = (name: string) => number

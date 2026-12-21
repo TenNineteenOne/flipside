@@ -1,20 +1,24 @@
 import { describe, it, expect } from "vitest"
-import { createFakeSupabase, type Tables } from "./__fixtures__/fake-supabase"
-import { loadExclusions, preloadExclusionRows, type ExclusionPolicy } from "./exclusions"
+import { createFakeSupabase, type Tables } from "@/lib/recommendation/__fixtures__/fake-supabase"
+import { loadGate, preloadExclusionRows, type GateRun } from "./gate"
 
 const NOW = new Date("2026-04-20T00:00:00Z")
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * 24 * 60 * 60 * 1000).toISOString()
 
-const FEED: ExclusionPolicy = { playThreshold: 5, nameFallback: true }
-const ID_ONLY: ExclusionPolicy = { playThreshold: 5, nameFallback: false }
+const FEED: GateRun = { playThreshold: 5, starting: [], picks: [], favourites: [] }
 
-async function load(tables: Tables, policy: ExclusionPolicy) {
+/** Why an artist found through similar artists is hidden. */
+async function loadReasons(...args: Parameters<typeof loadGate>) {
+  const gate = await loadGate(...args)
+  return { reason: (artist: Parameters<typeof gate>[0]) => gate(artist, "similar") }
+}
+async function load(tables: Tables, policy: GateRun) {
   const fake = createFakeSupabase({ listened_artists: [], feedback: [], recommendation_cache: [], ...tables })
-  return loadExclusions(fake.client, "u1", policy, NOW)
+  return loadReasons(fake.client, "u1", policy, NOW)
 }
 const a = (id: string, name = `Artist ${id}`) => ({ id, name })
 
-describe("loadExclusions — listened", () => {
+describe("loadGate — listened", () => {
   const listened = {
     listened_artists: [
       { user_id: "u1", artist_id: "over", play_count: 6 },
@@ -35,15 +39,9 @@ describe("loadExclusions — listened", () => {
     expect(ex.reason(a("x", "boards of canada"))).toBe("listened")
     expect(ex.reason(a("other-user"))).toBeNull()
   })
-
-  it("without nameFallback, id-less rows never match by name", async () => {
-    const ex = await load(listened, ID_ONLY)
-    expect(ex.reason(a("over"))).toBe("listened")
-    expect(ex.reason(a("x", "Boards Of Canada"))).toBeNull()
-  })
 })
 
-describe("loadExclusions — feedback + cooldown", () => {
+describe("loadGate — feedback + cooldown", () => {
   const tables: Tables = {
     feedback: [
       { user_id: "u1", artist_id: "down", signal: "thumbs_down", deleted_at: null },
@@ -59,28 +57,25 @@ describe("loadExclusions — feedback + cooldown", () => {
     listened_artists: [{ user_id: "u1", artist_id: "down", play_count: 99 }],
   }
 
-  it("thumbs-down (active only), 7-day seen cooldown, and permanent dismiss — same for both policies", async () => {
-    for (const policy of [FEED, ID_ONLY]) {
-      const ex = await load(tables, policy)
-      expect(ex.reason(a("down"))).toBe("thumbs_down") // thumbs_down wins over listened
-      expect(ex.reason(a("undone"))).toBeNull()
-      expect(ex.reason(a("up"))).toBeNull()
-      expect(ex.reason(a("seen6"))).toBe("cooldown")
-      expect(ex.reason(a("seen8"))).toBeNull()
-      expect(ex.reason(a("skipped"))).toBe("cooldown")
-      expect(ex.reason(a("fresh"))).toBeNull()
-    }
+  it("thumbs-down (active only), 7-day seen cooldown, and permanent dismiss", async () => {
+    const ex = await load(tables, FEED)
+    expect(ex.reason(a("down"))).toBe("thumbs_down") // thumbs_down wins over listened
+    expect(ex.reason(a("undone"))).toBeNull()
+    expect(ex.reason(a("seen6"))).toBe("cooldown")
+    expect(ex.reason(a("seen8"))).toBeNull()
+    expect(ex.reason(a("skipped"))).toBe("cooldown")
+    expect(ex.reason(a("fresh"))).toBeNull()
   })
 
-  it("liked policy (#175 F-B): thumbs-up and saved artists are hidden", async () => {
-    const ex = await load({ ...tables, saves: [{ user_id: "u1", artist_id: "saved" }] }, { ...FEED, liked: true })
+  it("#175 F-B: thumbs-up and saved artists are hidden", async () => {
+    const ex = await load({ ...tables, saves: [{ user_id: "u1", artist_id: "saved" }] }, FEED)
     expect(ex.reason(a("up"))).toBe("liked")
     expect(ex.reason(a("saved"))).toBe("liked")
     expect(ex.reason(a("seen8"))).toBeNull()
   })
 })
 
-describe("loadExclusions — verdicts follow the name across duplicate roster rows (#168)", () => {
+describe("loadGate — verdicts follow the name across duplicate roster rows (#168)", () => {
   it("a thumbs-down, like or dismiss on one row hides a same-name row with another id", async () => {
     const ex = await load(
       {
@@ -99,7 +94,7 @@ describe("loadExclusions — verdicts follow the name across duplicate roster ro
           { id: "seen1", name: "Seen Band" },
         ],
       },
-      { ...FEED, liked: true },
+      FEED,
     )
     expect(ex.reason(a("down2", "foo band"))).toBe("thumbs_down")
     expect(ex.reason(a("up2", "Liked Band"))).toBe("liked")
@@ -109,7 +104,7 @@ describe("loadExclusions — verdicts follow the name across duplicate roster ro
   })
 })
 
-describe("loadExclusions — reads past the 1000-row cap (#175 F16)", () => {
+describe("loadGate — reads past the 1000-row cap (#175 F16)", () => {
   it("pages listened, thumbs-down and cooldown reads until a short page", async () => {
     const many = (n: number, mk: (i: number) => Record<string, unknown>) =>
       Array.from({ length: n }, (_, i) => ({ id: `r${String(i).padStart(5, "0")}`, user_id: "u1", ...mk(i) }))
@@ -118,7 +113,7 @@ describe("loadExclusions — reads past the 1000-row cap (#175 F16)", () => {
       feedback: many(1200, (i) => ({ artist_id: `d${i}`, signal: "thumbs_down", deleted_at: null })),
       recommendation_cache: many(1001, (i) => ({ artist_id: `s${i}`, seen_at: null, skip_at: daysAgo(30) })),
     })
-    const ex = await loadExclusions(fake.client, "u1", FEED, NOW)
+    const ex = await loadReasons(fake.client, "u1", FEED, NOW)
     expect(ex.reason(a("l2499"))).toBe("listened")
     expect(ex.reason(a("d1199"))).toBe("thumbs_down")
     expect(ex.reason(a("s1000"))).toBe("cooldown")
@@ -127,7 +122,7 @@ describe("loadExclusions — reads past the 1000-row cap (#175 F16)", () => {
   })
 })
 
-describe("loadExclusions — keyset paging (#175 R8)", () => {
+describe("loadGate — keyset paging (#175 R8)", () => {
   it("a row removed before the cursor mid-read never makes a later row go missing", async () => {
     const fake = createFakeSupabase({
       listened_artists: Array.from({ length: 2000 }, (_, i) => ({
@@ -151,14 +146,14 @@ describe("loadExclusions — keyset paging (#175 R8)", () => {
         }).then(res, rej)
       return q
     }
-    const ex = await loadExclusions(fake.client, "u1", FEED, NOW)
+    const ex = await loadReasons(fake.client, "u1", FEED, NOW)
     expect(ex.reason(a("l1000"))).toBe("listened")
     expect(ex.reason(a("l1999"))).toBe("listened")
   })
 })
 
 describe("preloadExclusionRows", () => {
-  it("one preload serves several policies with the same reasons as fresh loads", async () => {
+  it("one preload serves several thresholds with the same reasons as fresh loads", async () => {
     const fake = createFakeSupabase({
       listened_artists: [
         { id: "l1", user_id: "u1", artist_id: "a7", play_count: 7 },
@@ -170,9 +165,9 @@ describe("preloadExclusionRows", () => {
     const rows = preloadExclusionRows(fake.client, "u1")
     const probes = [a("a7"), a("x", "named"), a("down"), a("none")]
     for (const playThreshold of [5, 10]) {
-      const policy: ExclusionPolicy = { playThreshold, nameFallback: true, liked: true }
-      const shared = await loadExclusions(fake.client, "u1", policy, NOW, rows)
-      const fresh = await loadExclusions(fake.client, "u1", policy, NOW)
+      const policy: GateRun = { ...FEED, playThreshold }
+      const shared = await loadReasons(fake.client, "u1", policy, NOW, rows)
+      const fresh = await loadReasons(fake.client, "u1", policy, NOW)
       expect(probes.map((p) => shared.reason(p))).toEqual(probes.map((p) => fresh.reason(p)))
     }
     // 1 preload + 2 fresh loads; the shared loads never re-read.
@@ -180,14 +175,14 @@ describe("preloadExclusionRows", () => {
   })
 })
 
-describe("loadExclusions — failed reads (#284)", () => {
+describe("loadGate — failed reads (#284)", () => {
   const tables: Tables = {
     feedback: [{ user_id: "u1", artist_id: "down", signal: "thumbs_down", deleted_at: null }],
     artists: [{ id: "down", name: "Passed Artist" }],
   }
   const loadWith = (fail: Record<string, "error">) => {
     const fake = createFakeSupabase({ listened_artists: [], recommendation_cache: [], saves: [], ...tables }, { fail })
-    return loadExclusions(fake.client, "u1", { ...FEED, liked: true }, NOW)
+    return loadGate(fake.client, "u1", FEED, NOW)
   }
 
   it.each(["listened_artists", "feedback", "recommendation_cache", "saves"])("a %s read error fails the load", async (table) => {
@@ -199,7 +194,7 @@ describe("loadExclusions — failed reads (#284)", () => {
   })
 })
 
-describe("loadExclusions — joint credits follow their lead artist (#290)", () => {
+describe("loadGate — joint credits follow their lead artist (#290)", () => {
   const JORGE = "Jorge Rivera-Herrans & Cast of EPIC: The Musical"
   const JORGE3 = "Jorge Rivera-Herrans, TROY & Cast of EPIC: The Musical"
   const traps = ["Earth, Wind & Fire", "Tyler, The Creator", "Simon & Garfunkel", "Florence + the Machine", "Nick Cave & The Bad Seeds", "Crosby, Stills, Nash & Young", "Emerson, Lake & Palmer", "Hall & Oates", "Mumford & Sons", "Iron & Wine"]
@@ -250,7 +245,7 @@ describe("loadExclusions — joint credits follow their lead artist (#290)", () 
           { id: "v", name: "Saved Artist" },
         ],
       },
-      { ...FEED, liked: true },
+      FEED,
     )
     expect(ex.reason(a("1", "Down Artist & Friends"))).toBe("thumbs_down")
     expect(ex.reason(a("2", "Liked Artist, Someone Else"))).toBe("liked")
@@ -265,12 +260,28 @@ describe("loadExclusions — joint credits follow their lead artist (#290)", () 
   })
 })
 
-describe("loadExclusions — a played credit makes its lead known (#290)", () => {
+describe("loadGate — a played credit makes its lead known (#290)", () => {
   it("hides the lead and its other credits, by the same threshold", async () => {
     const tables = { listened_artists: [{ user_id: "u1", artist_id: null, lastfm_artist_name: "Jorge Rivera-Herrans & Cast of EPIC", play_count: 50 }] }
     const ex = await load(tables, FEED)
     expect(ex.reason(a("x", "Jorge Rivera-Herrans"))).toBe("listened")
     expect(ex.reason(a("y", "Jorge Rivera-Herrans, TROY & Cast"))).toBe("listened")
     expect((await load(tables, { ...FEED, playThreshold: 99 })).reason(a("x", "Jorge Rivera-Herrans"))).toBeNull()
+  })
+})
+
+describe("loadGate — the order of the reasons, and what differs by pool", () => {
+  it("favourite and picked come first; T1 and T16 (#313) are today's differences", async () => {
+    const played = (name: string) => ({ user_id: "u1", artist_id: null, lastfm_artist_name: name, play_count: 50 })
+    const fake = createFakeSupabase({ listened_artists: [played("Fav One"), played("Like One")], saves: [{ user_id: "u1", artist_id: "like" }], artists: [{ id: "like", name: "Like One" }] })
+    const gate = await loadGate(fake.client, "u1", { ...FEED, starting: ["Start One"], picks: ["Fav One", "Pick, One", "Duo One & Duo Two"], favourites: ["Fav One"] }, NOW)
+    const per = (name: string) => (["similar", "bleed", "far"] as const).map((pool) => gate(a("x", name), pool))
+    expect(per("fav one!")).toEqual(["favourite", "favourite", "favourite"]) // so it is not counted as listened in the log
+    expect(per("Like One")).toEqual(["listened", "listened", "listened"]) // before liked, for the same reason
+    expect(per("Duo One & Duo Two!")).toEqual(["picked", null, "picked"]) // a credit by its whole name, not only by its lead
+    expect(per("Pick One")).toEqual(["picked", null, "picked"]) // T1: another spelling of a pick
+    expect(per("Pick, One")).toEqual(["picked", "starting", "picked"])
+    expect(per("Start One & Guest")).toEqual([null, "starting", "starting"]) // T16
+    expect(per("Start, One")).toEqual([null, null, null])
   })
 })

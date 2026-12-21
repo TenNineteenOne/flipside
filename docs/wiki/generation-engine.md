@@ -88,8 +88,9 @@ far pool (step 10; always on).
    batched `lastfm_cache` read covers every miss's getInfo (`lastfm.prefetch`). The resolved artist carries
    its roster row's `spotify_id` and (when set) popularity — a name landing on a homonym's
    Spotify row keeps its `spotify_id` and scores on the row's popularity (#175 F-F).
-7. **Filter** (the `keep` gate, before rehydrate/confirm) — `Exclusions`
-   (`exclusions.ts`: thumbs-down, listened over `FEED_PLAY_THRESHOLD` (fixed at **5** since
+7. **Filter** (the `keep` gate, before rehydrate/confirm) — `loadGate`
+   (`lib/taste-signals/gate.ts`, one gate for all pools: favourites and picks, also by other spelling;
+   the starting artists, in the far and adjacent pools; thumbs-down, listened over `FEED_PLAY_THRESHOLD` (fixed at **5** since
    #205; `users.play_threshold` is retired) by id or name key — `play_count` is the
    source's real play count since #215 (Last.fm playcount / stats.fm streams; see
    [[external-apis]]), so one sync is enough to hide a well-played artist — thumbs-up
@@ -100,7 +101,9 @@ far pool (step 10; always on).
    Listened artists match by name too (the row's `lastfm_artist_name` or the embedded roster
    name), and a joint credit ("Jorge Rivera-Herrans & Cast of EPIC") takes the verdict of its
    lead artist (`leadArtistName`, #290; a one-word lead before "&" / "," is not read as a
-   credit, so "Earth, Wind & Fire" survives). Cards already queued are not re-checked.
+   credit, so "Earth, Wind & Fire" survives). Two rules differ by pool, both on #313: the adjacent pool knows a
+   pick by its exact name only (T1), and a joint credit led by a starting artist passes among similar
+   artists only (T16). Cards already queued are not re-checked.
    Exclusions start loading before the seed gather: every exclusion read (listened,
    thumbs-down, cooldown seen/skipped, thumbs-up, saves) runs once per build
    (`preloadExclusionRows`) and is shared by every soften run; the gather reuses the same
@@ -147,7 +150,7 @@ far pool (step 10; always on).
     `adjacentPool`. It is read only when the far pool leaves slots open, and the far and
     adjacent waits together stay within `FAR_WAIT_BUDGET_MS` of the bleed-step start; past
     that the run gets no adjacent bleed and `[gen-timing]` logs `bleedTimeout=1`.
-    Both pools skip the user's picked and capped seeds (`knownNames`), like the main pool.
+    Both pools skip the user's picked and capped seeds, like the main pool (step 7).
     Each pick's **stored score is capped at the score of the base item it replaces**,
     strictly below the row before it and never above the protected top picks (picks keep
     their own order): the feed lists unseen rows by score, so the merge positions must
@@ -199,7 +202,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `engine.ts` | the orchestrator above (fan-out, scoring, bleed, tiers, `finish()`) |
 | `lib/taste-signals/start.ts` | `readStart`: the starting artists of a build, with all picks, favourites and genres; `curatedArtists`: five for someone with too little to start from |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
-| `exclusions.ts` | the one "never show this artist" policy (`loadExclusions(supabase, userId, { playThreshold, nameFallback, liked? }, now?)`). Every read is keyset-paged on `id` (`readAllRows` in `lib/supabase/read-all-rows.ts`, #175 R8); a mid-read page error keeps the rows read so far (logged) |
+| `lib/taste-signals/gate.ts` | the one "never show this artist" policy: `loadGate(supabase, userId, { playThreshold, starting, picks, favourites })` gives `(artist, pool) => reason or null`. Every read is keyset-paged on `id` (`readAllRows` in `lib/supabase/read-all-rows.ts`, #175 R8); a mid-read page error keeps the rows read so far (logged) |
 | `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). The only code that touches them, apart from `rpc_record_feedback_v2`, the "playlist is out of date" reads of `feed_artist_ids` (`lib/playlist/state.ts`, the weekly playlist job) and the manual script `scripts/backfill-artist-genres.ts`. ESLint refuses the table's name anywhere else in the app |
 | `pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247) |
 | `preview-store.ts` | `PreviewStore`: the ONLY code touching `artist_tracks_cache` — confirm read (`rehydrate`), display read, outcome collector, tracks-route read/refresh/write; one 24h TTL; poisoning guard on tracks-route writes (collector writes satisfy it by construction, #175 E4a) |
