@@ -17,28 +17,8 @@ export const POST = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
 
   const supabase = createServiceClient()
 
-  // Resolve artist name: the user's recommendation_cache row first, then the
-  // canonical `artists` row (artists outside recommendation_cache, e.g. from
-  // the retired Explore page, otherwise showed the raw uuid on /saved).
-  let resolvedArtistName = ""
-  {
-    const { data: cached } = await supabase
-      .from("recommendation_cache")
-      .select("artist_data")
-      .eq("user_id", userId)
-      .eq("artist_id", artistId)
-      .maybeSingle()
-    if (cached?.artist_data?.name) {
-      resolvedArtistName = cached.artist_data.name
-    } else {
-      const { data: artist } = await supabase
-        .from("artists")
-        .select("name")
-        .eq("id", artistId)
-        .maybeSingle()
-      if (artist?.name) resolvedArtistName = artist.name
-    }
-  }
+  // Only kept with the save: /saved shows the name on `artists`.
+  const { data: artist } = await supabase.from("artists").select("name").eq("id", artistId).maybeSingle()
 
   // Only a brand-new row counts toward the weekly challenge (re-saves don't).
   const { data: existingSave } = await supabase
@@ -56,7 +36,7 @@ export const POST = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
         user_id: userId,
         artist_id: artistId,
         spotify_track_id: spotifyTrackId ?? null,
-        artist_name: resolvedArtistName || null,
+        artist_name: artist?.name || null,
       },
       { onConflict: "user_id,artist_id" }
     )

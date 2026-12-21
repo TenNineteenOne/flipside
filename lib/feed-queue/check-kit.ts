@@ -95,6 +95,8 @@ export const kit = {
   },
   /** While set, the `finish()` of every build rejects (check-setup.ts wraps the engine). */
   finishFails: false,
+  /** While set, it never ends. */
+  finishHangs: false,
   /** Playlists the weekly-playlist job was asked to assemble: how many cards the Feed had each time. */
   assembled: [] as number[],
   /** Artist names the mb-backfill job looked up, in order. */
@@ -121,6 +123,7 @@ export const kit = {
     kit.fails = []
     kit.hooks = []
     kit.finishFails = false
+    kit.finishHangs = false
     kit.assembled = []
     kit.mbLookups = []
     kit.lastfm.reset()

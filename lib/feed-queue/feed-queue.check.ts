@@ -1,10 +1,10 @@
 /**
  * What the Feed queue does TODAY, on the real schema (#288, design steps 1 and 2).
- * Every recorded result in recorded/feed-queue.json was produced by the old code and is the behaviour a new
- * module must reproduce. Where the code looks wrong it is recorded anyway, with the fix that will change it:
- *   F1 genre change expires instead of deleting   F2 weekly job retries after a failed build
- *   F3 recovery after a cut-short Regenerate       F4 Settings stops saving on open
- *   F5 the cap counts only cards the Feed can show   #285 = the issue those came from
+ * The results in recorded/feed-queue.json are the behaviour to keep; all but the genre change (#294) were produced
+ * by the code FeedQueue replaced. The fixes since (#285), each of which changed only the results that had recorded its fault:
+ *   F1 done (#294): a genre change leaves the queue alone   F2 done: the weekly job retries after an outage
+ *   F3 done: Regenerate reaches its restore      F4 done: Settings saves nothing on open (journey settings-retired-genre)
+ *   F5 done: the cap counts only cards the Feed can show   #285 = the issue those came from
  * This file: reading the Feed, the 60-card cap, what the person does to a card, and the genre change.
  * feed-queue-build.check.ts: Regenerate, the weekly job and the races. feed-queue-nightly.check.ts: cron and paging.
  */
@@ -46,7 +46,7 @@ describe("row states: what a Feed read shows", () => {
       { key: "expired", expires: -1, score: 0.95 },
       { key: "met", seen: -1, score: 0.99 },
       { key: "dismissed", seen: -1, skip: -1, score: 0.98 },
-      // "unseen but dismissed" can't be made by today's code; a read still hides it (feed-query guards skip_at)
+      // "unseen but dismissed" can't be made by today's code; a read still hides it (FeedQueue guards skip_at)
       { key: "skipOnly", skip: -1, score: 0.97 },
     ])
     const cards = await feedKeys(u)
@@ -143,8 +143,8 @@ describe("the 60-card cap on a normal build", () => {
     ["60 live rows stop at 429 before the cooldown is claimed", { live: 60 }],
     ["an expired row does not count", { live: 59, extra: [{ key: "gone", expires: -1 }] }],
     ["met and dismissed rows do not count", { live: 59, extra: [{ key: "met", seen: -1 }, { key: "dis", seen: -1, skip: -1 }] }],
-    // D5 (F5): the Feed hides these for Underground only, yet they count, so "Building your feed" can spin forever
-    ["D5: 60 rows that Underground only hides still count", { live: 60, fame: 0, extra: [] }],
+    // D5 (F5): the Feed hides these, so stopping here would leave "Building your feed" on screen for good
+    ["D5: 60 rows that Underground only hides do not count", { live: 60, fame: 0, extra: [] }],
     // D8: a failed count is logged and the build goes on
     ["D8: a failed count lets the build go on", { live: 60, failCount: true }],
     ["Regenerate skips the cap", { live: 60, replace: true }],
@@ -156,6 +156,25 @@ describe("the 60-card cap on a normal build", () => {
     const res = await call(generate, "POST", `/api/recommendations/generate${c.replace ? "?replace=true" : ""}`)
     await kit.runBackground()
     rec(`cap: ${name}`, { answer: res, lastGeneratedAt: await lastGenerated(u), unratedFeed: c.fame === 0 ? (await feedKeys(u)).length : undefined })
+  })
+
+  it.each([
+    ["59 it can show and 30 it hides: a build may run", 59, 30, 503],
+    ["60 it can show: full, whatever it hides", 60, 5, 429],
+  ])("F5, Underground only: %s", async (_name, quiet, loud, status) => {
+    const u = await newUser({ fame_level: 0 })
+    // popularity 50 is the loudest it shows; a row without a number counts as quiet, as in the Feed
+    await seedRows(u, [...many(quiet, () => ({ pop: 50 })), ...Array.from({ length: loud }, (_, i): Spec => ({ key: `loud${i}`, pop: 51 }))])
+    for (const [key, popularity] of [["r00", undefined], ["r01", null], ["r02", 49.5]] as const) {
+      await admin.from("recommendation_cache").update({ artist_data: { id: u.ids[key], name: `${u.tag}-${key}`, popularity } }).eq("user_id", u.id).eq("artist_id", u.ids[key])
+    }
+    expect((await call(generate, "POST", "/api/recommendations/generate")).status).toBe(status)
+  })
+
+  it("F5, Underground only: 60 hidden rows that score higher do not keep a card it can show off the Feed", async () => {
+    const u = await newUser({ fame_level: 0 })
+    await seedRows(u, [...many(60, () => ({ pop: 70, score: 0.9 })), { key: "quiet", pop: 30, score: 0.1 }])
+    expect(await feedKeys(u)).toEqual(["quiet"])
   })
 
   it("a second build inside 30 seconds is stopped by the cooldown", async () => {
@@ -178,7 +197,7 @@ describe("what the person does to a card", () => {
     live: [{ key: "card" }],
     expired: [{ key: "card", expires: -1 }],
     dismissed: [{ key: "card", seen: -1, skip: -1 }],
-    missing: "missing", // the artist exists, its queue row does not (a genre change, or the nightly prune, got there first)
+    missing: "missing", // the artist exists, its queue row does not (the nightly prune got there first)
   }
   const matrix = Object.keys(actions).flatMap((a) => Object.keys(states).map((s) => [a, s] as const))
 
@@ -191,7 +210,7 @@ describe("what the person does to a card", () => {
     const fb = (await admin.from("feedback").select("signal, deleted_at").eq("user_id", u.id)).data ?? []
     const sv = (await admin.from("saves").select("artist_name").eq("user_id", u.id)).data ?? []
     const history = await getHistoryPage(countingClient(), u.id, { offset: 0, limit: 10 })
-    // Known gaps (#285 item 1 / D1, closed by F1): on a missing row the RPC updates zero rows without a word, so a
+    // Known gap (#285 item 1): on a missing row the RPC updates zero rows without a word, so a
     // Dismiss is lost with a success reply, and a Like or Pass is stored but never reaches History.
     rec(`action: ${action} on a ${state} row`, {
       answer: named(u, answer),
@@ -205,18 +224,20 @@ describe("what the person does to a card", () => {
 
   it("Undo of a like keeps the queue row seen", async () => {
     const u = await newUser()
-    await seedRows(u, [{ key: "card" }])
+    await seedRows(u, [{ key: "card" }, { key: "waiting" }])
     await actions.like(u.ids.card)
     const undo = await call(unthumb, "DELETE", `/api/feedback/${u.ids.card}`, undefined, { artistId: u.ids.card })
     const fb = (await admin.from("feedback").select("signal, deleted_at").eq("user_id", u.id)).data ?? []
+    expect(Object.keys(await rowsOf(u))).toContain("waiting")
     rec("action: undo a like", { undo, row: (await rowsOf(u)).card, feedback: fb.map((f) => `${f.signal}${f.deleted_at ? " (undone)" : ""}`) })
   })
 
   it("Unsave leaves the queue row alone", async () => {
     const u = await newUser()
-    await seedRows(u, [{ key: "card" }])
+    await seedRows(u, [{ key: "card" }, { key: "waiting" }])
     await actions.save(u.ids.card)
     const un = await call(unsave, "DELETE", "/api/saves", { artistId: u.ids.card })
+    expect(Object.keys(await rowsOf(u))).toContain("waiting")
     rec("action: unsave", { un, row: (await rowsOf(u)).card })
   })
 
@@ -247,13 +268,18 @@ describe("a genre change", () => {
   }
   const patch = (body: unknown) => call(settings, "PATCH", "/api/settings", body)
 
-  it("deletes every unseen row, expired ones too, and resets the list (F1 changes this to expire)", async () => {
+  it("keeps the waiting cards, their order and the saved list (#294)", async () => {
     const u = await seedQueue()
+    const before = { rows: await rowsOf(u), list: await listOf(u), cards: await feedKeys(u) }
+    expect(before.cards).toEqual(["waiting1", "waiting2", "expired"])
+    kit.clearCounts()
     const answer = await patch({ selectedGenres: ["jazz"] })
+    expect({ rows: await rowsOf(u), list: await listOf(u) }).toEqual({ rows: before.rows, list: before.list })
     rec("genres: change", { answer, rows: await rowsOf(u), list: await listOf(u), requests: kit.counts("recommendation_cache", "users") })
+    expect(await feedKeys(u)).toEqual(before.cards)
   })
 
-  it("D1: cards open in another tab are lost: Dismiss succeeds and sticks nowhere, Like and Pass miss History, Save is not marked seen", async () => {
+  it("D1: a rating on a waiting card afterwards counts: Dismiss sticks, Like reaches History, Save marks it seen", async () => {
     const u = await seedQueue()
     await patch({ selectedGenres: ["jazz"] })
     const dismiss = await actions.dismiss(u.ids.waiting1)
@@ -261,6 +287,7 @@ describe("a genre change", () => {
     const saved = await actions.save(u.ids.expired)
     const history = await getHistoryPage(countingClient(), u.id, { offset: 0, limit: 10 })
     const fb = (await admin.from("feedback").select("signal").eq("user_id", u.id)).data ?? []
+    expect(await feedKeys(u)).toEqual([])
     rec("genres: D1 open cards", {
       answers: named(u, { dismiss, like, saved }),
       rows: await rowsOf(u),
@@ -282,8 +309,8 @@ describe("a genre change", () => {
     rec(`genres: no wipe for ${name}`, { answer, rows: await rowsOf(u), list: await listOf(u) })
   })
 
-  it("D4 (F4): two saves in a row, the later one wins and wipes again", async () => {
-    // A slow clean-up save from an old Settings page lands after a real edit: the server cannot tell them apart.
+  it("D4 (F4): two saves in a row, the later one wins and the queue stays", async () => {
+    // A slow clean-up save from a Settings page loaded before F4 lands after a real edit: the server cannot tell them apart.
     const u = await seedQueue()
     const edit = await patch({ selectedGenres: ["jazz"] })
     await seedRows(u, [{ key: "fresh" }])

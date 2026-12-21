@@ -44,6 +44,14 @@ describe("QueueWriter", () => {
     expect(writes()).toEqual([])
   })
 
+  it("an insert names neither seen_at nor skip_at, so it can't undo a rating given since the read", async () => {
+    const { writer, writes } = open()
+    await writer.write([item("a")])
+    const [row] = writes()[0].payload as Row[]
+    expect(row).not.toHaveProperty("seen_at")
+    expect(row).not.toHaveProperty("skip_at")
+  })
+
   it("every row carries the time the writer was opened, not the time of the write", async () => {
     const { db, writer } = open()
     vi.advanceTimersByTime(5000)
@@ -60,10 +68,23 @@ describe("QueueWriter", () => {
     expect(await writer.write([item("a")])).toBe(1)
   })
 
+  it.each([
+    ["select", "[engine] cooldown_read_error source=test err=fake recommendation_cache select failed"],
+    ["upsert", "[engine] upsert_error source=test err=fake recommendation_cache upsert failed"],
+    ["update", "[engine] rewrite_error source=test err=fake recommendation_cache update failed"],
+  ])("a failed %s is logged and marks the run failed", async (op, line) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    const db = createRouteFakeDb({ recommendation_cache: [queued("waiting")] }, { recommendation_cache: op })
+    const writer = new QueueWriter(db.client, "u1", "test")
+    await writer.write([item("new"), item("waiting")])
+    expect([log.mock.calls, writer.failed]).toEqual([[[line]], true])
+  })
+
   it("requeued adds up over the writes of a run", async () => {
     const { writer } = open([queued("a"), queued("b"), queued("c")])
     await writer.write([item("a"), item("b")])
     await writer.write([item("c")])
     expect(writer.requeued).toBe(3)
+    expect(console.log).toHaveBeenLastCalledWith("[engine] rewritten source=test resurfaced=0 requeued=1")
   })
 })

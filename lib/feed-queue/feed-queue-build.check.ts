@@ -6,8 +6,7 @@
  * A build has two halves: the request (tier 1, then the response) and `after()` (finish, the restore, colours).
  * Records hold the queue after each half. Rows are keyed by name; `n0..` are the candidates Last.fm offers.
  *
- * Not covered here: a `finish()` that rejects (feed-queue-edges.check.ts, M2), one that never ends (F3, not tested),
- * and a real Last.fm (a Regenerate is only ever run against the fake one; see the design, section 5).
+ * Not covered here: a `finish()` that rejects (feed-queue-edges.check.ts, M2) and a real Last.fm (a Regenerate is only ever run against the fake one; see the design, section 5).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { admin, call, cleanup, kit, label, listOf, named, newUser, offer, recorded, rowsOf, seedRows, type Spec, type U } from "./check-kit"
@@ -17,6 +16,7 @@ import { POST as feedback } from "@/app/api/feedback/route"
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
 import { PATCH as settings } from "@/app/api/settings/route"
 import { GET as readFeed } from "@/app/api/recommendations/route"
+import { latestWeekday, WEDNESDAY } from "@/lib/playlist/state"
 import { runColorPass } from "@/lib/recommendation/refresh-feed"
 import { createServiceClient } from "@/lib/supabase/server"
 
@@ -62,6 +62,43 @@ async function regenerate(u: U, q = "?replace=true") {
   return { answer, response, settled }
 }
 
+describe("the genres a build uses (#294)", () => {
+  /** Last.fm's top artist for each genre leads to eight new artists: jazz0.. or rock0.. */
+  function genreWorld(u: U) {
+    kit.lastfm.tags = (tag) => (["jazz", "rock"].includes(tag) ? [`${u.tag}-${tag}Top`] : [])
+    for (const g of ["jazz", "rock"]) kit.lastfm.similars.set(`${u.tag}-${g}Top`, Array.from({ length: 8 }, (_, i) => ({ name: `${u.tag}-${g}${i}`, match: 1 - i * 0.01 })))
+  }
+  const pick = (body: object) => call(settings, "PATCH", "/api/settings", body)
+  const newOf = async (u: U, genre: string) => Object.keys(await rowsOf(u)).filter((k) => new RegExp(`^${genre}\\d`).test(k)).length
+
+  it.each([
+    ["Regenerate", () => post("?replace=true")],
+    ["the automatic top-up", () => post()],
+    ["the weekly Feed", () => call(weeklyFeed, "GET", "/api/cron/weekly-feed")],
+  ])("%s after a genre change uses the new genres, not the old ones", async (_name, build) => {
+    const u = await newUser({ selected_genres: ["rock"] })
+    await seedRows(u, OLD)
+    genreWorld(u)
+    expect((await pick({ selectedGenres: ["jazz"] })).status).toBe(200)
+    expect(await newOf(u, "jazz")).toBe(0) // the change itself builds nothing
+    expect((await build()).status).toBe(200)
+    await kit.runBackground()
+    expect({ jazz: await newOf(u, "jazz"), rock: await newOf(u, "rock") }).toEqual({ jazz: 8, rock: 0 })
+  })
+
+  it("onboarding: genres picked with no queue yet give a first Feed of them", async () => {
+    const u = await newUser({ onboarding_completed_at: null })
+    genreWorld(u)
+    expect((await pick({ selectedGenres: ["jazz"], preferredMusicPlatform: "spotify" })).status).toBe(200)
+    expect((await pick({ onboardingCompleted: true })).status).toBe(200)
+    expect((await post()).status).toBe(200)
+    await kit.runBackground()
+    const { body } = await call(readFeed, "GET", "/api/recommendations")
+    const cards = (body as { recommendations: { name: string }[] }).recommendations.map((c) => c.name.slice(u.tag.length + 1))
+    expect(cards.sort()).toEqual(Array.from({ length: 8 }, (_, i) => `jazz${i}`))
+  })
+})
+
 describe("Regenerate (the Feed's replace mode)", () => {
   it("full build: new cards at once, the old queue set aside, the list reset", async () => {
     const u = await world(12)
@@ -69,13 +106,46 @@ describe("Regenerate (the Feed's replace mode)", () => {
     rec("regenerate: full", await regenerate(u))
   })
 
-  it("thin build (3 cards, < 5): the old queue comes back after, the list stays reset (F3 hardens the recovery)", async () => {
+  it("thin build (3 cards, < 5): the old queue comes back after, the list stays reset", async () => {
     const u = await world(3)
     const r = await regenerate(u)
     rec("regenerate: thin", r)
     // The restore only touches rows whose expiry is the drop stamp: the ones that were waiting, not the expired or met ones.
     expect(r.response.rows.o1).toContain("e:now")
     expect(r.settled.rows.o1).toContain("e:+30d")
+  })
+
+  it.each([
+    ["3 cards so far: the old queue comes back", 3, "restored"],
+    ["5 cards so far: the new Feed stands", 12, "set aside"],
+  ])("F3: a background part that never ends still reaches the restore inside the 300 seconds; %s", async (_name, offered, expected) => {
+    const u = await world(offered)
+    const start = Date.now()
+    kit.finishHangs = true
+    // The person waited 200 s for the first cards; the 300 s run from the request.
+    vi.useFakeTimers({ toFake: ["Date"], now: start })
+    kit.before({ table: "recommendation_cache", method: "POST" }, async () => void vi.setSystemTime(start + 200_000))
+    try {
+      expect((await post("?replace=true")).status).toBe(200)
+      const waiting = async () => {
+        const { data } = await admin.from("recommendation_cache").select("expires_at").eq("user_id", u.id).eq("artist_id", u.ids.o1).single()
+        return Date.parse(data!.expires_at) > start + 86_400_000 ? "restored" : "set aside"
+      }
+      expect(await waiting()).toBe("set aside")
+
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: start + 200_000 })
+      const [background] = kit.takeBackground()
+      const done = background().then(() => "done")
+      await vi.advanceTimersByTimeAsync(60_000)
+      vi.setSystemTime(start + 260_000)
+      expect(kit.counts("recommendation_cache")["recommendation_cache HEAD"]).toBeUndefined() // still leaves the build its time
+      await vi.advanceTimersByTimeAsync(15_000)
+      vi.useRealTimers()
+      expect(await Promise.race([done, new Promise((r) => setTimeout(() => r("never"), 5000))])).toBe("done")
+      expect(await waiting()).toBe(expected)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // Last.fm offers 4 artists and none has a preview; the build softens down to the cold start, whose empty answer reads as an outage
@@ -147,6 +217,45 @@ describe("Regenerate (the Feed's replace mode)", () => {
   })
 })
 
+describe("F5: a queue full of cards Underground only hides", () => {
+  const live = async (u: U) => (await admin.from("recommendation_cache").select("id", { count: "exact", head: true }).eq("user_id", u.id).is("seen_at", null).gt("expires_at", new Date().toISOString())).count
+  const feed = async () => ((await call(readFeed, "GET", "/api/recommendations")).body as { recommendations: unknown[] }).recommendations.length
+
+  it("the build runs and its cards show, and the queue still stops growing", async () => {
+    const loud = Array.from({ length: 60 }, (_, i): Spec => ({ key: `loud${i}`, pop: 70, score: 0.95 }))
+    const u = await world(25, { old: loud, list: null, fields: { fame_level: 0 } })
+    expect(await feed()).toBe(0) // what puts "Building your feed" on screen
+    expect((await post()).status).toBe(200)
+    await kit.runBackground()
+    expect(await feed()).toBe(20)
+    expect((await post()).status).toBe(429) // no second build, and no second round of Last.fm calls, within 30 seconds
+
+    // More builds, each with other artists: they stop once 60 cards it can show are waiting.
+    const statuses: number[] = []
+    for (const prefix of ["p", "q", "r", "s"]) {
+      offer(u, prefix, 25)
+      await cooldownOff(u)
+      statuses.push((await post()).status)
+      await kit.runBackground()
+    }
+    expect(statuses).toEqual([200, 200, 429, 429])
+    expect(await live(u)).toBe(60 + 60)
+
+    // Back at Balanced every one of them can be shown, so every one counts.
+    await admin.from("users").update({ fame_level: 2, last_generated_at: null }).eq("id", u.id)
+    const asked = kit.lastfm.calls.similar.length
+    expect((await post()).status).toBe(429)
+    expect(kit.lastfm.calls.similar.length).toBe(asked)
+  })
+
+  it("a build that finds nobody ends with an answer, not another build", async () => {
+    const loud = Array.from({ length: 60 }, (_, i): Spec => ({ key: `loud${i}`, pop: 70 }))
+    await world(0, { old: loud, list: null, fields: { fame_level: 0 } })
+    expect((await post()).status).toBe(503) // the fake's cold start is empty, which reads as an outage; the page shows the message
+    expect((await post()).status).toBe(429)
+  })
+})
+
 describe("the weekly job (cron/weekly-feed)", () => {
   const run = async (u: U) => {
     kit.clearCounts()
@@ -166,14 +275,53 @@ describe("the weekly job (cron/weekly-feed)", () => {
     rec("weekly: thin", await run(u))
   })
 
-  it("D3 (F2): the job stamps 'done' before it works, so a build that throws is not tried again that week", async () => {
-    const u = await world(8)
-    kit.failing({ table: "seed_artists", method: "GET" })
+  /** The three ways a build can fail for want of a service; `back` ends the outage. */
+  const outages: [string, (u: U) => void, (u: U) => void][] = [
+    ["a read the engine needs fails and the build throws", () => kit.failing({ table: "seed_artists", method: "GET" }), () => void (kit.fails = [])],
+    ["iTunes answers nothing", (u) => { for (let i = 0; i < 12; i++) kit.itunes.set(`${u.tag}-n${i}`, null) }, () => kit.itunes.clear()],
+    ["Last.fm answers nothing", () => kit.lastfm.similars.clear(), (u) => offer(u, "n", 12)],
+  ]
+  it.each(outages)("D3 (F2): when %s, the next hourly run tries again, and the week still gets one Feed", async (name, down, back) => {
+    const u = await world(12)
+    const before = await state(u)
+    down(u)
     const first = await run(u)
-    kit.reset(); kit.userId = u.id // clears the failure and the Last.fm fake; put them back
-    offer(u, "n", 1)
+    expect(first.answer.body).toMatchObject({ due: 1, refreshed: 0, failed: 1 })
+    expect({ rows: first.rows, list: first.list }).toEqual(before) // the old Feed stays meanwhile
+    const again = await run(u) // still down
+    expect(again.answer.body).toMatchObject({ due: 1, refreshed: 0, failed: 1 })
+    back(u)
     const second = await run(u)
-    rec("weekly: D3 failed build", { first, second: { answer: second.answer, lastGeneratedAt: second.lastGeneratedAt } })
+    expect(second.answer.body).toMatchObject({ due: 1, refreshed: 1, failed: 0 })
+    expect(second.lastGeneratedAt).toBe("now")
+    expect(Object.keys(second.rows).filter((k) => k.startsWith("n"))).toHaveLength(12)
+    const third = await run(u)
+    expect(third.answer.body).toMatchObject({ due: 0, refreshed: 0, failed: 0 })
+    expect({ rows: third.rows, list: third.list }).toEqual({ rows: second.rows, list: second.list })
+    // not `requests`: reads the failed build left running land before or after the count; not the stamp: its distance from now varies
+    if (name.startsWith("a read")) rec("weekly: D3 failed build", { first: { ...first, lastGeneratedAt: undefined, requests: undefined }, second: { answer: second.answer, lastGeneratedAt: second.lastGeneratedAt } })
+  })
+
+  it("F2: a build that merely found few artists is not tried again that week", async () => {
+    const u = await world(3)
+    expect((await run(u)).answer.body).toMatchObject({ due: 1, refreshed: 0, failed: 1 })
+    offer(u, "m", 12)
+    expect((await run(u)).answer.body).toMatchObject({ due: 0 })
+  })
+
+  it("F2: after a failed build, someone who pressed Regenerate meanwhile is left alone, and others go first", async () => {
+    const u = await world(12)
+    const at = new Date(Date.now() + 1000).toISOString()
+    kit.failing({ table: "seed_artists", method: "GET" })
+    kit.before({ table: "seed_artists", method: "GET" }, async () => void (await admin.from("users").update({ last_generated_at: at }).eq("id", u.id)))
+    await run(u)
+    const stamp = async () => Date.parse((await admin.from("users").select("last_generated_at").eq("id", u.id).single()).data!.last_generated_at)
+    expect(await stamp()).toBe(Date.parse(at))
+
+    await cooldownOff(u)
+    await run(u)
+    const wednesday = latestWeekday(new Date(), WEDNESDAY).getTime()
+    expect(wednesday - (await stamp())).toBe(1) // due again, behind everyone the job has not reached
   })
 
   it("D10: anyone who generated since Wednesday began is skipped, even if that build failed; so is someone still onboarding", async () => {
@@ -246,7 +394,7 @@ describe("races between builds and the person", () => {
     rec("race: weekly job during a visit", { afterJob, like, rowAfterLike: (await rowsOf(u)).o1, firstCards: feed.recommendations.slice(0, 3).map((c) => c.name.slice(u.tag.length + 1)), list: await listOf(u) })
   })
 
-  it("D11: a build running during a genre change writes old-genre cards afterwards", async () => {
+  it("D11: a build running during a genre change writes old-genre cards, and the change wipes nothing", async () => {
     const u = await world(8, { fields: { selected_genres: ["rock"] } })
     kit.before({ table: "recommendation_cache", method: "POST" }, async () => void (await call(settings, "PATCH", "/api/settings", { selectedGenres: ["jazz"] })))
     const answer = await post("?replace=true")

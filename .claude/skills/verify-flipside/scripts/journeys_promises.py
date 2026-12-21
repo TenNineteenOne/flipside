@@ -394,26 +394,36 @@ def settings_keep_feed():
 
 
 def settings_genres_keep_feed():
-    """Picking a genre in Settings does not empty the Feed (#287). Fails today: the genre filter wipes the unseen queue (FeedQueue.invalidate)."""
+    """Picking a genre in Settings leaves the Feed as it is; the next Regenerate uses the new genre (#287, #294)."""
+    listed = lambda uid: sql(f"select feed_artist_ids from users where id = '{uid}'")
     with P(f"promise-settings-genres-{STAMP}") as r:
         p = r.page
         _, uid, _, f1 = start_feed(r, "genres", PICKS)
-        p.goto(r.url("/settings"))
-        p.get_by_role("button", name=re.compile("^Genres")).click()
-        p.get_by_placeholder("Search genres").fill("bebop")
-        row = p.get_by_role("button", name=re.compile("^Bebop", re.I)).first
-        row.wait_for(timeout=15000)
-        with p.expect_response(lambda s: "/api/settings" in s.url and s.request.method == "PATCH"):
-            row.click()
-        p.wait_for_timeout(800)
-        n = unseen(uid)
-        r.note("after genre pick", f"unseen rows in DB: {n}")
-        r.expect(n == len(f1), f"after picking a genre, the Feed keeps its {len(f1)} unseen cards (DB has {n})")
-        p.goto(r.url("/feed"))
-        p.wait_for_timeout(3000)
-        shown = len(names(r))
-        r.shot("feed-after-genre")
-        r.expect(shown >= 1, f"after picking a genre, Feed shows cards at once rather than an empty Feed or loader ({shown} on screen)")
+        r.expect(len(f1) == FEED_SIZE and count_in(f1, "JZ") == 0, f"a Feed of {FEED_SIZE} without jazz to start with (got {len(f1)}, {_clusters_line(f1)})")
+        before, order = listed(uid), _goto_feed(r)   # the order a fresh load shows
+        fake("/__mode", {"tag:bebop": "JZ"})         # in this journey only, bebop's top artists are the jazz island
+        sql("delete from lastfm_cache")              # a far pick may have asked for bebop already
+        try:
+            p.goto(r.url("/settings"))
+            p.get_by_role("button", name=re.compile("^Genres")).click()
+            p.get_by_placeholder("Search genres").fill("bebop")
+            row = p.get_by_role("button", name=re.compile("^Bebop", re.I)).first
+            row.wait_for(timeout=15000)
+            with p.expect_response(lambda s: "/api/settings" in s.url and s.request.method == "PATCH") as saved:
+                row.click()
+            r.expect(saved.value.ok and "bebop" in sql(f"select selected_genres from users where id = '{uid}'"), "DB: the genre is saved")
+            n = unseen(uid)
+            r.expect(n == len(f1) and listed(uid) == before, f"after picking a genre, the {len(f1)} unseen cards and the saved list are untouched (DB has {n} unseen)")
+            back = _goto_feed(r)
+            r.shot("feed-after-genre")
+            r.expect(back == order, f"the Feed shows the same {len(order)} cards in the same order ({len(back)} on screen)")
+            f2 = regenerate(r, uid, f1)
+            r.note("feed 1 / feed 2", f"{f1}\n{_clusters_line(f1)}\n{f2}\n{_clusters_line(f2)}")
+            r.shot("feed-2")
+            r.expect(len(f2) == FEED_SIZE, f"Feed 2 has {FEED_SIZE} cards (got {len(f2)})")
+            r.expect(count_in(f2, "JZ") >= 2, f"the next Regenerate uses the new genre: {count_in(f2, 'JZ')} jazz artists now show (none before; at least 2)")
+        finally:
+            sql("delete from lastfm_cache")          # the jazz answer for bebop must not reach a later journey
         return r.finish(allow=(GEN_429,))
 
 
@@ -558,6 +568,3 @@ PROMISES = {
     "promise-known-never-shown": known_never_shown,
     "promise-itunes-429": itunes_429, "promise-lastfm-down": lastfm_down,
 }
-# A promise the app breaks today (a genre pick wipes the unseen Feed by design, FeedQueue.invalidate): the journey shows
-# the failure when run by name, and `journeys.py all` leaves it out until the app keeps the Feed (issue filed).
-KNOWN_BROKEN = {"promise-settings-genres"}

@@ -1,9 +1,11 @@
 import type { createServiceClient } from "@/lib/supabase/server"
 import type { Track } from "@/lib/music-provider/types"
 import { hasPlayablePreview } from "@/lib/recommendation/confirm-previews"
-import type { UnseenRecommendation } from "@/lib/recommendation/feed-query"
 import { liftArtistColor, type CardArtist } from "@/lib/cards/card-artist"
 import { PreviewStore } from "@/lib/recommendation/preview-store"
+
+/** What a card needs of a Feed queue row. */
+export type CardRow = { artist_id: string; artist_data: unknown; why: unknown }
 
 type ArtistDataRow = {
   id?: string
@@ -16,7 +18,7 @@ type ArtistDataRow = {
 }
 
 /** Rows missing essential artist data are never rendered. */
-export function isRenderableRow(row: UnseenRecommendation): boolean {
+function isRenderableRow(row: CardRow): boolean {
   const a = row.artist_data as ArtistDataRow | null | undefined
   return !!(a?.id && a?.name)
 }
@@ -54,7 +56,7 @@ export function interleave(cards: CardArtist[]): CardArtist[] {
  * list (lib/feed-queue).
  */
 export function assembleFeedCards(
-  rows: UnseenRecommendation[],
+  rows: CardRow[],
   tracksByArtistId: Map<string, Track[]>,
 ): CardArtist[] {
   const cards: CardArtist[] = []
@@ -91,7 +93,7 @@ export function assembleFeedCards(
  */
 export async function loadFeedCards(
   supabase: ReturnType<typeof createServiceClient>,
-  rows: UnseenRecommendation[],
+  rows: CardRow[],
   /** Called when the preview-cache read failed and the cards that need it were left out (#284). */
   onPartial?: () => void,
 ): Promise<CardArtist[]> {

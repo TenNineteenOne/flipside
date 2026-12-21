@@ -1,20 +1,18 @@
 import { describe, it, expect } from "vitest"
-import { assembleFeedCards, interleave, loadFeedCards } from "./feed-cards"
+import { assembleFeedCards, interleave, loadFeedCards, type CardRow } from "./feed-cards"
 import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
 import { liftArtistColor } from "./card-artist"
 import { resolveArtistColor, stringToVibrantHex } from "@/lib/color-utils"
 import type { Track } from "@/lib/music-provider/types"
-import type { UnseenRecommendation } from "@/lib/recommendation/feed-query"
 
 function track(id: string, previewUrl: string | null = `https://p/${id}.m4a`): Track {
   return { id, spotifyTrackId: null, name: id, previewUrl, durationMs: 1, albumName: "A", albumImageUrl: null, source: "itunes" }
 }
 
-function row(id: string, data: Record<string, unknown> = {}, why: unknown = { sourceArtists: [], genres: [] }): UnseenRecommendation {
+function row(id: string, data: Record<string, unknown> = {}, why: unknown = { sourceArtists: [], genres: [] }): CardRow {
   return {
     artist_id: id,
     artist_data: { id, name: `N-${id}`, genres: ["g"], imageUrl: null, popularity: 10, topTracks: [track(`${id}t`)], ...data },
-    score: 1,
     why,
   }
 }

@@ -34,7 +34,7 @@ Preconditions:
 - **Platform (not yet driven).** `p.get_by_role("radiogroup", name="Preferred music platform")` holds `radio` items with `aria-checked`; the saved value is `users.preferred_music_platform`.
 - **Fame (not yet driven).** `p.get_by_label("How famous?")`; saves 400ms after the last change to `users.fame_level` (0 to 4). Keyboard focus shows a 2px outline.
 - **Sources (no scripted journey yet).** `p.get_by_role("textbox", name="Last.fm username")` and `name="stats.fm username"`. A changed value saves on blur or on Enter (Enter blurs the field): one `PATCH /api/settings`, which waits up to 2 s for the history, then the status line reads `connected · @<name> · <n> artists · updated <date>`. A failed first pull reads `no history yet · @<name>` with the reason under it. `Sync now` is disabled while the field differs from the saved name. A second name saved within 15 s is pulled after that gap. The favourites are in `users.<source>_taste`, the known artists in `listened_artists`.
-- **Seeds (not yet driven).** `Artists` and `Genres` are collapsed buttons (`aria-expanded`). Adds and removes of one artist reach the server in tap order; a failed genre save puts the selection back to the last saved list.
+- **Seeds (journey `settings-retired-genre`).** Opening Settings with a genre the tree no longer has saves nothing and shows no message; the next genre change drops it. `Artists` and `Genres` are collapsed buttons (`aria-expanded`). Adds and removes of one artist reach the server in tap order; a failed genre save puts the selection back to the last saved list.
 - **Proof.** Screenshots of Settings, after the dismiss, and the landing page after deletion; `console.log` has both dialog lines; `result.txt` has the row counts.
 
 ## Gotchas
@@ -43,4 +43,4 @@ Preconditions:
 - `DELETE /api/account` answers 200 (no redirect) and clears the session cookie; the page then navigates to `/` itself. `settings-delete` asserts the 200, that no `DELETE https://localhost:3947/` request exists, and (like every journey) that `r.problems()` is empty. Until 2026-11-22 the route answered 307, the page's `fetch` replayed the DELETE against `/` and every deletion logged a 405 that this journey did not look for.
 - Never drive port 3946 directly: the production CSP carries `upgrade-insecure-requests`, and the session cookie and CSRF origin differ over plain HTTP.
 - **Needs `LASTFM_API_KEY` in the launch environment** (export `LASTFM_API_KEY` before `fv launch`) for Connected sources > Last.fm `Sync now`. stats.fm sync calls stats.fm and needs a real stats.fm username.
-- Changing genres in Seeds wipes the unrated Feed queue (by design); do not run it in the middle of a Feed journey.
+- Changing genres in Seeds does not touch the Feed; the next build uses them (#294, journey `promise-settings-genres`).

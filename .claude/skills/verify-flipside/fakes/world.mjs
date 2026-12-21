@@ -8,7 +8,7 @@ export const CLUSTERS = {
   SG: ["Slowdive", "Ride", "Lush", "My Bloody Valentine", "Cocteau Twins", "Beach House", "Mazzy Star", "Galaxie 500", "Chapterhouse", "The Jesus and Mary Chain", "Swervedriver", "Medicine", "Pale Saints", "A Place to Bury Strangers", "DIIV", "Alvvays"],
   FK: ["Fleet Foxes", "Bon Iver", "Iron & Wine", "Sufjan Stevens", "Joanna Newsom", "Vashti Bunyan", "Nick Drake", "Bert Jansch", "Mount Eerie", "Elliott Smith", "Gillian Welch", "Devendra Banhart", "Midlake", "Josh Ritter", "José González", "Damien Jurado"],
   PP: ["Descendents", "Hüsker Dü", "Bad Religion", "Minor Threat", "Fugazi", "Black Flag", "The Replacements", "Dead Kennedys", "Rancid", "Operation Ivy", "NOFX", "Propagandhi", "Jawbreaker", "Bikini Kill", "Titus Andronicus", "Against Me!"],
-  MT: ["Mastodon", "Baroness", "Opeth", "Gojira", "Isis", "Neurosis", "Converge", "Pelican", "Cult of Luna", "Russian Circles", "Agalloch", "Intronaut", "Kylesa", "High on Fire", "Torche", "Sleep"],
+  MT: ["Mastodon", "Baroness", "Opeth", "Gojira", "Isis", "Neurosis", "Converge", "Pelican", "Cult of Luna", "Russian Circles", "Agalloch", "Intronaut", "Kylesa", "High on Fire", "Torche", "Electric Wizard"],
   EL: ["Boards of Canada", "Aphex Twin", "Autechre", "Four Tet", "Tycho", "Bonobo", "Jon Hopkins", "Floating Points", "Burial", "Caribou", "Plaid", "Squarepusher", "Mount Kimbie", "Nicolas Jaar", "Apparat", "Moderat", "Flying Lotus", "Jamie xx", "Kaytranada", "Amon Tobin", "Ulrich Schnauss", "Rival Consoles", "Lone", "Clark"],
   JZ: ["Miles Davis", "John Coltrane", "Bill Evans", "Thelonious Monk", "Charles Mingus", "Art Blakey", "Sonny Rollins", "Herbie Hancock", "Wayne Shorter", "Dave Brubeck", "Cannonball Adderley", "Lee Morgan", "Horace Silver", "Chet Baker", "Stan Getz", "Dexter Gordon"],
   SL: ["Sharon Jones & The Dap-Kings", "Curtis Mayfield", "Al Green", "Bill Withers", "Marvin Gaye", "Otis Redding", "Sly & The Family Stone", "The Meters", "Lee Fields", "Charles Bradley", "Aretha Franklin", "Isaac Hayes", "Gladys Knight & The Pips", "Bobby Womack", "Betty Davis", "Booker T. & the M.G.'s"],
@@ -20,8 +20,8 @@ export const CLUSTERS = {
 // far picks never land in a style a journey is watching.
 export const FILLERS = {
   AM: ["Brian Eno", "Harold Budd", "Stars of the Lid", "Tim Hecker", "William Basinski", "Grouper", "Eluvium", "Biosphere", "Loscil", "Fennesz", "Julianna Barwick", "Huerco S."],
-  CL: ["Arvo Pärt", "Ludovico Einaudi", "Philip Glass", "Steve Reich", "Gavin Bryars", "Erik Satie", "Henryk Górecki", "Kronos Quartet", "Nils Frahm", "Max Richter", "Ólafur Arnalds", "Jóhann Jóhannsson"],
-  WD: ["Fela Kuti", "Tinariwen", "Ali Farka Touré", "Toumani Diabaté", "Mulatu Astatke", "Hailu Mergia", "Orchestra Baobab", "Bombino", "Songhoy Blues", "Khruangbin", "King Sunny Adé", "Youssou N'Dour"],
+  CL: ["Arvo Pärt", "Ludovico Einaudi", "Philip Glass", "Steve Reich", "Gavin Bryars", "Erik Satie", "Michael Nyman", "Kronos Quartet", "Nils Frahm", "Max Richter", "Ólafur Arnalds", "Dustin O'Halloran"],
+  WD: ["Fela Kuti", "Tinariwen", "Habib Koité", "Toumani Diabaté", "Mulatu Astatke", "Hailu Mergia", "Orchestra Baobab", "Bombino", "Songhoy Blues", "Khruangbin", "Salif Keita", "Youssou N'Dour"],
 }
 Object.assign(CLUSTERS, FILLERS)
 export const GENRE = { AM: "ambient", CL: "classical", WD: "world", IR: "indie rock", SG: "shoegaze", FK: "folk", PP: "punk", MT: "metal", EL: "electronic", JZ: "jazz", SL: "soul", HH: "hip hop" }
@@ -65,10 +65,10 @@ export function similar(name) {
 
 export const tagsOf = (name) => { const a = byName.get(name); return a ? [GENRE[a.cluster], "seen live"] : [] }
 
-/** tag.gettopartists: any tag lists one of the filler islands (picked by the tag's hash), never a style a journey watches. */
-export function tagTop(tag, limit = 20) {
+/** tag.gettopartists: any tag lists one of the filler islands (picked by the tag's hash), never a style a journey watches, unless the journey names a `cluster`. */
+export function tagTop(tag, limit = 20, cluster) {
   const t = tag.toLowerCase().replace(/-/g, " ").trim()
-  const names = Object.values(FILLERS)[hash(t) % Object.keys(FILLERS).length]
+  const names = CLUSTERS[cluster] ?? Object.values(FILLERS)[hash(t) % Object.keys(FILLERS).length]
   const off = hash(t + "!") % names.length
   return Array.from({ length: Math.min(limit, names.length) }, (_, i) => names[(i + off) % names.length])
 }

@@ -11,7 +11,6 @@ import { POST as generate } from "@/app/api/recommendations/generate/route"
 import { POST as save } from "@/app/api/saves/route"
 import { POST as feedback } from "@/app/api/feedback/route"
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
-import { PATCH as settings } from "@/app/api/settings/route"
 import { GET as mbBackfill } from "@/app/api/cron/mb-backfill/route"
 import { GET as weeklyPlaylist } from "@/app/api/cron/weekly-playlist/route"
 import { getHistoryPage } from "@/lib/history/query"
@@ -90,7 +89,6 @@ describe("a failing request", () => {
     ["rpc_clear_dismiss_v2", { table: "rpc/rpc_clear_dismiss_v2" }, returnD],
     ["the writer's read", { table: "recommendation_cache", method: "GET", has: "select=artist_id,seen_at,skip_at" }, () => settle("")],
     ["the writer's rewrite", { table: "recommendation_cache", method: "PATCH", has: "skip_at=is.null" }, () => settle(""), { prefix: "n" }],
-    ["the genre wipe", { table: "recommendation_cache", method: "DELETE" }, () => call(settings, "PATCH", "/api/settings", { selectedGenres: ["jazz"] }), { fields: { selected_genres: ["rock"] } }],
     ["Return to Feed's stamp", { table: "recommendation_cache", method: "PATCH" }, returnD],
     ["the cap count", { table: "recommendation_cache", method: "HEAD" }, () => settle("")],
     ["the full-build count", { table: "recommendation_cache", method: "HEAD" }, () => settle("?replace=true"), { offered: 3 }],
@@ -264,7 +262,7 @@ describe("another user's rows are not this user's", () => {
 // ── M5: the saved name, the null-list guard, and the two cron jobs ───────────
 
 describe("smaller guards", () => {
-  it("a save keeps the artist's name from the queue row, else from the roster, else none", async () => {
+  it("a save keeps the artist's name from the roster, never the queue row's copy", async () => {
     const u = await newUser()
     await seedRows(u, [{ key: "inQueue" }])
     const roster = (await admin.from("artists").insert({ name: `${u.tag}-roster`, name_lower: `${u.tag}-roster` }).select("id").single()).data!.id as string
@@ -272,7 +270,7 @@ describe("smaller guards", () => {
     await admin.from("recommendation_cache").delete().eq("user_id", u.id).eq("artist_id", u.ids.inQueue)
     await seedRows(u, [{ key: "second" }])
     await admin.from("artists").update({ name: `${u.tag}-roster-name` }).eq("id", roster)
-    // the roster's name for the two with a queue row differs from the queue row's, so which one was used shows
+    // the roster's name for the two with a queue row differs from the queue row's, so it shows if the queue row's were used
     await admin.from("artists").update({ name: `${u.tag}-roster-of-second` }).eq("id", u.ids.second)
     await admin.from("artists").update({ name: `${u.tag}-roster-of-inQueue` }).eq("id", u.ids.inQueue)
     const answers = [await call(save, "POST", "/api/saves", { artistId: u.ids.second }), await call(save, "POST", "/api/saves", { artistId: roster }), await call(save, "POST", "/api/saves", { artistId: u.ids.inQueue })]
@@ -433,7 +431,7 @@ describe("the Feed read's limits", () => {
     return u
   }
   const cardsOf = async (u: U) => named(u, ((await call(readFeed, "GET", "/api/recommendations")).body as { recommendations: { id: string }[] }).recommendations.map((c) => c.id))
-  it("Underground with loud artists above quiet ones: the read looks at the top 60 rows only", async () => {
+  it("Underground with loud artists above quiet ones: the quiet ones show, however many loud ones score higher (F5)", async () => {
     const out: Record<string, unknown> = {}
     for (const [loud, quiet] of [[25, 5], [59, 5], [60, 5]]) {
       const u = await setup(loud, quiet)

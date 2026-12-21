@@ -20,7 +20,6 @@
 import pickerData from '@/data/genres-picker.json'
 import { createGenreGraph } from './genre-graph'
 import { decodePickerTree, type PickerData } from './picker-data'
-import { normalizeGenre } from './normalize'
 
 const graph = createGenreGraph(decodePickerTree(pickerData as PickerData))
 
@@ -28,13 +27,6 @@ const graph = createGenreGraph(decodePickerTree(pickerData as PickerData))
  * Primary anchor id for a tag, or null if unknown. Stable across runs.
  */
 export const genreToAnchor = graph.genreToAnchor
-
-/** True when two selections hold the same genres, ignoring order, spelling and retired tags. */
-export function sameCurrentGenres(a: readonly string[], b: readonly string[]): boolean {
-  const key = (tags: readonly string[]) =>
-    JSON.stringify([...new Set(tags.filter((t) => genreToAnchor(t)).map(normalizeGenre))].sort())
-  return key(a) === key(b)
-}
 
 /**
  * Enumerate all anchors in the tree. Used by the Feed's far pool

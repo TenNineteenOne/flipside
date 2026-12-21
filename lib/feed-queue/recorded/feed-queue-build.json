@@ -172,7 +172,11 @@
    "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
    "n6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
    "n7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+   "o1": "c:-1d e:now s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
+   "o2": "c:-1d e:now s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
+   "o3": "c:-1d e:now s:- k:- sc:0.700 src:similar why:old-a/ ad:43/indie/t1",
    "oDismissed": "c:-2d e:+30d s:-1d k:-1d sc:0.995 src:genre why:src/ ad:46/indie/t1",
+   "oExpired": "c:-5d e:-1d s:- k:- sc:0.997 src:genre why:src/ ad:44/indie/t1",
    "oMet": "c:-2d e:+30d s:-1d k:- sc:0.996 src:similar why:src/ ad:45/indie/t1"
   }
  },
@@ -931,16 +935,11 @@
     },
     "status": 200
    },
-   "lastGeneratedAt": "now",
    "list": [
     "o1",
     "o2",
     "o3"
    ],
-   "requests": {
-    "users GET": 2,
-    "users PATCH": 1
-   },
    "rows": {
     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -953,9 +952,9 @@
   "second": {
    "answer": {
     "body": {
-     "due": 0,
+     "due": 1,
      "failed": 0,
-     "refreshed": 0,
+     "refreshed": 1,
      "success": true
     },
     "status": 200

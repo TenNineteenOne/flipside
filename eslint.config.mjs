@@ -23,6 +23,16 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
     },
   },
+  {
+    // The Feed queue has one owner (#288). Outside it: a manual script, and tests that seed the table.
+    ignores: ["lib/feed-queue/**", "scripts/backfill-artist-genres.ts", "**/*.test.{ts,tsx}", "**/*.check.ts", "**/*-kit.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        { selector: "Literal[value='recommendation_cache']", message: "Read and write the Feed queue through FeedQueue (lib/feed-queue)." },
+      ],
+    },
+  },
 ]);
 
 export default eslintConfig;

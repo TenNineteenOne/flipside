@@ -379,7 +379,9 @@ describe("Wednesday feed job", () => {
       // Seen and dismissed rows stay; a failed or cut-short build keeps the old feed.
       ["active:a5", "broken:a4", "cutshort:a11", "cutshort:a6", "due:a2", "due:a3", ...[11, 12, 13, 14, 15].flatMap((n) => [`due:a${n}`, `never:a${n}`])].sort(),
     )
-    expect(await run()).toEqual({ success: true, due: 0, refreshed: 0, failed: 0 })
+    // Only the build that threw is tried again (#285); the one that found too little is done for the week.
+    expect(await run()).toEqual({ success: true, due: 1, refreshed: 0, failed: 1 })
+    expect(build.mock.calls.at(-1)![0].userId).toBe("broken")
     vi.useRealTimers()
   })
 })

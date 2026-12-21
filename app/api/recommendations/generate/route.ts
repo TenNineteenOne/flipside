@@ -9,14 +9,18 @@ import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 import { resetCalls, snapshotCalls } from "@/lib/metrics/api-call-counter"
 import { runColorPass } from "@/lib/recommendation/refresh-feed"
+import { withinBudget } from "@/lib/within-budget"
 import { after, type NextRequest } from "next/server"
 
 // The blocking buildRecommendations() call plus after()'s background
 // finish()/color-extraction work can run long; give it the full
 // Hobby/Fluid function budget (F-hardening).
 export const maxDuration = 300
+/** The background part gets until this long after the request began; the rest is for the restore below (#285). */
+const FINISH_BY_MS = 270_000
 
 export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
+  const started = Date.now()
   const req = request as NextRequest
 
   const supabase = createServiceClient()
@@ -28,8 +32,8 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
 
   // ── [SECURITY PATCH] Algorithmic Queue Capacity DoS limit ──
   // Restricts bad actors from infinitely looping the background engine, but allows up to 60 unseen artists to queue.
-  // Counts only UNEXPIRED unseen rows — the same set the feed shows
-  // (feed-query); counting expired rows left returning users stuck at an empty
+  // Counts only UNEXPIRED unseen rows — the same set the feed is
+  // filled from; counting expired rows left returning users stuck at an empty
   // feed behind a "queue full" 429. A read keyed on the authed userId, so it
   // runs alongside the user-row read; checked BEFORE the cooldown claim so a
   // queue-full 429 doesn't burn the 30s cooldown.
@@ -39,7 +43,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
   // fixed constant. Wander farther (far pool + 2nd similarity hop) is always on
   // (users.adventurous, play_threshold / popularity_curve /
   // underground_mode / deep_discovery are retired, kept for rollback).
-  const [{ data: user, error: userError }, queueFull] = await Promise.all([
+  const [{ data: user, error: userError }, anyFull] = await Promise.all([
     supabase
       .from("users")
       .select("id, fame_level")
@@ -54,6 +58,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
 
   const { popularityCurve, undergroundMode } = fameToEngine(user.fame_level)
 
+  // Underground only hides famous artists from the Feed: a queue full of those must not stop the build that
+  // finds ones it shows (#285). Counted again only then.
+  const queueFull = anyFull?.full && undergroundMode ? await queue.isFull({ underground: true }) : anyFull
   if (queueFull) {
     if (queueFull.error) {
       console.error("[generate] failed to check queue limit", queueFull.error)
@@ -136,7 +143,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       // confirmed preview — across all soften runs — to artist_tracks_cache
       // (#162). The flush runs even when the secondary pass throws.
       try {
-        await finish()
+        const left = Math.max(0, started + FINISH_BY_MS - Date.now())
+        const finished = await withinBudget(finish().then(() => true), left)
+        if (!finished) console.error(`[generate] background-cut after=${Date.now() - started}ms`)
       } catch (err) {
         console.error(`[generate] background-fail err=${err instanceof Error ? err.message : err}`)
       }

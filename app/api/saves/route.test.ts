@@ -1,4 +1,4 @@
-/** #175 F21: saves store an artist name for artists outside recommendation_cache too. */
+/** A save stores the name on `artists`, for artists outside the Feed queue too (#175 F21, #288). */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
 
@@ -23,16 +23,22 @@ beforeEach(() => {
 })
 
 describe("POST /api/saves artist_name", () => {
-  it("prefers the user's recommendation_cache name", async () => {
+  it("is the name on `artists`, not the queue row's copy", async () => {
     db.tables.recommendation_cache = [{ user_id: "u1", artist_id: ID, artist_data: { name: "Feed Name" } }]
     expect((await save()).status).toBe(200)
-    expect(db.tables.saves[0].artist_name).toBe("Feed Name")
+    expect(db.tables.saves[0].artist_name).toBe("Radiohead")
     expect(db.tables.recommendation_cache[0].seen_at).toEqual(expect.any(String)) // off the Feed
   })
 
-  it("falls back to the artists row name (artist not in recommendation_cache)", async () => {
+  it("an artist outside the queue has its name too", async () => {
     expect(await (await save()).json()).toEqual({ success: true, saved: true, playlistId: null })
     expect(db.tables.saves[0].artist_name).toBe("Radiohead")
+  })
+
+  it("a name that can't be read never fails the save", async () => {
+    db = createRouteFakeDb({ artists: [{ id: ID, name: "Radiohead" }] }, { artists: "select" })
+    expect((await save()).status).toBe(200)
+    expect(db.tables.saves[0].artist_name).toBeNull()
   })
 })
 

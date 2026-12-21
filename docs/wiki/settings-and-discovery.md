@@ -8,12 +8,14 @@ related: [[generation-engine]], [[data-model]], [[genre-system]], [[pages-and-co
 
 User discovery preferences live as columns on the `users` row (see [[data-model]]), edited
 via `PATCH /api/settings` (`lib/settings/patch-settings.ts` — the only client writer, with
-typed keys, abort support and `SettingsSaveError`). Nothing regenerates on save: the route
-calls `FeedQueue.invalidate` (`lib/feed-queue`), which wipes the user's unseen Feed queue, when
-the set of current genres changed (order, spelling and retired tags are ignored, so Settings
-dropping a retired genre wipes nothing), so the next Feed load generates under the new genres. "How
-famous?" (`fameLevel`) only shapes the next batch and wipes
-nothing; the slider saves only when its value differs from the last saved one.
+typed keys, abort support and `SettingsSaveError`). Nothing regenerates on save, and no setting
+touches the Feed queue or the saved list. Genres (`selectedGenres`) and "How famous?" (`fameLevel`)
+shape the next build, whichever it is: Regenerate, the automatic top-up or the Wednesday Feed. Each
+reads them from the `users` row when it starts (Flux, 2026-12-21, #294; until then a genre change
+deleted the waiting cards). So cards picked under the old genres stay until they are rated or replaced,
+and the reserve is used up before a top-up runs. The slider saves only when its value differs from the
+last saved one. Opening Settings saves nothing (#285): a chosen genre that a rebuilt genre tree no longer has
+is left out of the picker and its count, and leaves `selected_genres` with the next genre change.
 
 ## The settings
 

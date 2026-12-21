@@ -43,14 +43,13 @@ All three authed wrappers turn a handler's 5xx (or throw) into 401 when the sign
 | Route | Method | Does | Calls |
 |---|---|---|---|
 | `/api/recommendations` | GET | the unrated artists on the user's saved Feed list (`FeedQueue.load`, [[spotify-playlist]]) | cache only |
-| `/api/recommendations/generate` | POST | `buildRecommendations`; refuses (429) if unexpired unseen ≥60 unless `?replace=true` (checked before the cooldown claim); 401 if the `users` row is gone; 30s per-user cooldown (the only generation-volume limit; accounts per network are capped at sign-in, #218); with `?replace=true` the old unseen, non-dismissed rows are deleted after the build returns, and only if it wrote or re-queued something (see [[generation-engine]]); no `?genre` filter any more; schedules `finish()` (secondary + preview flush) + color via `after()` | [[generation-engine]], Spotify, iTunes |
+| `/api/recommendations/generate` | POST | `buildRecommendations`; refuses (429) if unexpired unseen ≥60 (with "Underground only", counting only the artists it shows, #285) unless `?replace=true` (checked before the cooldown claim); 401 if the `users` row is gone; 30s per-user cooldown (the only generation-volume limit; accounts per network are capped at sign-in, #218); with `?replace=true` the old unseen, non-dismissed rows are deleted after the build returns, and only if it wrote or re-queued something (see [[generation-engine]]); no `?genre` filter any more; schedules `finish()` (secondary + preview flush) + color via `after()` | [[generation-engine]], Spotify, iTunes |
 | `/api/artists/[id]/tracks` | GET | lazy tracks for a card; cache→iTunes; name/ID cross-check guards cache poisoning | **iTunes only** |
 
 ## Feedback, saves, history
 
-Only a settings change to `selectedGenres` (a different set of current genres) wipes anything: the user's
-unseen Feed rows and the saved list (`FeedQueue.invalidate`). `fameLevel`, thumbs, saves, undismiss and seed
-changes reach the next batch through the engine's normal reads.
+None of these, and no settings change, clears the Feed queue. Genres (#294), `fameLevel`, thumbs, saves,
+undismiss and seed changes reach the next batch through the engine's normal reads.
 The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205).
 
 | Route | Method | Does |
@@ -103,4 +102,5 @@ search URL. The `open/[platform]` route 400s on anything but `apple_music`. See
 - `history/accumulate` passes `""` as the Spotify token when client-creds is null → silent
   401s during a throttle.
 - `after()` background work (secondary pool + color extraction) is bounded by the function's
-  max duration.
+  max duration (300 s from the request). A Regenerate stops waiting for it at 270 s, so the step that brings the old
+  queue back after a thin build always runs (#285).

@@ -7,8 +7,7 @@
  * The one writer outside it is the SQL function `rpc_record_feedback_v2` (migration 0036): it stores a Like, Pass or
  * Dismiss, marks the row met and credits the weekly challenge in one transaction over three tables.
  *
- * It copies the behaviour of the code it replaced (#288), the parts to fix later included (F1 to F5 in
- * feed-queue.check.ts); feed-queue-parity.check.ts holds it to what is left of that code until step 10.
+ * The results recorded in the `*.check.ts` files are the behaviour to keep.
  */
 import "server-only"
 import type { PostgrestError } from "@supabase/supabase-js"
@@ -63,6 +62,8 @@ function tooFamous(r: QueueRow): boolean {
   const pop = (r.artist_data as { popularity?: number } | null)?.popularity
   return isUnrated(r) && typeof pop === "number" && pop > UNDERGROUND_MAX_POPULARITY
 }
+/** The rows `tooFamous` keeps, as a query filter. JSON sorts null and text below numbers, so those stay too. */
+const NOT_TOO_FAMOUS = `artist_data->popularity.is.null,artist_data->popularity.lte.${UNDERGROUND_MAX_POPULARITY}`
 
 export class FeedQueue {
   constructor(
@@ -83,7 +84,7 @@ export class FeedQueue {
    */
   async load({ keep = false } = {}): Promise<Feed> {
     for (let attempt = 1; ; attempt++) {
-      const [{ data: user, error: userErr }, queued] = await Promise.all([
+      const [{ data: user, error: userErr }, best] = await Promise.all([
         this.supabase.from("users").select("fame_level, feed_artist_ids").eq("id", this.userId).maybeSingle(),
         this.waiting(),
       ])
@@ -92,6 +93,8 @@ export class FeedQueue {
       const saved = (user?.feed_artist_ids ?? null) as string[] | null
 
       const capped = !!user && fameToEngine(user.fame_level).undergroundMode
+      // Hidden rows may have filled the whole read, with ones that can be shown behind them.
+      const queued = capped && best.length === QUEUE_READ ? await this.waiting(true) : best
       const listed = (saved?.length ? await this.listed(saved) : []).filter((r) => !(capped && tooFamous(r)))
       const alive = new Set(listed.map((r) => r.artist_id)) // a deleted artist must not hold a place
       const onList = new Set(saved)
@@ -118,14 +121,15 @@ export class FeedQueue {
     }
   }
 
-  /** Is the queue too full for a normal build? Counts what is live, also cards "Underground only" hides (F5). */
-  async isFull(): Promise<{ full: boolean; error: PostgrestError | null }> {
-    const { count, error } = await this.supabase
+  /** Is the queue too full for a normal build? `underground`: count only the cards "Underground only" shows (#285). */
+  async isFull({ underground = false } = {}): Promise<{ full: boolean; error: PostgrestError | null }> {
+    const live = this.supabase
       .from("recommendation_cache")
       .select("id", { count: "exact", head: true })
       .eq("user_id", this.userId)
       .is("seen_at", null)
       .gt("expires_at", new Date().toISOString())
+    const { count, error } = await (underground ? live.or(NOT_TOO_FAMOUS) : live)
     return { full: (count ?? 0) >= QUEUE_CAP, error }
   }
 
@@ -265,27 +269,18 @@ export class FeedQueue {
     return error && { step: "clear-rpc", error }
   }
 
-  /** The genres changed: every unseen row goes, and so does the list. If the rows can't be deleted, the list stays. */
-  async invalidate(): Promise<void> {
-    // F1 will expire them instead: a card open in another tab loses its row here, and with it the rating.
-    const { error } = await this.supabase.from("recommendation_cache").delete().eq("user_id", this.userId).is("seen_at", null)
-    if (error) console.error("[taste-change] feed-cache-wipe failed kind=settings", error.message)
-    else await this.resetList()
-  }
-
   // ── Inside ─────────────────────────────────────────────────────────────────
 
-  /** Unrated, undismissed, unexpired rows, best first: what the list is filled from. */
-  private async waiting(): Promise<QueueRow[]> {
-    const { data, error } = await this.supabase
+  /** Unrated, undismissed, unexpired rows, best first: what the list is filled from. `underground` as in `isFull`. */
+  private async waiting(underground = false): Promise<QueueRow[]> {
+    const rows = this.supabase
       .from("recommendation_cache")
       .select(QUEUE_ROW)
       .eq("user_id", this.userId)
       .is("seen_at", null)
       .is("skip_at", null) // defense in depth: a dismissed row never shows (#175 R4)
       .gt("expires_at", new Date().toISOString())
-      .order("score", { ascending: false })
-      .limit(QUEUE_READ)
+    const { data, error } = await (underground ? rows.or(NOT_TOO_FAMOUS) : rows).order("score", { ascending: false }).limit(QUEUE_READ)
     if (error) throw error
     return data
   }

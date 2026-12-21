@@ -199,7 +199,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `engine.ts` | the orchestrator above (seeds, fan-out, scoring, bleed, tiers, `finish()`) |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
 | `exclusions.ts` | the one "never show this artist" policy (`loadExclusions(supabase, userId, { playThreshold, nameFallback, liked? }, now?)`). Every read is keyset-paged on `id` (`readAllRows` in `lib/supabase/read-all-rows.ts`, #175 R8); a mid-read page error keeps the rows read so far (logged) |
-| `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). The only code that touches them, apart from `rpc_record_feedback_v2`, the name `POST /api/saves` reads, the "playlist is out of date" reads of `feed_artist_ids` (`lib/playlist/state.ts`, the weekly playlist job) and the manual script `scripts/backfill-artist-genres.ts`. The functions it replaced (`feed-list.ts`, `feed-query.ts`, `dropOldQueue` and its neighbours, `lib/taste-change.ts`) stay unused until step 10 |
+| `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). The only code that touches them, apart from `rpc_record_feedback_v2`, the "playlist is out of date" reads of `feed_artist_ids` (`lib/playlist/state.ts`, the weekly playlist job) and the manual script `scripts/backfill-artist-genres.ts`. ESLint refuses the table's name anywhere else in the app |
 | `pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247) |
 | `preview-store.ts` | `PreviewStore`: the ONLY code touching `artist_tracks_cache` — confirm read (`rehydrate`), display read, outcome collector, tracks-route read/refresh/write; one 24h TTL; poisoning guard on tracks-route writes (collector writes satisfy it by construction, #175 E4a) |
 | `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157), 429 backoff |
@@ -253,8 +253,8 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
   cold-start seeds have no similar artists, `sourceDown` is set and the route answers 503. A 403 logs
   Last.fm's own reason once per process (`[lfm] refused ... error=10` is an invalid key).
 - `chain-walker.ts` (speculative multi-hop BFS) was deleted 2026-07-11 — it had zero callers.
-- Wander farther is no longer toggleable. Neither `adventurous` nor `fameLevel` wipes the
-  unseen queue (`FeedQueue.invalidate`); only `selectedGenres` does.
+- Wander farther is no longer toggleable. No setting clears the unseen queue: `fameLevel`
+  and `selectedGenres` are read at the start of the next build (#294).
 - Genre tags are slugs of the genre's name (`dutch-black-metal`, `r-b` for "r&b",
   `lo-fi-indie`) and may return 0 from Last.fm; `lastfm.tagTopArtists` retries once under the
   genre's real name (`lib/lastfm/tag-name.ts`: a leaf's picker label — "r&b", "lo-fi indie" —
