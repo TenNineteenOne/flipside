@@ -67,7 +67,7 @@ Dependencies point one way (no import cycles, #175 E3):
 
 ```
 app/ ─▶ lib/cards (card assembly) · lib/client (framework-free UI controllers)
-     ─▶ lib/recommendation (engines, PlayableCandidates, PreviewStore, Exclusions)
+     ─▶ lib/recommendation (engines, PlayableCandidates, PreviewStore) · lib/taste-signals (start, gate)
      ─▶ lib/lastfm (one Last.fm adapter) · lib/music-provider (iTunes, Spotify)
         · lib/artist-identity (the doorway)
      ─▶ lib/limiter · lib/metrics · lib/supabase

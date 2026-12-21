@@ -21,7 +21,7 @@ export interface TasteSignals {
   start(): Promise<Start>
   /** Who this run may show. Rejects if any hide-list read fails. Call it after `start()`, or its reads wait for that. */
   gate(run: Pick<GateRun, "playThreshold" | "starting">): Promise<Gate>
-  /** "Less like this" (#247). The first call starts its lookups. Never rejects: logs, then cuts nothing. */
+  /** "Less like this" (#247). The first call starts its lookups. Never rejects: a failed read is logged and cuts less or nothing. */
   passCut(): Promise<PassCut>
   /** For the far pool. A failed read gives the rows read so far. */
   touchedGenres(): Promise<ListenedGenres[]>

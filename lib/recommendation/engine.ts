@@ -528,7 +528,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   }))
   const lfmResults = namesOf(lfmRefResults)
 
-  // Saves lookups: the gate has the last word on who may be shown.
+  // Leaves out the starting artists themselves (among similar artists the gate doesn't: T16, #313) and keeps known
+  // names from taking lookup places.
   const knownNames = new Set([...capSeedNames, ...pinnedSeeds, ...playedNames].map((n) => n.toLowerCase()))
   const played = new Set(playedNames.map((n) => n.toLowerCase()))
   // Provenance keyed by the SAME lowercase key buildRoundRobinNames dedupes on
