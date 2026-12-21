@@ -16,7 +16,9 @@ const NOT_FOUND = false
 // a single request (e.g. both adjacent and leftfield sampling "indie").
 const tagInflight = new Map<string, Promise<string[]>>()
 const similarInflight = new Map<string, Promise<SimilarArtistRef[]>>()
-const enrichInflight = new Map<string, Promise<ArtistEnrichment | null>>()
+/** A getInfo lookup's outcome: `failed` set when the call failed (`value` is then an expired answer, if any). */
+type EnrichOutcome = { value: ArtistEnrichment | null; failed?: { error: unknown } }
+const enrichInflight = new Map<string, Promise<EnrichOutcome>>()
 const searchInflight = new Map<string, Promise<unknown[]>>()
 
 type Kind = 'tag_top' | 'similar' | 'getInfo' | 'search'
@@ -238,37 +240,38 @@ export async function cachedArtistEnrichment(
   name: string,
   fetchFn: (name: string) => Promise<ArtistEnrichment | null>,
   store: CacheStore = supabaseStore,
+  throwOnFailure = false,
 ): Promise<ArtistEnrichment | null> {
   const cacheKey = name.toLowerCase()
-  const inflight = enrichInflight.get(cacheKey)
-  if (inflight) return inflight
-
-  const promise = (async () => {
-    const row = await readRow(store, 'getInfo', cacheKey)
-    let cached: ArtistEnrichment | null = null
-    if (row) {
-      const isNegative = row.payload === NOT_FOUND
-      if (!isNegative) cached = row.payload as ArtistEnrichment
-      if (freshWithin(row, isNegative ? NEG_TTL_MS : TTL_MS)) return cached
-    }
-    let fresh: ArtistEnrichment | null
-    try {
-      fresh = await fetchFn(name)
-    } catch {
-      // Transient failure — do NOT cache (would poison a real artist). An expired answer beats none.
-      return cached
-    }
-    // Cache both a found artist and a genuine not-found (marker, short TTL).
-    writeBehind(store, 'getInfo', cacheKey, fresh ?? NOT_FOUND)
-    return fresh
-  })()
-
-  enrichInflight.set(cacheKey, promise)
-  try {
-    return await promise
-  } finally {
-    enrichInflight.delete(cacheKey)
+  // One shared lookup carries the true outcome; each caller applies its own policy to it (#284).
+  let shared = enrichInflight.get(cacheKey)
+  if (!shared) {
+    const promise = (async (): Promise<EnrichOutcome> => {
+      const row = await readRow(store, 'getInfo', cacheKey)
+      let cached: ArtistEnrichment | null = null
+      if (row) {
+        const isNegative = row.payload === NOT_FOUND
+        if (!isNegative) cached = row.payload as ArtistEnrichment
+        if (freshWithin(row, isNegative ? NEG_TTL_MS : TTL_MS)) return { value: cached }
+      }
+      let fresh: ArtistEnrichment | null
+      try {
+        fresh = await fetchFn(name)
+      } catch (error) {
+        // Transient failure — do NOT cache (would poison a real artist). An expired answer beats none.
+        return { value: cached, failed: { error } }
+      }
+      // Cache both a found artist and a genuine not-found (marker, short TTL).
+      writeBehind(store, 'getInfo', cacheKey, fresh ?? NOT_FOUND)
+      return { value: fresh }
+    })()
+    enrichInflight.set(cacheKey, promise)
+    shared = promise
+    void promise.finally(() => { if (enrichInflight.get(cacheKey) === promise) enrichInflight.delete(cacheKey) }).catch(() => {})
   }
+  const { value, failed } = await shared
+  if (failed && throwOnFailure && !value) throw failed.error
+  return value
 }
 
 /**
@@ -297,10 +300,12 @@ export async function cachedArtistSearch<T>(
     let fresh: T[]
     try {
       fresh = await fetchFn(query, limit)
-    } catch {
+    } catch (err) {
       // Transient failure (timeout / non-2xx / network). Do NOT cache — caching
-      // an empty here would suppress a live search for the negative TTL. An expired answer beats none.
-      return Array.isArray(row?.payload) ? (row.payload as T[]) : []
+      // an empty here would suppress a live search for the negative TTL. An expired answer beats none;
+      // with none, the caller must hear about it rather than read [] as "no such artist" (#284).
+      if (Array.isArray(row?.payload)) return row.payload as T[]
+      throw err
     }
     writeBehind(store, 'search', cacheKey, fresh)
     return fresh

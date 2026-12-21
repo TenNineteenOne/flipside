@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "check": "node scripts/check.mjs",
     "build:subclusters": "npx tsx scripts/build-subclusters.ts",
     "build:genres-picker": "npx tsx scripts/build-genres-picker.ts",
     "validate:genres": "npx tsx scripts/validate-genre-tree.ts",

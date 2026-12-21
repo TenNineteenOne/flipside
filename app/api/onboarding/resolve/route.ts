@@ -3,7 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server"
 import { createWindowLimiter } from "@/lib/rate-limiter"
 import { isValidSpotifyId } from "@/lib/spotify-ids"
 import { ArtistIdentity, stringSimilarity, SIMILARITY_THRESHOLD } from "@/lib/artist-identity"
-import { resolveArtistExternalIds, searchArtistMbid } from "@/lib/artist-identity/musicbrainz"
+import { lookupArtistExternalIds, lookupArtistMbid } from "@/lib/artist-identity/musicbrainz"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 
 // Resolution is low-volume (only when a user SELECTS a Last.fm-only suggestion,
@@ -74,11 +74,17 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }) => {
   // client's free text — and the client's name must match it (the doorway's
   // 0.8 similarity), else 404. Legit picks come from search results, so they match.
   let viaMb = false
+  let mbDown = false // MusicBrainz failed (not "no match"): answer 503, not 404 (#284)
   const identity = new ArtistIdentity(createServiceClient())
   const resolved = (
     await identity.resolve([name], async () => {
       // Last.fm often has no mbid (e.g. "Umphrey's McGee"): find it by MB name search.
-      const id = mbid ?? (await searchArtistMbid(name))
+      let id = mbid
+      if (!id) {
+        const found = await lookupArtistMbid(name)
+        if (!found.ok) mbDown = true
+        else id = found.value
+      }
       if (!id) return null
       // ponytail: captures the MB artist `name` from the same url-rels response
       // via the fetchImpl seam; upgrade path: have resolveArtistExternalIds
@@ -92,7 +98,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }) => {
         } catch { /* non-JSON: fetchArtistRelations reports it */ }
         return res
       }
-      const { spotifyId } = await resolveArtistExternalIds(id, { fetchImpl: captureName })
+      const ext = await lookupArtistExternalIds(id, { fetchImpl: captureName })
+      if (!ext.ok) mbDown = true
+      const spotifyId = ext.ok ? ext.value.spotifyId : null
       if (!spotifyId || !isValidSpotifyId(spotifyId) || !mbName) return null
       if (!namesMatch(name, mbName)) {
         console.log(`[onboard-resolve] name-mismatch name="${name}" mb="${mbName}" mbid=${mbid}`)
@@ -107,6 +115,10 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }) => {
     return Response.json({ id: resolved.id, name, imageUrl: resolved.imageUrl })
   }
 
+  if (mbDown) {
+    console.log(`[onboard-resolve] musicbrainz-fail name="${name}"`)
+    return apiError("Artist lookup isn't answering right now. Try again in a moment.", 503)
+  }
   console.log(`[onboard-resolve] unresolved name="${name}" mbid=${mbid ?? "-"}`)
   return apiError("Could not resolve this artist", 404)
 })

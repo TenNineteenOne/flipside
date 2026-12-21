@@ -134,7 +134,7 @@ export class PlayableCandidates {
         searchItunes: async (name) => {
           this.sourceLookups++
           const tracks = await this.ports.searchItunes(name).catch(() => null)
-          if (tracks === null) this.sourceFailures++
+          if (tracks === null) this.sourceFailures++ // UNSURE is not a failure: the Feed may still soften
           return tracks
         },
       },

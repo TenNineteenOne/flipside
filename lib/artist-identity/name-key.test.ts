@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { artistNameKey, artistNameDbKey } from "./name-key"
+import { artistNameKey, artistNameDbKey, leadArtistName } from "./name-key"
 
 /** The pre-#175 normalizer, kept here as the compatibility oracle for ASCII. */
 const legacy = (name: string) => name.toLowerCase().replace(/[^\w\s]/g, "").trim()
@@ -64,4 +64,51 @@ describe("artistNameDbKey", () => {
       expect(artistNameDbKey(n)).toBe(n.toLowerCase())
     }
   })
+})
+
+describe("leadArtistName (#290)", () => {
+  it.each([
+    ["Jorge Rivera-Herrans & Cast of EPIC: The Musical", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans, TROY & Cast of EPIC: The Musical", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans feat. Someone", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans ft. Someone", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans featuring Someone", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans (feat. Someone)", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans with Someone", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans x Someone", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans vs. Someone", "Jorge Rivera-Herrans"],
+    ["Nick Cave & The Bad Seeds", "Nick Cave"],
+    ["Drake feat. Future", "Drake"], // a feat. marker is never part of a band name
+    ["Lil Nas X & Jack Harlow", "Lil Nas X"],
+    ["Lil Nas X feat. Cardi B", "Lil Nas X"],
+    ["Malcolm X & Friends", "Malcolm X"],
+    ["Tyler, The Creator feat. Kali Uchis", "Tyler, The Creator"],
+    ["Simon & Garfunkel feat. Y", "Simon & Garfunkel"],
+    ["Drake & Future feat. Rihanna", "Drake & Future"],
+    ["Jorge Rivera-Herrans & Anna Lea feat. Z", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans \uff06 Cast of EPIC", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans\uff0c TROY", "Jorge Rivera-Herrans"],
+    ["Jorge Rivera-Herrans \u00d7 Someone", "Jorge Rivera-Herrans"],
+    ["Hank Williams, Jr.", null],
+    ["Hank Williams, Jr & Friends", "Hank Williams, Jr"],
+    ["Hank Williams, III", null],
+  ])("%s -> %s", (name, lead) => expect(leadArtistName(name)).toBe(lead))
+
+
+  it.each([
+    "Jorge Rivera-Herrans",
+    "Earth, Wind & Fire",
+    "Tyler, The Creator",
+    "Simon & Garfunkel",
+    "Florence + the Machine",
+    "Crosby, Stills, Nash & Young",
+    "Emerson, Lake & Palmer",
+    "Hall & Oates",
+    "Mumford & Sons",
+    "Iron & Wine",
+    "Drake & Future", // known miss: a one-word lead is indistinguishable from "Hall & Oates"
+    "Echo and the Bunnymen",
+    "Xavier Rudd",
+    "",
+  ])("%j is not read as a joint credit", (name) => expect(leadArtistName(name)).toBeNull())
 })

@@ -9,10 +9,15 @@
  *                   owner decision D1: liked/saved artists never come back)
  *   - cooldown    : passive `seen_at` within 7 days, or `skip_at` set
  *                   (permanent "Dismiss"; undo lives on the History page)
+ *
+ * A joint credit ("Jorge Rivera-Herrans & Cast of EPIC") is excluded for the
+ * reason of its lead artist (`leadArtistName`) when that artist is thumbed
+ * down, listened, liked/saved or dismissed (#290). The 7-day passive
+ * `seen_at` cooldown is by id only: it is not a verdict on the artist.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { artistNameKey } from "@/lib/artist-identity"
+import { artistNameKey, leadArtistName } from "@/lib/artist-identity"
 
 export type ExclusionReason = "thumbs_down" | "listened" | "liked" | "cooldown"
 
@@ -22,7 +27,8 @@ export interface ExclusionPolicy {
    */
   playThreshold: number
   /**
-   * Also match listened rows that have no `artist_id` by `artistNameKey`.
+   * Also match every listened row by name (`lastfm_artist_name`, or the
+   * roster name behind its `artist_id`), not only rows without an `artist_id`.
    */
   nameFallback: boolean
   /**
@@ -98,7 +104,10 @@ export async function readAllRows<T extends { id: string }>(
   }
 }
 
-type QueryRows<T> = PromiseLike<{ data: T[] | null }>
+/** A many-to-one embed comes back as an object; the untyped client infers an array. */
+type RosterName = { name: string | null }
+
+type QueryRows<T> = PromiseLike<{ data: T[] | null; error?: { message: string } | null }>
 
 /**
  * Reads a caller already has in flight (see `preloadExclusionRows`).
@@ -108,7 +117,7 @@ type QueryRows<T> = PromiseLike<{ data: T[] | null }>
  * Pass promises, not builders, so each read runs once however often it's awaited.
  */
 export interface PreloadedRows {
-  listened?: QueryRows<{ artist_id: string | null; play_count?: number | null; lastfm_artist_name?: string | null }>
+  listened?: QueryRows<{ artist_id: string | null; play_count?: number | null; lastfm_artist_name?: string | null; artists?: RosterName | RosterName[] | null }>
   thumbsDown?: QueryRows<{ artist_id: string; created_at?: string }>
   /** Cooldown rows (seen within 7 days of the preload, and skipped); thumbs-up + saves (used when `policy.liked`). */
   seen?: QueryRows<{ artist_id: string }>
@@ -124,8 +133,8 @@ export async function loadExclusions(
   now: Date = new Date(),
   preloaded: PreloadedRows = {},
 ): Promise<Exclusions> {
-  const none = Promise.resolve({ data: [] as { artist_id: string }[] })
-  const [listened, thumbsDown, seen, skipped, thumbsUp, saved] = await Promise.all([
+  const none = Promise.resolve({ data: [] as { artist_id: string }[], error: null })
+  const reads = await Promise.all([
     preloaded.listened ?? readListened(supabase, userId),
     preloaded.thumbsDown ?? readFeedbackIds(supabase, userId, "thumbs_down"),
     preloaded.seen ?? readSeen(supabase, userId, now),
@@ -133,13 +142,26 @@ export async function loadExclusions(
     policy.liked ? (preloaded.thumbsUp ?? readFeedbackIds(supabase, userId, "thumbs_up")) : none,
     policy.liked ? (preloaded.saved ?? readSaved(supabase, userId)) : none,
   ])
+  // A hide-list that failed to load would let blocked or already-passed artists into the Feed (#284).
+  const failed = reads.find((r) => r.error)
+  if (failed?.error) throw new Error(`exclusions read failed: ${failed.error.message}`)
+  const [listened, thumbsDown, seen, skipped, thumbsUp, saved] = reads
 
   const listenedIds = new Set<string>()
   const listenedNames = new Set<string>()
   for (const row of listened.data ?? []) {
     if (row.play_count == null || row.play_count <= policy.playThreshold) continue
     if (row.artist_id) listenedIds.add(row.artist_id as string)
-    else if (policy.nameFallback && row.lastfm_artist_name) listenedNames.add(artistNameKey(row.lastfm_artist_name as string))
+    if (!policy.nameFallback) continue
+    // Name-matched too, so a duplicate record or other spelling can't slip through (#168).
+    const roster = Array.isArray(row.artists) ? row.artists[0] : row.artists
+    for (const n of [row.lastfm_artist_name, roster?.name]) {
+      if (!n) continue
+      listenedNames.add(artistNameKey(n))
+      // A played credit makes its lead known too (#290).
+      const lead = leadArtistName(n)
+      if (lead) listenedNames.add(artistNameKey(lead))
+    }
   }
   const thumbsDownIds = new Set((thumbsDown.data ?? []).map((r) => r.artist_id as string))
   const cooldownIds = new Set<string>()
@@ -165,27 +187,26 @@ export async function loadExclusions(
 
   return {
     reason(artist) {
-      const key = names.size > 0 ? artistNameKey(artist.name) : ""
-      if (thumbsDownIds.has(artist.id) || thumbsDownNames.has(key)) return "thumbs_down"
-      if (listenedIds.has(artist.id)) return "listened"
-      if (listenedNames.size > 0 && listenedNames.has(artistNameKey(artist.name))) return "listened"
-      if (likedIds.has(artist.id) || likedNames.has(key)) return "liked"
-      if (cooldownIds.has(artist.id) || skippedNames.has(key)) return "cooldown"
+      const key = artistNameKey(artist.name)
+      const lead = leadArtistName(artist.name)
+      const leadKey = lead ? artistNameKey(lead) : null
+      const named = (set: Set<string>) => set.has(key) || (leadKey !== null && set.has(leadKey))
+      if (thumbsDownIds.has(artist.id) || named(thumbsDownNames)) return "thumbs_down"
+      if (listenedIds.has(artist.id) || named(listenedNames)) return "listened"
+      if (likedIds.has(artist.id) || named(likedNames)) return "liked"
+      if (cooldownIds.has(artist.id) || named(skippedNames)) return "cooldown"
       return null
     },
   }
 }
 
-/** uuid → artistNameKey for roster rows. A failed read degrades to id-only matching. */
+/** uuid → artistNameKey for roster rows. Throws on a failed read: both callers use it to block artists by name (#284). */
 export async function readNameKeys(supabase: Pick<SupabaseClient, "from">, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const CHUNK = 200 // `.in()` goes in the URL; 200 uuids stay well under the limit
   for (let i = 0; i < ids.length; i += CHUNK) {
     const { data, error } = await supabase.from("artists").select("id, name").in("id", ids.slice(i, i + CHUNK))
-    if (error) {
-      console.error(`[exclusions] name read failed: ${error.message}`)
-      return out
-    }
+    if (error) throw new Error(`artists name read failed: ${error.message}`)
     for (const row of data ?? []) if (row.name) out.set(row.id as string, artistNameKey(row.name as string))
   }
   return out
@@ -237,8 +258,8 @@ export function readSaved(supabase: Pick<SupabaseClient, "from">, userId: string
 }
 
 function readListened(supabase: Pick<SupabaseClient, "from">, userId: string) {
-  return readAllRows<{ id: string; artist_id: string | null; lastfm_artist_name: string | null; play_count: number | null }>(() =>
-    supabase.from("listened_artists").select("id, artist_id, lastfm_artist_name, play_count").eq("user_id", userId),
+  return readAllRows<{ id: string; artist_id: string | null; lastfm_artist_name: string | null; play_count: number | null; artists: RosterName | RosterName[] | null }>(() =>
+    supabase.from("listened_artists").select("id, artist_id, lastfm_artist_name, play_count, artists(name)").eq("user_id", userId),
   )
 }
 

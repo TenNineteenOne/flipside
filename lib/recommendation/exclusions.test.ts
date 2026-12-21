@@ -214,3 +214,98 @@ describe("preloadExclusionRows", () => {
     expect(fake.queries.filter((q) => q.table === "listened_artists")).toHaveLength(3)
   })
 })
+
+describe("loadExclusions — failed reads (#284)", () => {
+  const tables: Tables = {
+    feedback: [{ user_id: "u1", artist_id: "down", signal: "thumbs_down", deleted_at: null }],
+    artists: [{ id: "down", name: "Passed Artist" }],
+  }
+  const loadWith = (fail: Record<string, "error">) => {
+    const fake = createFakeSupabase({ listened_artists: [], recommendation_cache: [], saves: [], ...tables }, { fail })
+    return loadExclusions(fake.client, "u1", { ...FEED, liked: true }, NOW)
+  }
+
+  it.each(["listened_artists", "feedback", "recommendation_cache", "saves"])("a %s read error fails the load", async (table) => {
+    await expect(loadWith({ [table]: "error" })).rejects.toThrow("exclusions read failed")
+  })
+
+  it("a failed name read fails the load instead of blocking by id only", async () => {
+    await expect(loadWith({ artists: "error" })).rejects.toThrow("name read failed")
+  })
+})
+
+describe("loadExclusions — joint credits follow their lead artist (#290)", () => {
+  const JORGE = "Jorge Rivera-Herrans & Cast of EPIC: The Musical"
+  const JORGE3 = "Jorge Rivera-Herrans, TROY & Cast of EPIC: The Musical"
+  const traps = ["Earth, Wind & Fire", "Tyler, The Creator", "Simon & Garfunkel", "Florence + the Machine", "Nick Cave & The Bad Seeds", "Crosby, Stills, Nash & Young", "Emerson, Lake & Palmer", "Hall & Oates", "Mumford & Sons", "Iron & Wine"]
+
+  it("hides the joint credit of a played artist, including one that is also a duplicate record", async () => {
+    const ex = await load(
+      {
+        listened_artists: [
+          // artist_id set, name only on the embedded roster row
+          { user_id: "u1", artist_id: "jorge", play_count: 50, artists: { name: "Jorge Rivera-Herrans" } },
+          { user_id: "u1", artist_id: "earth", play_count: 50, artists: [{ name: "Earth" }] },
+          { user_id: "u1", artist_id: "tyler", play_count: 50, lastfm_artist_name: "Tyler" },
+          { user_id: "u1", artist_id: "simon", play_count: 50, lastfm_artist_name: "Simon" },
+          { user_id: "u1", artist_id: "nick", play_count: 50, lastfm_artist_name: "Nick Cave" },
+        ],
+      },
+      FEED,
+    )
+    expect(ex.reason(a("x1", JORGE))).toBe("listened")
+    expect(ex.reason(a("x2", JORGE3))).toBe("listened")
+    expect(ex.reason(a("dup", "JORGE RIVERA-HERRANS"))).toBe("listened") // same artist, other id and spelling
+    for (const t of traps) expect(ex.reason(a("t", t)), t).toBe(t === "Nick Cave & The Bad Seeds" ? "listened" : null)
+  })
+
+  it("a lead played at or under the threshold does not hide the credit; softening loosens it", async () => {
+    const tables = { listened_artists: [{ user_id: "u1", artist_id: "jorge", play_count: 7, artists: { name: "Jorge Rivera-Herrans" } }] }
+    expect((await load(tables, FEED)).reason(a("x", JORGE))).toBe("listened")
+    expect((await load(tables, { ...FEED, playThreshold: 10 })).reason(a("x", JORGE))).toBeNull()
+  })
+
+  it("thumbs-down, dismiss and like of the lead each hide the credit; a seen-only lead does not", async () => {
+    const ex = await load(
+      {
+        feedback: [
+          { user_id: "u1", artist_id: "d", signal: "thumbs_down", deleted_at: null },
+          { user_id: "u1", artist_id: "l", signal: "thumbs_up", deleted_at: null },
+        ],
+        recommendation_cache: [
+          { user_id: "u1", artist_id: "s", seen_at: daysAgo(100), skip_at: daysAgo(100) },
+          { user_id: "u1", artist_id: "p", seen_at: daysAgo(1), skip_at: null },
+        ],
+        saves: [{ user_id: "u1", artist_id: "v" }],
+        artists: [
+          { id: "d", name: "Down Artist" },
+          { id: "l", name: "Liked Artist" },
+          { id: "s", name: "Skipped Artist" },
+          { id: "p", name: "Passive Artist" },
+          { id: "v", name: "Saved Artist" },
+        ],
+      },
+      { ...FEED, liked: true },
+    )
+    expect(ex.reason(a("1", "Down Artist & Friends"))).toBe("thumbs_down")
+    expect(ex.reason(a("2", "Liked Artist, Someone Else"))).toBe("liked")
+    expect(ex.reason(a("3", "Skipped Artist feat. Rapper"))).toBe("cooldown")
+    expect(ex.reason(a("4", "Saved Artist with Friend"))).toBe("liked")
+    expect(ex.reason(a("5", "Passive Artist & Friends"))).toBeNull()
+  })
+
+  it("a partner named second does not hide the credit", async () => {
+    const ex = await load({ listened_artists: [{ user_id: "u1", artist_id: "c", play_count: 50, lastfm_artist_name: "Cast of EPIC" }] }, FEED)
+    expect(ex.reason(a("x", "Jorge Rivera-Herrans & Cast of EPIC"))).toBeNull()
+  })
+})
+
+describe("loadExclusions — a played credit makes its lead known (#290)", () => {
+  it("hides the lead and its other credits, by the same threshold", async () => {
+    const tables = { listened_artists: [{ user_id: "u1", artist_id: null, lastfm_artist_name: "Jorge Rivera-Herrans & Cast of EPIC", play_count: 50 }] }
+    const ex = await load(tables, FEED)
+    expect(ex.reason(a("x", "Jorge Rivera-Herrans"))).toBe("listened")
+    expect(ex.reason(a("y", "Jorge Rivera-Herrans, TROY & Cast"))).toBe("listened")
+    expect((await load(tables, { ...FEED, playThreshold: 99 })).reason(a("x", "Jorge Rivera-Herrans"))).toBeNull()
+  })
+})

@@ -22,6 +22,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # no __pycache__ inside the repo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fvdrive import DESKTOP, PHONE, Run, at  # noqa: E402
+from playwright.sync_api import expect  # noqa: E402
 
 LANDSCAPE = (844, 390)  # a phone held sideways: Snap layout, too short for the cards' preview rows
 
@@ -40,6 +41,29 @@ def db_state(r: Run, username_uid: str, artist: str) -> str:
       from recommendation_cache rc join artists a on a.id = rc.artist_id
       left join feedback f on f.user_id = rc.user_id and f.artist_id = a.id
       where rc.user_id = '{username_uid}' and a.name = '{artist}'""")
+
+
+def wait_hydrated(locator, timeout=15000):
+    """Wait until React has hydrated this element. A click before that does nothing (#273), and
+    waiting for the result alone would hide a chip that really needs two taps on a hydrated page."""
+    deadline = time.time() + timeout / 1000
+    while time.time() < deadline:
+        if locator.first.evaluate("e => Object.keys(e).some(k => k.startsWith('__reactProps$'))"):
+            return
+        time.sleep(0.1)
+    raise AssertionError("element never hydrated")
+
+
+def click_hydrated(locator):
+    """Click once, after hydration."""
+    wait_hydrated(locator)
+    locator.first.click()
+
+
+def click_chip(locator):
+    """Click a filter chip once, after hydration, and wait for it to read pressed."""
+    click_hydrated(locator)
+    expect(locator.first).to_have_attribute("aria-pressed", "true", timeout=10000)
 
 
 def uid(r: Run) -> str:
@@ -334,7 +358,7 @@ def feed_save():
             r.note("where the saved artist went", f"History row text: {where.inner_text()!r}")
             r.shot("reload-card-gone-now-in-history")
             # The only UI route back to "saved and unrated in the Feed": History's Return to feed.
-            where.get_by_role("button", name="Return to feed").click()
+            click_hydrated(where.get_by_role("button", name="Return to feed"))
             p.get_by_text("The Cure", exact=True).wait_for(state="detached", timeout=10000)
             state = db_state(r, u, "The Cure")
             r.note("after History > Return to feed", state)
@@ -381,7 +405,7 @@ def history_return():
             row = row_of(artist)
             r.expect(label in row.inner_text(), f"{artist}: History row is labelled {label}")
             r.note(f"{artist} before", db_state(r, u, artist))
-            row.get_by_role("button", name=title).click()
+            click_hydrated(row.get_by_role("button", name=title))
             try:
                 p.get_by_text(artist, exact=True).wait_for(state="detached", timeout=10000)
                 gone = True
@@ -431,18 +455,26 @@ def history_filters():
         r.seed(name, "saved")
         p.goto(r.url("/history"))
         p.get_by_role("heading", name="History").wait_for()
-        r.expect(p.get_by_role("button", name=re.compile(r"^All\s*50\+")).count() == 1, "All chip reads 50+ (first page of 63, more remain)")
+        all_chip = p.get_by_role("button", name=re.compile(r"^All\s*50\+")).filter(visible=True)
+        all_chip.first.wait_for(timeout=15000)   # the route's loading skeleton has the heading too: wait for the real chips
+        r.expect(all_chip.count() == 1, "All chip reads 50+ (first page of 63, more remain)")
         for label, present, absent in [("Liked", "Joy Division", "Pixies"), ("Less like this", "Pixies", "Joy Division"),
                                        ("Dismissed", "Mogwai", "Stereolab"), ("Saved", "Low", "Mogwai"), ("Unrated", "Stereolab", "Low")]:
-            p.get_by_role("button", name=re.compile(f"^{label}")).first.click()
-            r.expect(p.get_by_text(present, exact=True).count() == 1 and p.get_by_text(absent, exact=True).count() == 0,
-                     f"{label} chip shows {present} and hides {absent}")
+            click_chip(p.get_by_role("button", name=re.compile(f"^{label}")))
+            # Visible only: Next streams the page into a hidden `div#S:0` that holds a second, unfiltered copy
+            # until its swap script has run (#273: this, not only hydration, made the counts read 2/1).
+            n_present = p.get_by_text(present, exact=True).filter(visible=True).count()
+            n_absent = p.get_by_text(absent, exact=True).filter(visible=True).count()
+            r.expect(n_present == 1 and n_absent == 0,
+                     f"{label} chip shows {present} and hides {absent} (counts {n_present}/{n_absent})")
         r.shot("filter-unrated")
-        p.get_by_role("button", name=re.compile("^All")).first.click()
-        before = p.get_by_role("button", name="Return to feed").count() + p.get_by_role("button", name="Allow in feed again").count()
-        p.get_by_role("button", name="Load more").click()
-        p.get_by_text("Verify Filler 55", exact=True).wait_for(timeout=10000)
-        after = p.get_by_role("button", name="Return to feed").count() + p.get_by_role("button", name="Allow in feed again").count()
+        click_chip(p.get_by_role("button", name=re.compile("^All")))
+        def rows():
+            return sum(p.get_by_role("button", name=n).filter(visible=True).count() for n in ("Return to feed", "Allow in feed again"))
+        before = rows()
+        click_hydrated(p.get_by_role("button", name="Load more"))
+        p.get_by_text("Verify Filler 55", exact=True).filter(visible=True).wait_for(timeout=10000)
+        after = rows()
         r.expect(before == 50 and after == 63, f"Load more: 50 rows, then all 63 (got {before} -> {after})")
         r.expect(p.get_by_role("button", name="Load more").count() == 0, "Load more disappears when no pages remain")
         r.shot("after-load-more", full_page=True)
@@ -469,7 +501,7 @@ def saved():
             r.expect(p.get_by_role("button", name=f"Remove {a}").count() == 1, f"{a} has a card with a Remove button")
         r.shot("saved")
         with p.expect_response(lambda s: "/api/saves" in s.url and s.request.method == "DELETE") as resp:
-            p.get_by_role("button", name="Remove Low").click()
+            click_hydrated(p.get_by_role("button", name="Remove Low"))
         r.expect(resp.value.ok, f"Remove Low sent DELETE /api/saves ({resp.value.status})")
         r.expect(p.get_by_text("2 artists").count() == 1 and p.get_by_role("button", name="Remove Low").count() == 0, "the card leaves and the header reads 2 artists")
         left = r.sql(f"select count(*)::int as n from saves where user_id = '{u}'")
