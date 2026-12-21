@@ -120,7 +120,8 @@ describe("reads that page past PostgREST's 1000-row cap", () => {
     const { data: late } = await admin.from("recommendation_cache").select("artist_id, artist_data").eq("user_id", u.id).order("id").range(1050, 1050)
     const passed = late![0].artist_id as string
     const name = (late![0].artist_data as { name: string }).name
-    await admin.from("feedback").insert({ user_id: u.id, artist_id: passed, signal: "thumbs_down" })
+    // 100 days old: only the queue row's seen_at (a day old) can give the pass a date inside the 90-day window
+    await admin.from("feedback").insert({ user_id: u.id, artist_id: passed, signal: "thumbs_down", created_at: new Date(Date.now() - 100 * 86_400_000).toISOString() })
     kit.lastfm.similars.set(name, [{ name: `${u.tag}-twin`, match: 0.9 }])
     const pre = preloadExclusionRows(countingClient(), u.id)
     await Promise.all(Object.values(pre))
