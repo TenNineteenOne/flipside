@@ -15,7 +15,7 @@
 import { allLeavesWithAnchor, genreToAnchor, leafTagsInAnchor, listAnchors } from '@/lib/genre/adjacency'
 import { genreTagName } from '@/lib/lastfm/tag-name'
 import type { createServiceClient } from '@/lib/supabase/server'
-import { readAllRows } from './exclusions'
+import { readAllRows } from '@/lib/supabase/read-all-rows'
 import { seededShuffle } from './window'
 
 type SupabaseClient = ReturnType<typeof createServiceClient>

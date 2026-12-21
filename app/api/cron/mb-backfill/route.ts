@@ -23,7 +23,7 @@
 import { lookupArtistExternalIds, lookupArtistMbid } from "@/lib/artist-identity/musicbrainz"
 import { apiError } from "@/lib/errors"
 import { withCronRoute } from "@/lib/api/with-authed-route"
-import { readAllRows } from "@/lib/recommendation/exclusions"
+import { readAllRows } from "@/lib/supabase/read-all-rows"
 import type { createServiceClient } from "@/lib/supabase/server"
 
 // This worker is almost entirely I/O-wait on the 1-req/s MusicBrainz limiter, so

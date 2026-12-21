@@ -6,7 +6,8 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { artistNameKey } from "@/lib/artist-identity/name-key"
 import { lastfm } from "@/lib/lastfm"
 import { withinBudget } from "@/lib/within-budget"
-import { readAllRows, type PreloadedRows } from "./exclusions"
+import { readAllRows } from "@/lib/supabase/read-all-rows"
+import type { PreloadedRows } from "./exclusions"
 
 /** Artist name → the share of its score to take off, 0 to 0.65. */
 export type PassCut = (name: string) => number
