@@ -126,12 +126,14 @@ export class PreviewStore {
    * Read-for-display: artist_id → stored tracks (no TTL). An id ABSENT from
    * the map has no row; a present `[]` (or all-unplayable list) is a negative.
    * Callers apply `hasPlayablePreview` — nothing without a playable preview
-   * renders. A read error yields an empty map (everything drops as no-row).
+   * renders. THROWS on a read error: an empty map would drop every legacy card and
+   * the caller would save the shortened Feed list (#284).
    */
   async readForDisplay(ids: string[]): Promise<Map<string, Track[]>> {
     const out = new Map<string, Track[]>()
     if (ids.length === 0) return out
-    const { data } = await this.client.from(TABLE).select("artist_id, tracks").in("artist_id", ids)
+    const { data, error } = await this.client.from(TABLE).select("artist_id, tracks").in("artist_id", ids)
+    if (error) throw new Error(`artist_tracks_cache read failed: ${error.message}`)
     for (const row of data ?? []) {
       const id = row.artist_id as string | null
       if (!id) continue

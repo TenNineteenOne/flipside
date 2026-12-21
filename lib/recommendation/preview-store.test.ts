@@ -116,6 +116,11 @@ describe("PreviewStore.readForDisplay", () => {
     expect(out.get(UUID_B)).toEqual([])
     expect(out.has("nope")).toBe(false)
   })
+
+  it("throws on a read error, not an empty map that would drop every card (#284)", async () => {
+    const fake = createFakeSupabase({}, { fail: { artist_tracks_cache: "error" } })
+    await expect(new PreviewStore(fake.client).readForDisplay([UUID_A])).rejects.toThrow("read failed")
+  })
 })
 
 // ── record outcomes (collector) ──────────────────────────────────────────────
