@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { createFakeSupabase, type Row } from "./__fixtures__/fake-supabase"
-import { PreviewStore, PREVIEW_TTL_MS } from "./preview-store"
+import { PreviewStore } from "./preview-store"
 import type { ConfirmOutcome } from "./confirm-previews"
 import type { Artist, Track } from "@/lib/music-provider/types"
 
