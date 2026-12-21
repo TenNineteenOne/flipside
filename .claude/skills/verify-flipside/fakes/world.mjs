@@ -30,6 +30,9 @@ export const ARTISTS = Object.entries(CLUSTERS).flatMap(([cluster, names]) => na
 export const byName = new Map(ARTISTS.map((a) => [a.name, a]))
 export const clusterOf = (name) => byName.get(name)?.cluster ?? null
 
+/** First-named artists of a joint credit, under their own name: Last.fm knows them, no list holds them. */
+export const SOLO = { "Gladys Knight": "Gladys Knight & The Pips", "Sharon Jones": "Sharon Jones & The Dap-Kings" }
+
 /** Every third-ish artist per cluster that iTunes "has nothing for" in this world, so those cards play from Deezer. */
 export const itunesHasNothing = (name) => { const a = byName.get(name); return !!a && a.i % 5 === 3 }
 
@@ -86,6 +89,12 @@ export const PROFILES = {
   "fixture-scrobbler": {
     current: [["Madvillain", 38], ["Aesop Rock", 30], ["El-P", 24], ["Atmosphere", 18], ["Blackalicious", 13], ["Brother Ali", 10], ["Sage Francis", 8], ["Company Flow", 6]],
     old: [["Curtis Mayfield", 350], ["Al Green", 260], ["MF DOOM", 12], ["Black Star", 12], ["Mos Def", 12], ["Jurassic 5", 12], ["De La Soul", 12]],
+  },
+  "fixture-soul": {
+    // Knows "Gladys Knight" and "Sharon Jones" under their own names; the similar lists only have their joint credits (#290).
+    // Nick Drake: a second style, so there are enough candidates and no curated starting artists from outside the world join.
+    current: [["Curtis Mayfield", 38], ["Bill Withers", 30], ["Otis Redding", 24], ["Nick Drake", 20]],
+    old: [["Charles Bradley", 12], ["Bobby Womack", 12], ["Gladys Knight", 12], ["Sharon Jones", 12]],
   },
 }
 export const profileRows = (user) => {

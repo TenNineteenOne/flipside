@@ -464,6 +464,46 @@ def history_lastfm():
     return _history("lastfm", "lastfm", "fixture-scrobbler", "HH", "SL", "Last.fm")
 
 
+SOUL = ["Curtis Mayfield", "Bill Withers", "Otis Redding"]
+KNOWN_ALONE = {"Charles Bradley", "Bobby Womack"}                                  # in the profile under this very name
+KNOWN_CREDITS = {"Gladys Knight & The Pips", "Sharon Jones & The Dap-Kings"}        # the profile has the first-named artist only
+
+
+def known_never_shown():
+    """An artist the person already knows never appears, alone or first in a joint credit (#290)."""
+    with P(f"promise-known-{STAMP}") as r:
+        p, hidden = r.page, KNOWN_ALONE | KNOWN_CREDITS
+        _, uid, _, feed = start_feed(r, "known", SOUL)
+        # First without any history: these four do come up from these picks, so their absence later means something.
+        met = set(feed)
+        for _i in range(6):
+            if hidden <= met:
+                break
+            sql(f"update recommendation_cache set seen_at = null where user_id = '{uid}'")   # no 7-day pause: nothing but history may hide an artist
+            feed = regenerate(r, uid, feed)
+            met |= set(feed)
+        r.expect(hidden <= met, f"before any history is connected, all four show up (missing: {sorted(hidden - met)})")
+        p.goto(r.url("/settings"))
+        field = p.get_by_role("textbox", name="Last.fm username")
+        field.fill("fixture-soul")
+        field.press("Enter")
+        p.get_by_text(re.compile(r"connected · @fixture-soul · \d+ artists")).wait_for(timeout=20000)
+        r.shot("connected")
+        p.goto(r.url("/feed"))
+        p.locator(QUEUE).first.wait_for(timeout=30000)
+        shown = []
+        for i in range(3):   # several Feeds: the engine shuffles
+            sql(f"update recommendation_cache set seen_at = null where user_id = '{uid}'")
+            feed = regenerate(r, uid, feed)
+            r.note(f"feed {i + 1} with history", f"{feed}\n{_clusters_line(feed)}")
+            r.expect(len(feed) == FEED_SIZE and count_in(feed, "SL") >= 3, f"Feed {i + 1} with history has {FEED_SIZE} cards (got {len(feed)}), {count_in(feed, 'SL')} of them soul")
+            shown += feed
+        r.shot("feed-last")
+        r.expect(not KNOWN_ALONE & set(shown), f"a known artist never appears: {sorted(KNOWN_ALONE & set(shown))}")
+        r.expect(not KNOWN_CREDITS & set(shown), f"nor does a joint credit they lead: {sorted(KNOWN_CREDITS & set(shown))}")
+        return r.finish(allow=(GEN_429,))
+
+
 def itunes_429():
     """iTunes refusing everything (429) still gives a full Feed, and the cards play from Deezer (#287)."""
     with P(f"promise-itunes-429-{STAMP}") as r:
@@ -515,6 +555,7 @@ PROMISES = {
     "promise-first-feed": first_feed, "promise-plays": previews_play, "promise-save-like": save_like_next_feed,
     "promise-less-like-this": less_like_this, "promise-settings": settings_keep_feed, "promise-settings-genres": settings_genres_keep_feed,
     "promise-history-statsfm": history_statsfm, "promise-history-lastfm": history_lastfm,
+    "promise-known-never-shown": known_never_shown,
     "promise-itunes-429": itunes_429, "promise-lastfm-down": lastfm_down,
 }
 # A promise the app breaks today (a genre pick wipes the unseen Feed by design, FeedQueue.invalidate): the journey shows

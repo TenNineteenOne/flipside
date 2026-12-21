@@ -11,7 +11,7 @@ import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { ARTISTS, byMbid, byName, GENRE, itunesHasNothing, listeners, mbid, profileRows, search, similar, spotifyId, tagsOf, tagTop } from "./world.mjs"
+import { ARTISTS, byMbid, byName, GENRE, itunesHasNothing, listeners, mbid, profileRows, search, similar, SOLO, spotifyId, tagsOf, tagTop } from "./world.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const itunes = JSON.parse(readFileSync(join(here, "recorded/itunes.json"), "utf8"))
@@ -39,7 +39,7 @@ function lastfm(q, res) {
     return json(res, 200, { results: { artistmatches: { artist: search(artist ?? "", Number(q.get("limit") ?? 10)).map((name) => ({ name, mbid: "", listeners: String(listeners(name)), image: [] })) } } })
   }
   if (method === "artist.getSimilar" || method === "artist.getInfo") {
-    let a = byName.get(artist) ?? ARTISTS.find((x) => fold(x.name) === fold(artist ?? ""))
+    let a = byName.get(SOLO[artist] ?? artist) ?? ARTISTS.find((x) => fold(x.name) === fold(artist ?? ""))
     if (!a) {
       // An artist outside the world (the older journeys' curated cold-start seeds): a stand-in's neighbours, and it is listed
       // so the promise journeys, which stay inside the world, can insist the list is empty.
@@ -47,7 +47,7 @@ function lastfm(q, res) {
       a = ARTISTS[[...(artist ?? "")].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7) % ARTISTS.length]
     }
     if (method === "artist.getSimilar") return json(res, 200, { similarartists: { artist: similar(a.name).map((s) => ({ name: s.name, match: s.match.toFixed(3) })) } })
-    return json(res, 200, { artist: { name: a.name, stats: { listeners: String(listeners(a.name)) }, tags: { tag: tagsOf(a.name).map((name) => ({ name })) } } })
+    return json(res, 200, { artist: { name: SOLO[artist] ? artist : a.name, stats: { listeners: String(listeners(a.name)) }, tags: { tag: tagsOf(a.name).map((name) => ({ name })) } } })
   }
   if (method === "user.getTopArtists" || method === "user.getRecentTracks") {
     const rows = profileRows(q.get("user") ?? "")
