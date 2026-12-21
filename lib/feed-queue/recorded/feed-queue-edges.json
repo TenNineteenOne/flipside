@@ -370,7 +370,6 @@
    "n2"
   ],
   "requests": {
-   "recommendation_cache GET": 1,
    "recommendation_cache PATCH": 1
   },
   "rows": {
@@ -1384,7 +1383,7 @@
   "names": {
    "inQueue": "roster-of-inQueue",
    "roster": "roster-name",
-   "second": "second"
+   "second": "roster-of-second"
   }
  }
 }

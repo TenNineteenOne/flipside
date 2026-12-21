@@ -318,7 +318,7 @@
   ],
   "requests": {
    "feedback GET": 1,
-   "recommendation_cache GET": 2,
+   "recommendation_cache GET": 1,
    "recommendation_cache PATCH": 1,
    "saves GET": 2,
    "saves POST": 1
@@ -341,7 +341,7 @@
   ],
   "requests": {
    "feedback GET": 1,
-   "recommendation_cache GET": 2,
+   "recommendation_cache GET": 1,
    "recommendation_cache PATCH": 1,
    "saves GET": 2,
    "saves POST": 1
@@ -364,7 +364,7 @@
   ],
   "requests": {
    "feedback GET": 1,
-   "recommendation_cache GET": 2,
+   "recommendation_cache GET": 1,
    "recommendation_cache PATCH": 1,
    "saves GET": 2,
    "saves POST": 1
@@ -384,7 +384,7 @@
   "feedback": [],
   "inHistory": [],
   "requests": {
-   "recommendation_cache GET": 2,
+   "recommendation_cache GET": 1,
    "recommendation_cache PATCH": 1,
    "saves GET": 1,
    "saves POST": 1
