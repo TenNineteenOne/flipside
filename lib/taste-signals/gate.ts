@@ -173,8 +173,8 @@ const readSeen = (supabase: ServiceClient, userId: string, now: Date) =>
   new FeedQueue(supabase, userId).met(new Date(now.getTime() - COOLDOWN_DAYS * DAY_MS))
 
 function readSaved(supabase: Pick<SupabaseClient, "from">, userId: string) {
-  return readAllRows<{ id: string; artist_id: string }>(() =>
-    supabase.from("saves").select("id, artist_id").eq("user_id", userId),
+  return readAllRows<{ id: string; artist_id: string; created_at?: string }>(() =>
+    supabase.from("saves").select("id, artist_id, created_at").eq("user_id", userId),
   )
 }
 

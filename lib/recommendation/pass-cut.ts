@@ -47,7 +47,7 @@ export async function loadPassCut(
   try {
     const passes = (await rows.thumbsDown)?.data ?? []
     if (passes.length === 0) return () => 0
-    // A save counts as a like (#245, T2 #313). Saves carry no date: `seen_at` below dates them, as it does a like.
+    // A save counts as a like (#245, T2 #313), dated like one: `seen_at` below, else its own `created_at`.
     const likes = (await rows.thumbsUp)?.data ?? []
     const saves = (await rows.saved)?.data ?? []
 
@@ -55,7 +55,11 @@ export async function loadPassCut(
     // first verdict ever, also after an Undo or a Like turned into a pass, so it only fills in for a missing row.
     const { data: seen } = await new FeedQueue(supabase, userId).met(new Date(now.getTime() - FADE_DAYS * DAY_MS))
     const at = new Map<string, number>()
-    for (const r of [...passes, ...likes]) at.set(r.artist_id, r.created_at ? new Date(r.created_at).getTime() : 0)
+    const created = (r: { created_at?: string }) => (r.created_at ? new Date(r.created_at).getTime() : 0)
+    for (const r of [...passes, ...likes]) at.set(r.artist_id, created(r))
+    // A like and a save of one artist: the newer date. A passed artist keeps its pass's date.
+    const passedAny = new Set(passes.map((r) => r.artist_id))
+    for (const r of saves) if (!passedAny.has(r.artist_id)) at.set(r.artist_id, Math.max(at.get(r.artist_id) ?? 0, created(r)))
     for (const r of seen) at.set(r.artist_id, new Date(r.seen_at).getTime())
     const ageDays = (id: string) => (now.getTime() - (at.get(id) ?? 0)) / DAY_MS
     const newestFirst = (a: string, b: string) => (at.get(b) ?? 0) - (at.get(a) ?? 0)
@@ -63,7 +67,6 @@ export async function loadPassCut(
     const passed = passes.map((r) => r.artist_id).filter((id) => ageDays(id) <= FADE_DAYS).sort(newestFirst).slice(0, MAX_PASSED)
     if (passed.length === 0) return () => 0
     // A saved artist passed on later is a pass, not a like (as in the start): it must not halve its own cut.
-    const passedAny = new Set(passes.map((r) => r.artist_id))
     const liked = [...new Set([...likes, ...saves].map((r) => r.artist_id))].filter((id) => !passedAny.has(id)).sort(newestFirst).slice(0, MAX_LIKED)
 
     const { data: artists, error } = await supabase.from("artists").select("id, name").in("id", [...passed, ...liked])
