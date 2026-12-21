@@ -190,7 +190,7 @@ build wrote or re-queued something (`count > 0` or `requeued > 0`). It expires (
 deletes, so a card still open on a screen can be rated) the user's rows with no `seen_at`, no
 `skip_at` and a `created_at` before the build started; every row the build wrote carries a later
 `created_at`. A failed or empty build leaves the queue intact, and a build that ends with under
-`MIN_FRESH_CARDS` (5) puts the old queue back (`restoreOldQueue`). See `refresh-feed.ts`.
+`MIN_FRESH_CARDS` (5) puts the old queue back (`settle`). See `FeedQueue.replaceNow` in `lib/feed-queue`.
 
 ## Key modules (`lib/recommendation/`)
 

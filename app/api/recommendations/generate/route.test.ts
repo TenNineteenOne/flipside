@@ -165,4 +165,31 @@ describe("POST /api/recommendations/generate colour pass (#175 F-G)", () => {
     for (const fn of afterFns) await fn()
     expect(extractArtistColor).not.toHaveBeenCalled()
   })
+
+  it("stores the artist's colour of now on its rows, the default one too, and writes no row that has it", async () => {
+    const row = (artist_id: string, artist_color: string | null): Row => ({
+      id: artist_id, user_id: "u1", artist_id, seen_at: null, expires_at: iso(Date.now() + HOUR), artist_data: { name: artist_id, artist_color },
+    })
+    db = createRouteFakeDb({
+      users: [{ id: "u1", last_generated_at: null }],
+      recommendation_cache: [row("same", "#111111"), row("changed", "#111111"), row("none", null), row("default", null)],
+      artists: [["same", "#111111"], ["changed", "#222222"], ["none", "#333333"], ["default", "#8b5cf6"]].map(([id, artist_color]) => ({ id, name: id, artist_color })),
+    })
+    await call()
+    for (const fn of afterFns) await fn()
+    expect(db.tables.recommendation_cache.map((r) => r.artist_data)).toEqual([
+      { name: "same", artist_color: "#111111" }, { name: "changed", artist_color: "#222222" },
+      { name: "none", artist_color: "#333333" }, { name: "default", artist_color: "#8b5cf6" },
+    ])
+    expect(db.log.filter((l) => l.table === "recommendation_cache" && l.op === "update")).toHaveLength(3)
+  })
+
+  it("an unreadable queue is logged, by the cap (which lets the build go on) and by the colour pass", async () => {
+    db = createRouteFakeDb({ users: [{ id: "u1", last_generated_at: null }] }, { recommendation_cache: "select" })
+    expect((await call()).status).toBe(200)
+    expect(buildRecommendations).toHaveBeenCalledOnce()
+    expect(console.error).toHaveBeenCalledWith("[generate] failed to check queue limit", expect.objectContaining({ message: expect.any(String) }))
+    for (const fn of afterFns) await fn()
+    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/^\[generate\] colour pass read failed/))
+  })
 })
