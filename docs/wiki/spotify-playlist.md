@@ -19,7 +19,7 @@ the playlist all read it through `FeedQueue.load`, so they can't disagree. The r
 - With fewer than 8 (`FEED_LOW`) unrated, the unrated ones lead a new list, filled from the reserve. If that
   is not enough, the client asks for another build. The playlist button never triggers this (`keep`): the old
   list is still on screen.
-- Regenerate and the Wednesday job (`dropOldQueue`) and a genre change (`FeedQueue.invalidate`) clear the list, so the next read starts a new one.
+- Regenerate and the Wednesday job (`FeedQueue.replaceNow`) and a genre change (`FeedQueue.invalidate`) clear the list, so the next read starts a new one.
 - A list is saved only if nobody else changed it meanwhile; otherwise it is worked out again from theirs.
 
 ## Flow (`assemblePlaylist`, `lib/playlist/assemble.ts`)

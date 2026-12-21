@@ -2,12 +2,13 @@ import { createServiceClient } from "@/lib/supabase/server"
 import { apiError, apiUnauthorized } from "@/lib/errors"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 import { claimCooldown } from "@/lib/cooldown"
+import { FeedQueue } from "@/lib/feed-queue"
 import { buildRecommendations } from "@/lib/recommendation/engine"
 import { formatGenTiming } from "@/lib/recommendation/gen-timing"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 import { resetCalls, snapshotCalls } from "@/lib/metrics/api-call-counter"
-import { dropOldQueue, isFullBuild, restoreOldQueue, runColorPass } from "@/lib/recommendation/refresh-feed"
+import { runColorPass } from "@/lib/recommendation/refresh-feed"
 import { after, type NextRequest } from "next/server"
 
 // The blocking buildRecommendations() call plus after()'s background
@@ -19,6 +20,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
   const req = request as NextRequest
 
   const supabase = createServiceClient()
+  const queue = new FeedQueue(supabase, userId)
 
   // Replace mode: swap the unseen queue for a fresh batch (the Feed's
   // Regenerate), so newly-added anchors take immediate effect.
@@ -31,26 +33,19 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
   // feed behind a "queue full" 429. A read keyed on the authed userId, so it
   // runs alongside the user-row read; checked BEFORE the cooldown claim so a
   // queue-full 429 doesn't burn the 30s cooldown.
-  const queueCountPromise = replace
-    ? null
-    : supabase
-        .from("recommendation_cache")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", userId)
-        .is("seen_at", null)
-        .gt("expires_at", new Date().toISOString())
+  const queueFullPromise = replace ? null : queue.isFull()
 
   // #205: fame_level is the one popularity setting; the play threshold is a
   // fixed constant. Wander farther (far pool + 2nd similarity hop) is always on
   // (users.adventurous, play_threshold / popularity_curve /
   // underground_mode / deep_discovery are retired, kept for rollback).
-  const [{ data: user, error: userError }, queueCount] = await Promise.all([
+  const [{ data: user, error: userError }, queueFull] = await Promise.all([
     supabase
       .from("users")
       .select("id, fame_level")
       .eq("id", userId)
       .maybeSingle(),
-    queueCountPromise,
+    queueFullPromise,
   ])
 
   if (userError) return apiError("User not found", 404)
@@ -59,14 +54,12 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
 
   const { popularityCurve, undergroundMode } = fameToEngine(user.fame_level)
 
-  if (queueCount) {
-    const { count, error: countErr } = queueCount
-
-    if (countErr) {
-      console.error("[generate] failed to check queue limit", countErr)
+  if (queueFull) {
+    if (queueFull.error) {
+      console.error("[generate] failed to check queue limit", queueFull.error)
     }
 
-    if (count && count >= 60) {
+    if (queueFull.full) {
       return apiError("Your discovery queue is full. Please review some artists before generating more.", 429)
     }
   }
@@ -96,8 +89,8 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // Replace: the old queue goes only now, and only if this build wrote or
     // re-queued something, so a failed or empty build never leaves the user
     // with nothing. Every row the build wrote carries created_at >= genStart.
-    const droppedAt = replace && (recCount > 0 || (requeued ?? 0) > 0)
-      ? await dropOldQueue(supabase, user.id, genStart)
+    const replaced = replace && (recCount > 0 || (requeued ?? 0) > 0)
+      ? await queue.replaceNow(genStart)
       : null
 
     // Snapshot before logging — after() work runs after this point and is excluded.
@@ -149,7 +142,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       }
 
       // An outage can cut the rest of the build short: a few cards must not cost the user a full queue.
-      if (droppedAt && !(await isFullBuild(supabase, user.id, genStart))) await restoreOldQueue(supabase, user.id, droppedAt)
+      await replaced?.settle()
 
       // Full-generation call counts (blocking + background). The [gen-timing]
       // log above snapshots only the blocking window; this exposes the true

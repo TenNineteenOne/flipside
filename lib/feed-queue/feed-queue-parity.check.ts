@@ -14,14 +14,12 @@ import path from "node:path"
 import ts from "typescript"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { admin, call, cleanup, countingClient, kit, label, listOf, newUser, previewTrack, rowsOf, seedRows, type Match, type Req, type Spec, type U } from "./check-kit"
-import { FeedQueue, type LiveRow } from "."
+import { FeedQueue } from "."
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
-import { POST as generate } from "@/app/api/recommendations/generate/route"
-import { extractArtistColor } from "@/lib/colour-extraction"
 import { dbError } from "@/lib/errors"
 import { isEligibleForCooldown } from "@/lib/recommendation/exclusions"
 import { loadFeed } from "@/lib/recommendation/feed-list"
-import { dropOldQueue, isFullBuild, restoreOldQueue, runColorPass } from "@/lib/recommendation/refresh-feed"
+import { dropOldQueue, isFullBuild, restoreOldQueue } from "@/lib/recommendation/refresh-feed"
 import type { ScoredArtist } from "@/lib/recommendation/types"
 import { onTasteChanged } from "@/lib/taste-change"
 
@@ -59,10 +57,6 @@ const oldQueue = (userId: string) => {
   }
   return {
     load: (o?: { keep?: boolean }) => loadFeed(db, userId, o),
-    isFull: async () => {
-      const res = await call(generate, "POST", "/api/recommendations/generate")
-      return { full: res.status === 429, failed: vi.mocked(console.error).mock.calls.some((c) => String(c[0]).includes("failed to check queue limit")) }
-    },
     writer: (source: string): Writer => oldWriter(db, userId, source, isEligibleForCooldown),
     replaceNow: drop,
     replaceIfFull: async (since: number) => {
@@ -70,7 +64,6 @@ const oldQueue = (userId: string) => {
       if (fresh) await dropOldQueue(db, userId, since)
       return fresh
     },
-    paint: (): Promise<unknown> => runColorPass(db, userId),
     returnToFeed: async (id: string) => (await call(returnToFeed, "DELETE", `/api/dismiss/${id}`, undefined, { artistId: id })).status,
     invalidate: () => onTasteChanged(db, userId, { kind: "settings", fields: ["selectedGenres"] }),
   }
@@ -82,32 +75,15 @@ const newQueue = (userId: string): Queue => {
   const q = new FeedQueue(db, userId)
   return {
     load: (o) => q.load(o),
-    isFull: async () => {
-      const { full, error } = await q.isFull()
-      return { full, failed: !!error }
-    },
     writer: (source) => q.writer(source),
     replaceNow: (since) => q.replaceNow(since),
     replaceIfFull: (since) => q.replaceIfFull(since),
-    paint: () => q.paint((rows) => colours(db, rows)).then(() => undefined),
     returnToFeed: async (id) => {
       const failed = await q.returnToFeed(id)
       return failed ? dbError(failed.error, `dismiss/${failed.step}`).status : 204
     },
     invalidate: () => q.invalidate(),
   }
-}
-
-/** What runColorExtraction does between the read and the writes: the stored colours, plus one for each row without. */
-async function colours(db: ReturnType<typeof countingClient>, rows: LiveRow[]) {
-  const { data } = await db.from("artists").select("id, artist_color").in("id", rows.map((r) => r.artist_id))
-  const out = new Map((data ?? []).map((a) => [a.id as string, a.artist_color as string | null]))
-  for (const r of rows) {
-    const image = (r.artist_data as { imageUrl?: string }).imageUrl
-    const has = out.get(r.artist_id)
-    if (image && (!has || has === "#8b5cf6")) out.set(r.artist_id, await extractArtistColor(image))
-  }
-  return out
 }
 
 // ── The comparison ───────────────────────────────────────────────────────────
@@ -218,20 +194,6 @@ describe("load", () => {
     ["the save fails", { seed: seeded(many(3)), run: (q) => (fail({ table: "users", method: "PATCH" }), q.load()) }],
   ]
   it.each(cases)("%s", async (_, c) => void (await parity(c)))
-})
-
-describe("isFull", () => {
-  const only = (r: Req) => r.method === "HEAD"
-  const cases: [string, Spec[], boolean?][] = [
-    ["59 live rows, and expired, met and dismissed ones", [...many(57), ...STATES.filter((s) => s.key !== "skipOnly")]],
-    ["60 live rows, one of them dismissed but unseen", [...many(57), ...STATES]],
-    ["the count fails", many(60), true],
-  ]
-  it.each(cases)("%s", async (_, specs, failing) => {
-    const r = await parity({ seed: seeded(specs), run: (q) => (failing && fail({ table: CACHE, method: "HEAD" }), q.isFull()), only, logs: false })
-    expect(r.answer.value).toEqual({ full: specs.length === 64, failed: !!failing })
-  })
-  it("F5: rows that Underground only hides count", async () => void (await parity({ fields: { fame_level: 0 }, seed: seeded(many(60, () => ({ pop: 70 }))), run: (q) => q.isFull(), only, logs: false })))
 })
 
 describe("writer", () => {
@@ -375,41 +337,6 @@ describe("replaceNow and settle, replaceIfFull", () => {
       },
     })
     expect(r.answer.value).toEqual({ doneWhileHeld: false })
-  })
-})
-
-describe("paint", () => {
-  const only = (r: Req) => r.table === CACHE
-  const seed = async (u: U) => {
-    // `paint` reads newest first: no two live rows of the same age, or the order of the writes is up to the database.
-    await seedRows(u, [...STATES, { key: "coloured", image: IMG }, { key: "default", image: IMG }, { key: "has", image: IMG }, { key: "changed", image: IMG }, { key: "defaultNoImage" }, { key: "noImage" }].map((r, i) => ({ ...r, created: -1 - i })))
-    for (const [key, color] of [["coloured", "#112233"], ["default", "#8b5cf6"], ["has", "#336699"], ["changed", "#445566"], ["defaultNoImage", "#8b5cf6"]]) await admin.from("artists").update({ artist_color: color }).eq("id", u.ids[key])
-    // `has` holds the artist's colour already; `changed` holds one the artist no longer has
-    for (const key of ["has", "changed"]) {
-      const { data } = await admin.from(CACHE).select("artist_data").eq("user_id", u.id).eq("artist_id", u.ids[key]).single()
-      await admin.from(CACHE).update({ artist_data: { ...data!.artist_data, artist_color: "#336699" } }).eq("user_id", u.id).eq("artist_id", u.ids[key])
-    }
-  }
-  // Two lines the old code does not log: `paint` hands its read error back, and logs a colour it could not write.
-  const cases: [string, Case][] = [
-    ["every row state and colour", { seed, run: (q) => q.paint(), only }],
-    ["nothing live", { seed: seeded([{ key: "met", seen: -1, image: IMG }]), run: (q) => q.paint(), only }],
-    ["160 live rows: the 150 newest", { seed: seeded(Array.from({ length: 160 }, (_, i): Spec => ({ key: `r${i}`, created: -i * 4, minutes: true, expires: 30 * DAYM, image: IMG }))), run: (q) => q.paint(), only }],
-    ["the read fails", { seed, run: (q) => (fail({ table: CACHE, method: "GET" }), q.paint()), only }],
-    ["a write fails", { seed, run: (q) => (fail({ table: CACHE, method: "PATCH" }), q.paint()), only, logs: false }],
-    ["a row is changed between the read and the write (a known shortcut)", { seed: seeded([{ key: "a", image: IMG }]), run: (q, u) => (kit.before({ table: CACHE, method: "PATCH" }, () => Promise.resolve(admin.from(CACHE).update({ artist_data: { name: "changed" } }).eq("user_id", u.id))), q.paint()), only }],
-  ]
-  it.each(cases)("%s", async (_, c) => void (await parity(c)))
-
-  it("hands a failed read to the caller, and catches a rejecting coloursFor", async () => {
-    const u = await newUser()
-    await seedRows(u, STATES)
-    const log = vi.spyOn(console, "error").mockImplementation(() => {})
-    const q = new FeedQueue(countingClient(), u.id)
-    expect(await q.paint(() => Promise.reject(new Error("no colours")))).toBeNull()
-    expect(log).toHaveBeenCalledWith("[generate] decoration-task failed", expect.any(Error))
-    fail({ table: CACHE, method: "GET" })
-    expect(await q.paint(async () => new Map())).toMatchObject({ message: "injected failure" })
   })
 })
 

@@ -1,15 +1,12 @@
 import type { ServiceClient } from "@/lib/api/with-authed-route"
 import { extractArtistColor } from "@/lib/colour-extraction"
+import { FeedQueue, type LiveRow } from "@/lib/feed-queue"
 import { fillArtistPictures } from "@/lib/feed/artist-pictures"
 import type { Artist } from "@/lib/music-provider/types"
 import { buildRecommendations } from "@/lib/recommendation/engine"
 import { resetFeedList } from "@/lib/recommendation/feed-list"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
-
-// Newest unseen rows the post-response colour pass decorates. The queue-full
-// gate caps the live queue near 60, so this only bounds pathological cases.
-const COLOR_PASS_LIMIT = 150
 
 /** Run an array of async tasks with a maximum concurrency of `limit`. */
 async function pLimit<T>(
@@ -34,14 +31,9 @@ async function pLimit<T>(
   return results
 }
 
-type CachedRec = { artist_id: string; artist_data: unknown }
-
-async function runColorExtraction(
-  supabase: ServiceClient,
-  userId: string,
-  cachedRecs: CachedRec[],
-  artistIds: string[]
-): Promise<void> {
+/** Artist id → cover colour for these rows, worked out and stored on `artists` where it is missing. */
+async function runColorExtraction(supabase: ServiceClient, cachedRecs: LiveRow[]): Promise<Map<string, string | null>> {
+  const artistIds = cachedRecs.map((r) => r.artist_id)
   const pictures = await fillArtistPictures(supabase, artistIds)
   const { data: cacheRows, error: colorReadErr } = await supabase
     .from("artists")
@@ -52,7 +44,7 @@ async function runColorExtraction(
   // every image; skip this pass instead (missing colours fall back to a hue).
   if (colorReadErr) {
     console.error(`[generate] color-read-fail err=${colorReadErr.message}`)
-    return
+    return new Map()
   }
 
   const colorMap = new Map<string, string | null>()
@@ -86,44 +78,16 @@ async function runColorExtraction(
     await pLimit(colorTasks, 5)
   }
 
-  // Only rows whose stored colour differs: re-writing every unseen row each
-  // generate was ~60 UPDATEs, each replacing artist_data with this pass's
-  // snapshot (which can clobber a concurrent writeScored re-write).
-  // shortcut: still a whole-object artist_data write for changed rows; a JSONB
-  // merge would need an RPC — add one if the race shows up.
-  await Promise.all(
-    cachedRecs.map(async (r) => {
-      const color = colorMap.get(r.artist_id)
-      if (!color) return
-      if ((r.artist_data as { artist_color?: string } | null)?.artist_color === color) return
-      await supabase
-        .from("recommendation_cache")
-        .update({ artist_data: { ...(r.artist_data as object), artist_color: color } })
-        .eq("user_id", userId)
-        .eq("artist_id", r.artist_id)
-    })
-  )
+  return colorMap
 }
 
 /** Give the live queue's artists their pictures and cover colours. Never throws. */
 export async function runColorPass(supabase: ServiceClient, userId: string): Promise<void> {
-  const { data: cachedRecs } = await supabase
-    .from("recommendation_cache")
-    .select("artist_id, artist_data")
-    .eq("user_id", userId)
-    .is("seen_at", null)
-    // Only the live queue: expired unseen rows can pile up to ~1000 per
-    // user (F6), and `.in()` over all of them risks a 414 (#175 F-G).
-    .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: false })
-    .limit(COLOR_PASS_LIMIT)
-  if (!cachedRecs || cachedRecs.length === 0) return
-  try {
-    await runColorExtraction(supabase, userId, cachedRecs, cachedRecs.map((r) => r.artist_id))
-  } catch (err) {
-    console.error("[generate] decoration-task failed", err)
-  }
+  const error = await new FeedQueue(supabase, userId).paint((rows) => runColorExtraction(supabase, rows))
+  if (error) console.error(`[generate] colour pass read failed err="${error.message}"`)
 }
+
+// From here to `restoreOldQueue`: the old code, used only as the parity check's old side until step 10 (#288).
 
 /**
  * Take the unseen rows written before `genStart` off the Feed. They are expired, not deleted: a card may be open
@@ -182,8 +146,7 @@ export async function regenerateFeed(supabase: ServiceClient, userId: string, fa
   const genStart = Date.now()
   const { finish } = await buildRecommendations({ userId, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode })
   await finish()
-  const fresh = await isFullBuild(supabase, userId, genStart)
-  if (fresh) await dropOldQueue(supabase, userId, genStart)
+  const fresh = await new FeedQueue(supabase, userId).replaceIfFull(genStart)
   await runColorPass(supabase, userId)
   return fresh
 }
