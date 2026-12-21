@@ -52,7 +52,7 @@ export interface ResolveDeps {
    * Running count of live (non-cache) lookups, e.g. the Last.fm getInfo
    * counter. When given, the polite delay is skipped after a name that made
    * no live call. Process-global counts over-report (another worker's call
-   * counts), which errs toward sleeping. Absent = always delay (old behavior).
+   * counts), which errs toward sleeping. Absent = always delay.
    */
   liveCalls?: () => number
   sleep?: (ms: number) => Promise<void>

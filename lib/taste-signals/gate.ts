@@ -1,7 +1,7 @@
 /**
  * The gate — the one "never show this artist" policy (#175 D3) for the Feed
- * engine. Loads the user's hide lists once per run and
- * answers one question: why (if at all) may this artist not be shown?
+ * engine. Reads the user's hide lists once per build (its softened runs share
+ * them, see `preloadExclusionRows`) and answers one question: why (if at all) may this artist not be shown?
  *
  *   - favourite   : their listening history says they like the artist
  *   - picked      : chosen in onboarding or Settings

@@ -8,8 +8,7 @@ export function playableTracks(tracks: Track[]): Track[] {
 /**
  * Read-path guard: true when an artist has at least one playable preview. Used
  * by the feed read path to never render a dead card — a last line
- * of defense over the drop-at-write guarantee (catches legacy rows written
- * before previews were baked). Accepts the minimal `{ previewUrl }` shape so it
+ * of defense over the drop-at-write guarantee (catches a row whose preview is gone). Accepts the minimal `{ previewUrl }` shape so it
  * works on both `Track[]` and the leaner cached card shapes.
  */
 export function hasPlayablePreview(
@@ -70,9 +69,8 @@ export interface ConfirmInput {
    * Previously-confirmed tracks, rehydrated from `artist_tracks_cache` (PreviewStore) on the
    * generation path.
    *  - undefined  → never confirmed / no cached set: resolve via iTunes/Spotify
-   *  - []         → NOT a reliable negative post-fold (usually the `?? []`
-   *                 type-coercion default, since the name-cache no longer
-   *                 carries topTracks): treated as "unconfirmed" → re-confirm
+   *  - []         → NOT a reliable negative (usually the `?? []`
+   *                 default, since the name-cache carries no topTracks): treated as "unconfirmed" → re-confirm
    *                 via iTunes/Spotify
    *  - [..]       → confirmed: reuse (filtered to playable), no network
    */
@@ -157,13 +155,11 @@ export async function confirmPlayableTracks(
   deps: ConfirmPreviewDeps,
 ): Promise<Track[]> {
   // 1. Cache reuse — a NON-EMPTY cached set is a positive confirmation, reuse it.
-  //    An empty array is NOT a reliable negative post-fold (it's usually the
-  //    `?? []` type-coercion default, not a real confirmation), so treat empty
-  //    (and undefined) as "unconfirmed" and fall through to iTunes/Spotify.
-  //    This trades away the #145 negative-cache optimization (known-empty
-  //    artists re-confirm each gen) — acceptable because post-fold that
-  //    optimization was already defunct (the name-cache no longer carries
-  //    topTracks), and correctness (not dropping confirmable artists) wins.
+  //    An empty array is NOT a reliable negative (it's usually the
+  //    `?? []` default, not a real confirmation), so treat empty (and undefined)
+  //    as "unconfirmed" and fall through to iTunes/Spotify. Known-empty artists
+  //    re-confirm each build: the name-cache carries no topTracks, and not
+  //    dropping confirmable artists wins.
   if (artist.topTracks && artist.topTracks.length > 0) {
     return playableTracks(artist.topTracks)
   }

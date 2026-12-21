@@ -35,8 +35,8 @@ export const FAR_WAIT_BUDGET_MS = 1500
  * Resolver tuning for the blocking resolves (primary, bleed, far). No
  * per-worker delay: every lookup is a Last.fm getInfo behind the shared
  * Last.fm gate (12 in flight, 20/s, 200 burst — lib/lastfm/limit.ts), which is
- * the one pacing control. The old 125 ms spacing (a Spotify-era 429 guard)
- * added ~1.3 s to a cold build (2026-11-12 bench). A Last.fm throttle surfaces
+ * the one pacing control. A fixed 125 ms spacing would
+ * add ~1.3 s to a cold build (2026-11-12 bench). A Last.fm throttle surfaces
  * as a getInfo failure (uncached, name dropped), not as `rl`/`retries`.
  * The background secondary resolve keeps the resolver defaults (4 / 200 ms).
  */

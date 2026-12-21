@@ -1,13 +1,12 @@
 /**
- * Total candidate window. Must match the legacy PRIMARY(60)+SECONDARY(30)
- * behavior so no recommendations are dropped — only the blocking/background
- * boundary moves. Tuning changes `BLOCKING_RESOLVE_CAP`, never this.
+ * Total candidate window: names resolved per build, blocking plus background.
+ * Tuning changes `BLOCKING_RESOLVE_CAP`, never this.
  */
 export const RESOLVE_WINDOW = 90
 
 /**
- * Blocking resolve cap (Approach A). Set by measurement in a later task: the
- * largest value that still lands the cold generation inside 3–5s. Default 36.
+ * Blocking resolve cap (Approach A): names resolved before the first cards. 36 keeps
+ * a cold build inside 3–5 s (bench).
  * Secondary is whatever remains of RESOLVE_WINDOW after the blocking slice.
  */
 export const BLOCKING_RESOLVE_CAP = 36
