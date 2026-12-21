@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
+import { isValidElement, type ReactElement } from "react"
 import { renderToString } from "react-dom/server"
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
@@ -106,6 +107,21 @@ describe("LoadMore", () => {
     expect(busy).not.toMatch(/\sdisabled=""/)
     expect(busy).toContain("Generating…")
     expect(renderToString(<LoadMore onLoadMore={() => {}} generating={false} />)).not.toContain("aria-disabled")
+  })
+
+  it("does nothing when clicked while generating, nor does the top bar's icon", async () => {
+    const { LoadMore } = await import("./feed-parts")
+    const { TopBarProgress } = await import("./feed-snap")
+    const triage = { ids: [], signals: new Map() } as unknown as FeedTriage
+    const button = (el: unknown): ReactElement<{ onClick?: () => void }> | undefined =>
+      Array.isArray(el) ? el.map(button).find(Boolean)
+        : isValidElement<{ children?: unknown; onClick?: () => void }>(el) ? (el.type === "button" ? el : button(el.props.children)) : undefined
+    const load = () => {}
+    for (const generating of [true, false]) {
+      const want = generating ? undefined : load
+      expect(button(LoadMore({ onLoadMore: load, generating }))!.props.onClick).toBe(want)
+      for (const phone of [true, false]) expect(button(TopBarProgress({ triage, onLoadMore: load, generating, phone }))!.props.onClick).toBe(want)
+    }
   })
 })
 
