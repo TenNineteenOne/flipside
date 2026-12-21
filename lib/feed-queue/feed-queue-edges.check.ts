@@ -16,7 +16,7 @@ import { GET as mbBackfill } from "@/app/api/cron/mb-backfill/route"
 import { GET as weeklyPlaylist } from "@/app/api/cron/weekly-playlist/route"
 import { getHistoryPage } from "@/lib/history/query"
 import { loadStats } from "@/app/(app)/stats/stats-data"
-import { loadFeed } from "@/lib/recommendation/feed-list"
+import { FeedQueue } from "@/lib/feed-queue"
 import { runColorPass } from "@/lib/recommendation/refresh-feed"
 import { createServiceClient } from "@/lib/supabase/server"
 
@@ -214,7 +214,7 @@ describe("boundaries", () => {
     await seedRows(u, [{ key: "quiet1", pop: 30, score: 0.9 }, { key: "loud1", pop: 70, score: 0.8 }, { key: "quiet2", pop: 50, score: 0.7 }, { key: "loud2", pop: 51, score: 0.6 }])
     await setList(u, ["quiet1", "loud1", "quiet2", "loud2"])
     await rate("loud1", u)
-    const feed = await loadFeed(countingClient(), u.id, { keep: true })
+    const feed = await new FeedQueue(countingClient(), u.id).load({ keep: true })
     const read = await call(readFeed, "GET", "/api/recommendations")
     rec("boundary: underground rated and listed", { cards: named(u, feed.cards.map((c) => c.id)), unrated: named(u, feed.unrated.map((c) => c.id)), read: named(u, (read.body as { recommendations: { id: string }[] }).recommendations.map((c) => c.id)), list: await listOf(u) })
   })

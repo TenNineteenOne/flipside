@@ -15,7 +15,7 @@ import { normalizeName, pickMatch } from "./match"
 import { GET as FEED_GET } from "@/app/api/cron/weekly-feed/route"
 import { getPlaylistState, latestWeekday, shareOf } from "./state"
 import { easternDay } from "./limit"
-import { loadFeed } from "@/lib/recommendation/feed-list"
+import { FeedQueue } from "@/lib/feed-queue"
 
 const track = (id: string, name = `Song ${id}`, previewUrl: string | null = "https://p/x"): Track => ({
   id, name, previewUrl, spotifyTrackId: null, durationMs: 1, albumName: "", albumImageUrl: null, source: "itunes",
@@ -197,7 +197,7 @@ describe("POST /api/playlist/send", () => {
 
   it("holds the Feed's artists in the Feed's order", async () => {
     db.tables.recommendation_cache = Array.from({ length: 39 }, (_, i) => card(i + 1, [track(`${i + 1}`)]))
-    const shown = (await loadFeed(db.client, "u1")).unrated.map((c) => c.id)
+    const shown = (await new FeedQueue(db.client, "u1").load()).unrated.map((c) => c.id)
     await send()
     expect(uris(0)).toEqual(shown.map((id) => `spotify:track:sp-Song ${id.slice(1)}`))
     expect(shown).toHaveLength(20)
@@ -205,7 +205,7 @@ describe("POST /api/playlist/send", () => {
 
   it("after rating most of the Feed, still sends the Feed on screen, not the reserve", async () => {
     db.tables.recommendation_cache = Array.from({ length: 39 }, (_, i) => card(i + 1, [track(`${i + 1}`)]))
-    const shown = (await loadFeed(db.client, "u1")).ids
+    const shown = (await new FeedQueue(db.client, "u1").load()).ids
     for (const r of db.tables.recommendation_cache.slice(0, 15)) r.seen_at = new Date().toISOString()
     expect((await (await send()).json()).artistIds).toEqual(shown)
     expect(uris(0)).toHaveLength(20)

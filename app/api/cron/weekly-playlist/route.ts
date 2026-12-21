@@ -4,8 +4,7 @@ import { apiError } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
 import { feedHasNew, latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
 import { buildRecommendations } from "@/lib/recommendation/engine"
-import { loadFeed } from "@/lib/recommendation/feed-list"
-import { MIN_FRESH_CARDS } from "@/lib/recommendation/refresh-feed"
+import { FeedQueue, MIN_FRESH_CARDS } from "@/lib/feed-queue"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
@@ -20,7 +19,7 @@ const LAST_HOUR = 7
 
 /** Someone whose Feed is short (a failed or cut-short build) gets a fresh batch first. */
 async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: number): Promise<void> {
-  if (!(await loadFeed(supabase, userId)).filling) return
+  if (!(await new FeedQueue(supabase, userId).load()).filling) return
   const { popularityCurve, undergroundMode } = fameToEngine(fameLevel)
   const { finish } = await buildRecommendations({ userId, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode })
   await finish()
@@ -69,7 +68,7 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
       console.error(`[weekly-playlist] top-up failed err="${err instanceof Error ? err.message : err}"`) // use the cards there are
     }
     // A nearly empty Feed (an outage) must not gut a good playlist: leave it, tomorrow's run tries again.
-    const feed = await loadFeed(supabase, user.id).catch(() => null)
+    const feed = await new FeedQueue(supabase, user.id).load().catch(() => null)
     if (!feed || (user.flipside_playlist_id && feed.cards.length < MIN_FRESH_CARDS)) {
       failed.thin_feed = (failed.thin_feed ?? 0) + 1
       continue

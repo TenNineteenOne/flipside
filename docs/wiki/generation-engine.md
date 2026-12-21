@@ -199,7 +199,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `engine.ts` | the orchestrator above (seeds, fan-out, scoring, bleed, tiers, `finish()`) |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
 | `exclusions.ts` | the one "never show this artist" policy (`loadExclusions(supabase, userId, { playThreshold, nameFallback, liked? }, now?)`). Every read is keyset-paged on `id` (`readAllRows` in `lib/supabase/read-all-rows.ts`, #175 R8); a mid-read page error keeps the rows read so far (logged) |
-| `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). **Not used by the app yet**: callers switch to it step by step, and until then the old code above and below is what runs |
+| `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). Callers switch to it one by one (the Feed readers first); until one does, the old code above and below is what runs for it |
 | `pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247) |
 | `preview-store.ts` | `PreviewStore`: the ONLY code touching `artist_tracks_cache` — confirm read (`rehydrate`), display read, outcome collector, tracks-route read/refresh/write; one 24h TTL; poisoning guard on tracks-route writes (collector writes satisfy it by construction, #175 E4a) |
 | `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157), 429 backoff |

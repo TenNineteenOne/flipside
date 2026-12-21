@@ -7,7 +7,7 @@
  * The one writer outside it is the SQL function `rpc_record_feedback_v2` (migration 0036): it stores a Like, Pass or
  * Dismiss, marks the row met and credits the weekly challenge in one transaction over three tables.
  *
- * Not used by the app yet (#288). It copies the old code's behaviour, the parts to fix later included (F1 to F5 in
+ * The app switches to it caller by caller (#288). It copies the old code's behaviour, the parts to fix later included (F1 to F5 in
  * feed-queue.check.ts); feed-queue-parity.check.ts holds the two together until the old code goes.
  */
 import "server-only"

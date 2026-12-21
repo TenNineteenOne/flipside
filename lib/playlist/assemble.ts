@@ -2,7 +2,7 @@ import type { ServiceClient } from "@/lib/api/with-authed-route"
 import { shownTracks, type CardArtist } from "@/lib/cards/card-artist"
 import { resolveTrackIds, type Candidate } from "@/lib/playlist/match"
 import { playlistUrl } from "@/lib/playlist/state"
-import { loadFeed, type Feed } from "@/lib/recommendation/feed-list"
+import { FeedQueue, type Feed } from "@/lib/feed-queue"
 import { getOwnerToken, spotifyApi, SpotifyError } from "@/lib/spotify/owner"
 
 export type AssembleResult =
@@ -24,7 +24,7 @@ const putTracks = (token: string, playlistId: string, ids: string[]) =>
 export async function assemblePlaylist(supabase: ServiceClient, userId: string, feed?: Feed): Promise<AssembleResult> {
   const started = Date.now()
   try {
-    feed ??= await loadFeed(supabase, userId)
+    feed ??= await new FeedQueue(supabase, userId).load()
     const { data: user, error: userErr } = await supabase.from("users").select("flipside_playlist_id").eq("id", userId).maybeSingle()
     if (userErr || !user) throw new Error(`user read failed: ${userErr?.message ?? "no row"}`)
     const candidates = playlistCandidates(feed.cards)
