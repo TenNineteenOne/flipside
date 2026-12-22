@@ -617,6 +617,47 @@ describe("buildRecommendations — artists without a preview (#302)", () => {
     expect(new Set(late.map((r) => r.score)).size).toBe(4)
   })
 
+  it("an outside pool that misses the pick's wait still gives late() its replacements", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock"] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    // 90 names: the tail-first 36 are the blocking pool (10 can play), the first 54 the secondary (none can play, each
+    // lookup 100 ms: about 2.7 s on its 2 workers, so the background is still running when the bleed lands).
+    const base = Array.from({ length: 90 }, (_, i) => `Base${i}`)
+    lf.similars.set("SeedA", similarRefs(base))
+    for (const name of [...base.slice(0, 54), ...base.slice(64)]) h.itunes.set(name, [])
+    const secondary = new Set(base.slice(0, 54).map((n) => n.toLowerCase()))
+    const info = lf.artistInfo.bind(lf)
+    vi.spyOn(lf, "artistInfo").mockImplementation(async (name, ...rest) => {
+      if (secondary.has(name.toLowerCase())) await new Promise((r) => setTimeout(r, 100))
+      return info(name, ...rest)
+    })
+    // The far pool plans 4 cards with no preview and has nothing else; the bleed holds the replacements.
+    const dead = ["FarDead0", "FarDead1", "FarDead2", "FarDead3"]
+    for (const n of dead) h.itunes.set(n, [])
+    setUp(dead, 5)
+    const bleed = Array.from({ length: 6 }, (_, i) => `BleedAlive${i}`)
+    const { adjacentGenres } = await import("@/lib/genre/adjacency")
+    const near = new Set(adjacentGenres("indie-rock", "close"))
+    lf.tags = (tag) => (near.has(tag) ? bleed : [...Array.from({ length: 10 }, (_, i) => `Head${i}`), ...dead])
+    // The bleed resolves for 2.3 s: past the pick's 1.5 s wait, before the secondary is done.
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const orig = PlayableCandidates.prototype.resolve
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
+      this: InstanceType<typeof PlayableCandidates>,
+      names,
+      o = {},
+    ) {
+      if (names.includes("BleedAlive0")) await new Promise((r) => setTimeout(r, 2300))
+      return orig.call(this, names, o)
+    })
+
+    const result = await buildRecommendations(baseInput())
+    expect(result.metrics.bleedTimedOut).toBe(true)
+    await result.finish()
+
+    // Late bleed cards stand in for the far ones that found no preview (none when the background ends before the bleed lands).
+    expect(outsideRows().filter((r) => r.source === "adjacent_bleed").length).toBeGreaterThan(0)
+  }, 15_000)
+
   it("asks for a genre under the 25% cap before one at it", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
     similarOnly(16, 4) // 12 base artists can play, all rock: that genre is over the cap already
