@@ -36,6 +36,8 @@ export interface GenerateBody {
   error?: string
   /** True when background work (tier-2 / secondary pool) is still running via after(). */
   pending?: boolean
+  /** Replace mode: the old unrated queue was set aside, so the list read next is the new Feed (also with count 0). */
+  replaced?: boolean
   softenedFilters?: { playThreshold?: boolean; coldStart?: boolean }
 }
 

@@ -18,7 +18,7 @@ function feed(start: string[], rated: string[]) {
     createRegenerate<{ id: string }>({
       requestMore: async () => r,
       alive: () => true,
-      fetchList: async () => fresh,
+      fetchList: async () => fresh && { list: fresh },
       shownIds: () => recs.map((a) => a.id),
       ratedIds: () => rated,
       toast: () => {},

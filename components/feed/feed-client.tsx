@@ -214,8 +214,8 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
       fetchList: async () => {
         const res = await fetch("/api/recommendations").catch(() => null)
         if (!res?.ok) return null
-        const data = (await res.json().catch(() => ({}))) as { recommendations?: CardArtist[] }
-        return (data.recommendations ?? []).filter(isPlayable)
+        const data = (await res.json().catch(() => ({}))) as { recommendations?: CardArtist[]; builtAt?: string | null; now?: string }
+        return { list: (data.recommendations ?? []).filter(isPlayable), builtAt: data.builtAt, now: data.now }
       },
       shownIds: () => recs.map((a) => a.id),
       ratedIds: () => [...triageRef.current.signals.keys()],

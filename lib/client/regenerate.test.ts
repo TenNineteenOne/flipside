@@ -9,12 +9,21 @@ const DROPPED = result("error", 0)
 const art = (id: string) => ({ id })
 
 /** The Feed with 3 unrated old cards (o1-o3) and one rated (r1) on screen. */
-function feed(r: GenerateResult | null, list: Array<{ id: string }> | null, o: { alive?: boolean } = {}) {
+/** `stamp`: the list's builtAt and the server's now, as offsets in ms from the press on the server's clock (which runs 1 h ahead of this one). */
+function feed(r: GenerateResult | null, list: Array<{ id: string }> | null, o: { alive?: boolean; stamp?: { builtAt: number | null; now: number } } = {}) {
   const calls: string[] = []
+  const PRESS = 1_000_000_000_000
+  const SKEW = 3_600_000
+  let clock = PRESS
+  const iso = (offset: number) => new Date(PRESS + SKEW + offset).toISOString()
   const d = {
     requestMore: vi.fn(async () => r),
     alive: () => o.alive ?? true,
-    fetchList: vi.fn(async () => list),
+    clock: () => clock,
+    fetchList: vi.fn(async () => {
+      if (o.stamp) clock = PRESS + o.stamp.now
+      return list && { list, ...(o.stamp && { builtAt: o.stamp.builtAt === null ? null : iso(o.stamp.builtAt), now: iso(o.stamp.now) }) }
+    }),
     shownIds: () => ["r1", "o1", "o2", "o3"],
     ratedIds: () => ["r1"],
     toast: vi.fn((m: string) => void calls.push(`toast ${m}`)),
@@ -97,7 +106,7 @@ describe("regenerate", () => {
   it("the list is read, and the Feed left meanwhile: nothing is swapped", async () => {
     let alive = true
     const f = feed(READY, [art("n1")])
-    const d = { ...f.d, alive: () => alive, fetchList: vi.fn(async () => { alive = false; return [art("n1")] }) }
+    const d = { ...f.d, alive: () => alive, fetchList: vi.fn(async () => { alive = false; return { list: [art("n1")] } }) }
     await createRegenerate(d)("only")
     expect(f.calls).toEqual([])
   })
@@ -105,8 +114,38 @@ describe("regenerate", () => {
   it("'both' and the Feed left while the list is read: the playlist is still sent", async () => {
     let alive = true
     const f = feed(READY, [art("n1")])
-    const d = { ...f.d, alive: () => alive, fetchList: vi.fn(async () => { alive = false; return [art("n1")] }) }
+    const d = { ...f.d, alive: () => alive, fetchList: vi.fn(async () => { alive = false; return { list: [art("n1")] } }) }
     await createRegenerate(d)("both")
     expect(f.calls).toEqual(["playlist server"])
+  })
+
+  it("an in-flight answer (count 0) whose build set nothing aside keeps the old queue: provisional, and \"both\" sends the server's Feed", async () => {
+    const f = feed({ ...result("in-flight", 200), body: { count: 0, pending: true, replaced: false } }, [art("o1"), art("o2"), art("o3")])
+    await f.run("both")
+    expect(f.calls).toEqual([`wait r1,o1,o2,o3 ${4 + FEED_SIZE}`, "refresh", "playlist server"])
+  })
+
+  it("an in-flight answer (count 0) whose build set the old queue aside is the new Feed, though it re-picked cards on screen", async () => {
+    const f = feed({ ...result("in-flight", 200), body: { count: 0, pending: true, replaced: true } }, [art("o1"), art("o2")])
+    await f.run("both")
+    expect(f.calls).toEqual(["swap o1,o2", "refresh", "playlist o1,o2,r1"])
+  })
+
+  it("a lost request: the list is the new Feed only when its stamp is newer than the press (on the server's clock)", async () => {
+    const built = feed(DROPPED, [art("o1"), art("n1")], { stamp: { builtAt: 400, now: 3000 } })
+    await built.run()
+    expect(built.calls).toEqual(["swap o1,n1", "refresh"]) // re-picked o1 beside a new one: still the new Feed
+    const old = feed(DROPPED, [art("o1"), art("o2"), art("n1")], { stamp: { builtAt: -60_000, now: 3000 } })
+    await old.run()
+    expect(old.calls).toEqual([`wait r1,o1,o2,o3,n1 ${5 + FEED_SIZE}`, "refresh"]) // the old list, a new row beside it: keep looking
+  })
+
+  it("a lost request whose list has no stamp: nothing new means the old queue; something new is the new Feed", async () => {
+    const same = feed(DROPPED, [art("o1"), art("o2")], { stamp: { builtAt: null, now: 3000 } })
+    await same.run()
+    expect(same.calls).toEqual([`wait r1,o1,o2,o3 ${4 + FEED_SIZE}`, "refresh"])
+    const fresh = feed(DROPPED, [art("n1"), art("o1")], { stamp: { builtAt: null, now: 3000 } })
+    await fresh.run()
+    expect(fresh.calls).toEqual(["swap n1,o1", "refresh"])
   })
 })
