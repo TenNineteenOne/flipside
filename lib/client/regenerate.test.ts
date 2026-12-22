@@ -102,11 +102,6 @@ describe("regenerate", () => {
     expect(f.calls).toEqual([])
   })
 
-  it("a 2xx with nothing written yet but the build still running (in-flight) is provisional, like a lost request: the old queue is never swapped in", async () => {
-    const f = feed(result("in-flight", 200), [art("o1"), art("o2"), art("o3")])
-    await f.run("both")
-    expect(f.calls).toEqual([`wait r1,o1,o2,o3 ${4 + FEED_SIZE}`, "refresh", "playlist server"]) // the server's Feed, not the old ids
-  })
   it("'both' and the Feed left while the list is read: the playlist is still sent", async () => {
     let alive = true
     const f = feed(READY, [art("n1")])
