@@ -38,7 +38,6 @@ function respond(method: string, path: string, search: string): unknown {
     return { count: served - before, pending: false }
   }
   if (path === "/api/playlist/send") return { playlistUrl: "https://open.spotify.com/playlist/preview", trackCount: 42, skipped: 3 }
-  if (/^\/api\/artists\/[^/]+\/tracks$/.test(path)) return { tracks: [] }
   return {} // feedback, saves, dismiss, settings, …
 }
 

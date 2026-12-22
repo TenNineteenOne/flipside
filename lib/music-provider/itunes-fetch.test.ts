@@ -36,6 +36,13 @@ describe("itunesFetch", () => {
     expect(await itunesFetch(URL_)).toEqual({ ok: true, data: {} })
   })
 
+  it("P5: 5xx answers never open the breaker (any HTTP error opens Deezer's, see deezer-breaker.test.ts)", async () => {
+    const fetchMock = vi.fn(async () => new Response("", { status: 503 }))
+    vi.stubGlobal("fetch", fetchMock)
+    for (let i = 0; i < 8; i++) expect(await itunesFetch(URL_)).toEqual({ ok: false, reason: "http", status: 503 })
+    expect(fetchMock).toHaveBeenCalledTimes(8)
+  })
+
   // Runs last: it leaves the module-global breaker open.
   it("opens the breaker after 5 consecutive 429s and then skips the network + counter", async () => {
     const fetchMock = vi.fn(async () => new Response("", { status: 429 }))

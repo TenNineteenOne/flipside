@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
+import { isValidElement, type ReactElement } from "react"
 import { renderToString } from "react-dom/server"
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
@@ -20,7 +21,7 @@ function artist(id: string, name: string, imageUrl: string | null = `https://is1
     popularity: 40,
     artistColor: null,
     why: { sourceArtists: ["Khruangbin"], genres: [] },
-    topTracks: [],
+    topTracks: [{ id: `${id}1`, spotifyTrackId: null, name: `Song ${id}`, previewUrl: `https://audio.example.com/${id}.m4a`, durationMs: 200_000, albumName: "Album", albumImageUrl: null, source: "itunes" }],
   }
 }
 
@@ -80,7 +81,7 @@ describe("FeedDesktop server render", () => {
     expect(html).not.toContain('class="ev-cols"')
   })
 
-  it("an artist with no image and no tracks shows the letter panel, not an image", () => {
+  it("an artist with no image and no album art shows the letter panel, not an image", () => {
     const html = render([artist("z", "zola jesus", null)])
     expect(html).toMatch(/class="ev-card-art ev-letter" style="background:#[0-9a-f]{6};color:#(ffffff|14121a)" aria-hidden="true">Z</)
     expect(html).not.toContain("<img")
@@ -106,6 +107,21 @@ describe("LoadMore", () => {
     expect(busy).not.toMatch(/\sdisabled=""/)
     expect(busy).toContain("Generating…")
     expect(renderToString(<LoadMore onLoadMore={() => {}} generating={false} />)).not.toContain("aria-disabled")
+  })
+
+  it("does nothing when clicked while generating, nor does the top bar's icon", async () => {
+    const { LoadMore } = await import("./feed-parts")
+    const { TopBarProgress } = await import("./feed-bars")
+    const triage = { ids: [], signals: new Map() } as unknown as FeedTriage
+    const button = (el: unknown): ReactElement<{ onClick?: () => void }> | undefined =>
+      Array.isArray(el) ? el.map(button).find(Boolean)
+        : isValidElement<{ children?: unknown; onClick?: () => void }>(el) ? (el.type === "button" ? el : button(el.props.children)) : undefined
+    const load = () => {}
+    for (const generating of [true, false]) {
+      const want = generating ? undefined : load
+      expect(button(LoadMore({ onLoadMore: load, generating }))!.props.onClick).toBe(want)
+      for (const phone of [true, false]) expect(button(TopBarProgress({ triage, onLoadMore: load, generating, phone }))!.props.onClick).toBe(want)
+    }
   })
 })
 

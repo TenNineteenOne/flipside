@@ -306,4 +306,12 @@ describe("createFeedFillController", () => {
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2)
     expect(onAppend).not.toHaveBeenCalled()
   })
+  it("appends an artist once, however many polls bring it back, and counts it once", async () => {
+    const fetchImpl = makeQueuedFetch([[playableRec("a")], [playableRec("a"), playableRec("b")], [playableRec("a"), playableRec("b"), playableRec("c")], [playableRec("d")]])
+    const onAppend = vi.fn()
+    createFeedFillController<FeedRec>({ initialIds: [], targetCount: 4, onAppend, fetchImpl })
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 6)
+    expect(onAppend.mock.calls.map(([recs]) => recs.map((r: FeedRec) => r.id))).toEqual([["a"], ["b"], ["c"], ["d"]])
+    expect(fetchImpl).toHaveBeenCalledTimes(4) // full: no poll after the fourth
+  })
 })

@@ -148,10 +148,13 @@ class Run:
                 if bad.search(l) and not ("] requestfailed:" in l and "net::ERR_ABORTED" in l) and not any(i in l for i in ignore)]
 
     def passed(self, allow: tuple[str, ...] = ()) -> bool:
-        """A journey's last line. Adds the expectation that nothing in problems() is unexpected (`allow`:
+        """A journey's last line. Adds the expectations that no page fetched tracks and that nothing in problems() is unexpected (`allow`:
         substrings of the lines this journey causes on purpose), then says whether every expectation held."""
         bad = self.problems(ignore=allow)
         self.expect(not bad, f"no unexpected console errors, page errors or failed requests: {bad}")
+        # No card reaches the Feed without a playable track; the route that fetched tracks on demand is gone (#288 V-2, P-2).
+        tracks = [q for q in self.requests if re.search(r"/api/artists/[^/]+/tracks", q)]
+        self.expect(not tracks, f"no page asked for an artist's tracks: {tracks}")
         return all(ok for ok, _ in self.results)
 
     def shot(self, label: str, full_page: bool = False) -> Path:

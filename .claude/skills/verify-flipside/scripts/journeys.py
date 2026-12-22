@@ -641,6 +641,9 @@ JOURNEYS = {
 from journeys_promises import PROMISES  # noqa: E402  (#287: need `FV_FAKES=1 fv launch`)
 JOURNEYS.update(PROMISES)
 
+from journeys_feed import FEED_JOURNEYS  # noqa: E402  (#288: need `FV_FAKES=1 fv launch`)
+JOURNEYS.update(FEED_JOURNEYS)
+
 if __name__ == "__main__":
     names = sys.argv[1:]
     if not names or names == ["list"]:

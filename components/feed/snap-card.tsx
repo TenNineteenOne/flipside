@@ -1,14 +1,12 @@
 "use client"
 
 import "./feed.css"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { motion, useMotionValue, useReducedMotion, useTransform, type PanInfo } from "framer-motion"
 import { Heart, Pause, Play, ThumbsDown, X } from "lucide-react"
-import { Art, artistVar, CardActions, TrackList, VERDICT } from "@/components/feed/feed-parts"
+import { Art, artistVar, CardActions, TrackList, VERDICT, WhyLine } from "@/components/feed/feed-parts"
 import { artworkFor } from "@/lib/feed/artwork"
-import { listSeparator, whyParts } from "@/lib/feed/card-copy"
 import { SWIPE_THRESHOLD, swipeDirection } from "@/lib/feed/swipe"
-import { useArtistTracks } from "@/lib/hooks/use-artist-tracks"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
 
@@ -63,11 +61,8 @@ export function SnapCard({ a, triage, eager = false, enter = false }: {
   /** Tablet stage: the card arrives with a small scale-up (never from transparent). */
   enter?: boolean
 }) {
-  const tracks = triage.tracksOf(a)
-  const why = whyParts(a.why)
+  const tracks = a.topTracks
   const art = artworkFor({ imageUrl: a.imageUrl, topTracks: tracks })
-  // Artists that arrived without tracks fetch them once selected, as the desktop focus pane does.
-  const fetchTracks = a.topTracks.length === 0 && a.id === triage.selectedId
 
   const playable = tracks.some((t) => t.previewUrl)
   const playing = triage.isPlaying(a)
@@ -116,21 +111,12 @@ export function SnapCard({ a, triage, eager = false, enter = false }: {
       </div>
 
       <div className="ev-m-info">
-        {why && (
-          <p className="ev-m-why" data-far={why.far}>
-            {why.lead}
-            {why.names.length > 0
-              ? why.names.map((n, i) => <span key={n}>{listSeparator(i, why.names.length)}<strong>{n}</strong></span>)
-              : why.genres.join(", ")}
-          </p>
-        )}
+        <WhyLine why={a.why} className="ev-m-why" />
         <CardActions a={a} triage={triage} />
         {playable ? (
           <TrackList a={a} triage={triage} tracks={tracks} />
-        ) : fetchTracks ? (
-          <TrackFetch a={a} triage={triage} />
         ) : (
-          <p className="ev-tracks-empty">{a.topTracks.length === 0 ? "Loading tracks…" : "No preview available"}</p>
+          <p className="ev-tracks-empty">No preview available</p>
         )}
       </div>
     </motion.article>
@@ -146,14 +132,4 @@ function Badge({ v }: { v: "liked" | "passed" | "dismissed" }) {
       {v === "passed" ? "Less like this" : "Dismissed"}
     </span>
   )
-}
-
-/** Fetches tracks for the selected artist (useArtistTracks) and shows the desktop pane's loading / none copy. */
-function TrackFetch({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
-  const { tracks, isFetching } = useArtistTracks({ artistId: a.id, artistName: a.name, initialTracks: a.topTracks })
-  const { addTracks } = triage
-  useEffect(() => {
-    if (tracks.length > 0) addTracks(a.id, tracks)
-  }, [a.id, tracks, addTracks])
-  return <p className="ev-tracks-empty">{isFetching ? "Loading tracks…" : "No preview available"}</p>
 }

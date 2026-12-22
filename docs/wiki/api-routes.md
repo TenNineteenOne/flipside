@@ -44,7 +44,6 @@ All three authed wrappers turn a handler's 5xx (or throw) into 401 when the sign
 |---|---|---|---|
 | `/api/recommendations` | GET | the unrated artists on the user's saved Feed list (`FeedQueue.load`, [[spotify-playlist]]) | cache only |
 | `/api/recommendations/generate` | POST | `buildRecommendations`; refuses (429) if unexpired unseen ≥60 (with "Underground only", counting only the artists it shows, #285) unless `?replace=true` (checked before the cooldown claim); 401 if the `users` row is gone; 30s per-user cooldown (the only generation-volume limit; accounts per network are capped at sign-in, #218); with `?replace=true` the old unseen, non-dismissed rows are deleted after the build returns, and only if it wrote or re-queued something (see [[generation-engine]]); no `?genre` filter any more; schedules `finish()` (secondary + preview flush) + color via `after()` | [[generation-engine]], Spotify, iTunes |
-| `/api/artists/[id]/tracks` | GET | lazy tracks for a card; cache→iTunes; name/ID cross-check guards cache poisoning | **iTunes only** |
 
 ## Feedback, saves, history
 
@@ -95,7 +94,7 @@ search URL. The `open/[platform]` route 400s on anything but `apple_music`. See
   computed `hasMore`~~ **FIXED**: `hasMore` is now computed from a `limit + 1` overfetch in
   `lib/history/query.ts` (`getHistoryPage`), shared by `/api/history` and the `/history` page —
   exact at the boundary, no more spurious empty last page.
-- `onboarding/search` (120/min), `onboarding/resolve` (30/min), `artists/[id]/tracks` (120/min) and `open/...` (30/min) per-user rate limiters are **per serverless instance**
+- `onboarding/search` (120/min), `onboarding/resolve` (30/min) and `open/...` (30/min) per-user rate limiters are **per serverless instance**
   (not global) — both now go through the shared `createWindowLimiter` factory in
   `lib/rate-limiter.ts` (fixed-window, in-memory `Map` per instance). See that file's JSDoc for
   why this is deliberate and what the upgrade path is if it ever needs to be a hard cap.
