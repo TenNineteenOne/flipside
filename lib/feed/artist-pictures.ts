@@ -54,12 +54,16 @@ export async function fillArtistPictures(supabase: Client, ids: string[]): Promi
 }
 
 /**
- * Artist id → cover colour for these Feed rows, worked out and stored on `artists` where it is missing. Fills pictures
- * first. Never throws; an unreadable colour map gives an empty map (missing colours fall back to a hue).
+ * Artist id → cover colour for these Feed rows, worked out and stored on `artists` where it is missing. `pictures` is
+ * what `fillArtistPictures` answered for them. Never throws; an unreadable colour map gives an empty map (missing
+ * colours fall back to a hue).
  */
-export async function fillArtistColours(supabase: Client, rows: Array<{ artist_id: string; artist_data: unknown }>): Promise<Map<string, string | null>> {
+export async function fillArtistColours(
+  supabase: Client,
+  rows: Array<{ artist_id: string; artist_data: unknown }>,
+  pictures: Map<string, string>,
+): Promise<Map<string, string | null>> {
   const ids = rows.map((r) => r.artist_id)
-  const pictures = await fillArtistPictures(supabase, ids)
   const { data, error } = await supabase.from("artists").select("id, artist_color").in("id", ids)
   // An unreadable colour map would make every row "need colour" and refetch every image; skip this pass instead.
   if (error) {

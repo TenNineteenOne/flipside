@@ -39,7 +39,7 @@ describe("cover colours (#349)", () => {
     const fake = createFakeSupabase({
       artists: [{ id: "ok", name: "Ok", image_url: null, artist_color: null }, { id: "broken", name: "Broken", image_url: null, artist_color: null }],
     })
-    const got = await fillArtistColours(fake.client, [row("ok"), row("broken")])
+    const got = await fillArtistColours(fake.client, [row("ok"), row("broken")], new Map())
     expect(fake.tables.artists.map((a) => a.artist_color)).toEqual(["#abcdef", null])
     expect(got.get("ok")).toBe("#abcdef")
     expect(got.get("broken") ?? null).toBeNull()

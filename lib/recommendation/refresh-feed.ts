@@ -1,6 +1,6 @@
 import type { ServiceClient } from "@/lib/api/with-authed-route"
 import { FeedQueue } from "@/lib/feed-queue"
-import { fillArtistColours } from "@/lib/feed/artist-pictures"
+import { fillArtistColours, fillArtistPictures } from "@/lib/feed/artist-pictures"
 import { buildRecommendations } from "@/lib/recommendation/engine"
 import { FEED_PLAY_THRESHOLD, type BuildResult } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
@@ -8,7 +8,8 @@ import { withinBudget } from "@/lib/within-budget"
 
 /** Give the live queue's artists their pictures and cover colours. Never throws. */
 export async function runColorPass(supabase: ServiceClient, userId: string): Promise<void> {
-  const error = await new FeedQueue(supabase, userId).paint((rows) => fillArtistColours(supabase, rows))
+  const error = await new FeedQueue(supabase, userId).paint(async (rows) =>
+    fillArtistColours(supabase, rows, await fillArtistPictures(supabase, rows.map((r) => r.artist_id))))
   if (error) console.error(`[generate] colour pass read failed err="${error.message}"`)
 }
 
