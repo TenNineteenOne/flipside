@@ -1,5 +1,6 @@
 import type { createServiceClient } from "@/lib/supabase/server"
 import { resolveUnresolvedArtistIds } from "@/lib/history/id-resolver"
+import { inText } from "@/lib/supabase/in-text"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
@@ -19,8 +20,12 @@ export interface Listen {
 type PlaysByName = Map<string, number>
 
 // `.in()` goes in the request URL: 200 ids per request stays well under the
-// URL length limit; 500 uuids was ~18 KB (#222).
+// URL length limit; 500 uuids was ~18 KB (#222). Names get fewer: percent-encoded,
+// 200 Cyrillic ones were ~21 KB.
 const CHUNK = 200
+const NAME_CHUNK = 50
+/** Shorter lists read their rows back by name (one round of requests); longer ones read all the user's rows in pages. */
+const NAME_READ_MAX = 200
 // How many single-row writes run at once.
 const WRITE_CONCURRENCY = 8
 
@@ -73,10 +78,13 @@ async function upsertListened(
   const logPrefix = `[history] ingest source=${source}`
   const now = new Date().toISOString()
 
-  // Every row the user has, in a few keyset pages: far fewer round trips than reading the names back 50 at a time.
-  const existing = await readAllRows<{ id: string; lastfm_artist_name: string | null; play_count: number | null }>(() =>
-    supabase.from("listened_artists").select("id, lastfm_artist_name, play_count").eq("user_id", userId),
-  )
+  type Existing = { id: string; lastfm_artist_name: string | null; play_count: number | null }
+  const rowsOf = () => supabase.from("listened_artists").select("id, lastfm_artist_name, play_count").eq("user_id", userId)
+  const existing = plays.size < NAME_READ_MAX
+    ? await Promise.all(chunked([...plays.keys()], NAME_CHUNK).map((names) => rowsOf().filter("lastfm_artist_name", "in", inText(names))))
+      .then((reads) => ({ data: reads.flatMap((r) => (r.data ?? []) as Existing[]), error: reads.find((r) => r.error)?.error ?? null }))
+    // A long list: every row the user has, in 1000-row pages, rather than a request per 50 names.
+    : await readAllRows<Existing>(rowsOf, "history")
   if (existing.error) throw new Error(`${logPrefix} Batch select error: ${existing.error.message}`)
   const existingMap = new Map<string, { id: string; playCount: number }>()
   for (const row of existing.data) {

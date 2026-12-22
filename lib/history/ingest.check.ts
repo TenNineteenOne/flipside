@@ -176,7 +176,7 @@ describe("real play counts (#215)", () => {
     expect(touched((await rows())[0])).toBe(true)
   })
 
-  it("long lists go out in chunks of at most 200 ids, and the rows are read back in pages, not by name (#222)", async () => {
+  it("long lists go out in chunks of at most 200 ids, and their rows are read back in pages, not by name (#222)", async () => {
     const listens = Array.from({ length: 450 }, (_, i) => listen(`Artist ${i}`, 10))
     await saveListens(countingClient(), u.id, "lastfm", listens)
     kit.clearCounts()
@@ -191,6 +191,46 @@ describe("real play counts (#215)", () => {
     expect(sizes("lastfm_artist_name")).toEqual([])
     expect((await rows()).every((r) => r.play_count === 20)).toBe(true)
     expect(await rows()).toHaveLength(450)
+  })
+
+  it("a short list reads its rows back by name, 50 names a request, not every row the user has", async () => {
+    const listens = Array.from({ length: 120 }, (_, i) => listen(`Short ${i}`, 3))
+    await saveListens(countingClient(), u.id, "lastfm", listens)
+    kit.clearCounts()
+    await saveListens(countingClient(), u.id, "lastfm", listens.map((l) => ({ ...l, plays: 4 })))
+    const reads = kit.requests.filter((r) => r.table === "listened_artists" && r.method === "GET")
+    expect(reads).toHaveLength(3)
+    expect(reads.every((r) => r.query.includes("lastfm_artist_name=in.") && !r.query.includes("limit=1000"))).toBe(true)
+    expect((await rows()).every((r) => r.play_count === 4)).toBe(true)
+  })
+
+  describe("a list past 1000 rows (the paged read)", () => {
+    const listens = () => Array.from({ length: 1100 }, (_, i) => listen(`Many ${i}`, 3))
+    /** Rows per play_count (a plain read stops at 1000 rows). */
+    const byCount = async () => {
+      const count = async (plays: number) =>
+        (await admin.from("listened_artists").select("id", { count: "exact", head: true }).eq("user_id", u.id).eq("play_count", plays)).count
+      return { 3: await count(3), 4: await count(4) }
+    }
+
+    it("reads the second page too, and every row is found", async () => {
+      await saveListens(countingClient(), u.id, "lastfm", listens())
+      kit.clearCounts()
+      await saveListens(countingClient(), u.id, "lastfm", listens().map((l) => ({ ...l, plays: 4 })))
+      const reads = kit.requests.filter((r) => r.table === "listened_artists" && r.method === "GET")
+      expect(reads.map((r) => r.query.includes("id=gt."))).toEqual([false, true])
+      expect(kit.counts("listened_artists")["listened_artists POST"]).toBeUndefined() // none re-inserted
+      expect(await byCount()).toEqual({ 3: 0, 4: 1100 })
+    })
+
+    it("a failed second page throws after the first page's rows, and writes nothing", async () => {
+      await saveListens(countingClient(), u.id, "lastfm", listens())
+      const err = vi.spyOn(console, "error").mockImplementation(() => {})
+      kit.failing({ table: "listened_artists", method: "GET", has: "id=gt." })
+      await expect(saveListens(countingClient(), u.id, "lastfm", listens().map((l) => ({ ...l, plays: 4 })))).rejects.toThrow("Batch select error")
+      expect(err).toHaveBeenCalledWith("[history] page read failed after 1000 rows: injected failure")
+      expect(await byCount()).toEqual({ 3: 1100, 4: 0 })
+    })
   })
 
   it("a failed play_count write is logged, not thrown", async () => {
