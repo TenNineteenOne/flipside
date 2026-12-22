@@ -100,7 +100,14 @@ export async function fetchAdjacentPool(
   if (sampled.length === 0) return null
 
   const fetchResults = await Promise.all(
-    sampled.map(async (tag) => ({ tag, names: await opts.fetchTagArtists(tag) }))
+    sampled.map(async (tag) => ({
+      tag,
+      // A tag Last.fm failed on adds no names to this pool (it is not cached); the others still do (#352).
+      names: await opts.fetchTagArtists(tag).catch((err) => {
+        console.error(`[engine] tag_fail tag="${tag}" err=${err instanceof Error ? err.message : err}`)
+        return [] as string[]
+      }),
+    }))
   )
   const nameToTag = new Map<string, string>()
   for (const { tag, names } of fetchResults) {

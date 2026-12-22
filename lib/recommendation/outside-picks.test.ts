@@ -84,6 +84,20 @@ describe("augmentWithAdjacent", () => {
     expect(fetchedTags).not.toContain("indie-pop")
   })
 
+  it("fetchAdjacentPool: a tag that fails adds no names, the other tags still do (#352)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const resolveArtists = vi.fn(async () => new Map<string, Artist>())
+    let asked = 0
+    const fetchTagArtists = async () => {
+      if (asked++ === 0) throw new Error("lastfm tag 500")
+      return ["Survivor"]
+    }
+    const pool = await fetchAdjacentPool({ userGenres: ["indie-rock"], fetchTagArtists, resolveArtists })
+    expect(pool).not.toBeNull()
+    expect(resolveArtists).toHaveBeenCalledWith(["Survivor"])
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("tag_fail"))
+  })
+
   it("fetchAdjacentPool does not resolve names the caller already holds", async () => {
     const resolveArtists = vi.fn(async () => new Map<string, Artist>())
     await fetchAdjacentPool(

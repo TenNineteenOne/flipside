@@ -35,7 +35,7 @@ byte-identical to the pre-#175 fetchers.
 
 | Op | Endpoint | Timeout | Cache | Key missing |
 |---|---|---|---|---|
-| `tagTopArtists(tag, limit=20)` | `tag.gettopartists` (as-is, then hyphens→spaces retry on empty) | 5s | 7d; empties 12h | `[]` (negative-cached); a body with no `topartists` is a failure, not an empty tag (#284) |
+| `tagTopArtists(tag, limit=20)` | `tag.gettopartists` (as-is, then hyphens→spaces retry on empty) | 5s | 7d; empties 12h | a genuinely empty tag is `[]` (negative-cached); a failed call, or a body with no `topartists` (#284), THROWS when nothing is stored to answer from (#352): callers skip that tag for this build and log `tag_fail` |
 | `similarArtists(name)` | `artist.getSimilar&limit=50` | 8s | 7d; empties not cached | warn once, `[]`; error 6 (unknown artist) is `[]`, any other failed call with nothing stored throws (#349) |
 | `artistInfo(name)` | `artist.getInfo&autocorrect=1` | 6s | 7d; not-found (error 6) 12h; transient never | `null`, no cache read; a body with neither `artist` nor `error` is a failure, not a not-found; `{ throwOnFailure: true }` throws instead of `null` (history id and genre lookups, #284) |
 | `searchArtists(q, limit=10)` | `artist.search` | 8s | 7d; empties 12h | `[]`; a failed call with nothing stored throws (onboarding answers 503, or cached hits with `degraded`), and a body with no `artistmatches` is a failure (#284) |
@@ -57,7 +57,7 @@ the Feed uses it for every resolve batch's misses and for the seeds' / 2nd-hop s
 `ArtistEnrichment`, `LastfmArtistCandidate`).
 
 Doorway wiring lives in `lib/artist-identity/lastfm-lookup.ts`: `lastfmResolve` (getInfo as
-the name resolver; it already carries genres and popularity, so `buildEnrichArtist` was
+the name resolver, `throwOnFailure` so a failed call rejects and `resolveArtistsByName` logs `search_fail` and skips the name instead of reading it as not found (#352); it already carries genres and popularity, so `buildEnrichArtist` was
 deleted on 2026-11-22) and `mergeEnrichment` (the uncalled `pickBestMatch`/`searchAndMatchArtist` search guard was
 deleted 2026-11-12).
 

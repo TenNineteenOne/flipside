@@ -107,7 +107,11 @@ export async function resolveArtistsByName(
         : Promise.resolve(null)
 
       let resolvedArtist: Artist | null = null
-      const res = await deps.searchArtists(name)
+      // A failed lookup skips the name like a miss (nothing is written for it), but is logged as a failure (#352).
+      const res = await deps.searchArtists(name).catch((err) => {
+        console.error(`[resolve] search_fail name="${name}" err=${err instanceof Error ? err.message : err}`)
+        return [] as Artist[]
+      })
       if (res.length > 0) {
         // Plain toLowerCase, NOT artistNameKey: punctuation variants ("M.I.A." vs
         // "Mia") must go through the fuzzy guard below, not auto-accept (#175 F3).

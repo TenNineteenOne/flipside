@@ -111,7 +111,11 @@ export async function readStart(
       ? Promise.resolve([] as string[][])
       : // Default limit (20). Pre-#175 F15 a bare `.map(fn)` passed the array
       // INDEX as the limit, so genre seeds asked Last.fm for 0..4 artists.
-      Promise.all(topGenres.map((tag) => lastfm.tagTopArtists(tag))),
+      Promise.all(topGenres.map((tag) => lastfm.tagTopArtists(tag).catch((err) => {
+        // A tag Last.fm failed on seeds nothing this build (it is not cached); the others still do (#352).
+        console.error(`[engine] tag_fail tag="${tag}" err=${err instanceof Error ? err.message : err}`)
+        return [] as string[]
+      }))),
   ])
 
   console.log(

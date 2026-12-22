@@ -43,6 +43,21 @@ describe("resolveArtistsByName", () => {
     vi.spyOn(console, "log").mockImplementation(() => {})
   })
 
+  it("a search that fails skips that name (logged, nothing written) and the rest still resolve (#352)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const writes = new Map<string, Artist>()
+    const search = async (name: string): Promise<Artist[]> => {
+      if (name === "Down") throw new Error("lastfm getInfo 500")
+      return [artist(`id-${name}`, name)]
+    }
+    const r = await resolveArtistsByName(["Down", "Fine"], makeDeps({ search, cacheWrites: writes }))
+    expect([...r.resolved.keys()]).toEqual(["Fine"])
+    expect(r.searchOk).toBe(1)
+    expect(r.searchFail).toBe(1)
+    expect([...writes.keys()]).toEqual(["fine"])
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('search_fail name="Down"'))
+  })
+
   it("returns empty result for empty input", async () => {
     const r = await resolveArtistsByName([], makeDeps())
     expect(r.resolved.size).toBe(0)

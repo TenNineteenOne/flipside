@@ -269,10 +269,10 @@ describe("tagTopArtists hyphen→space retry", () => {
     expect(cache.rows.get("tag_top:zzznotarealtag:30")?.payload).toEqual([])
   })
 
-  it("a transient failure of the primary spelling returns [] and is NOT cached", async () => {
+  it("a transient failure of the primary spelling throws (failed is not empty) and is NOT cached", async () => {
     const { fn } = fakeFetch(new Response("rate limited", { status: 429 }))
     const { lf, cache } = make(fn)
-    expect(await lf.tagTopArtists("post-punk", 30)).toEqual([])
+    await expect(lf.tagTopArtists("post-punk", 30)).rejects.toThrow("429")
     expect(cache.rows.size).toBe(0)
   })
 
@@ -326,7 +326,7 @@ describe("a changed answer shape is not 'not found' (#284)", () => {
   it("tag top artists: a body with no topartists is not cached as an empty tag", async () => {
     const { fn } = fakeFetch(json({ unexpected: true }))
     const { lf, cache } = make(fn)
-    expect(await lf.tagTopArtists(uniq("shape"), 30)).toEqual([])
+    await expect(lf.tagTopArtists(uniq("shape"), 30)).rejects.toThrow("unexpected shape")
     expect(cache.rows.size).toBe(0)
   })
 
@@ -353,10 +353,10 @@ describe("a changed answer shape is not 'not found' (#284)", () => {
 })
 
 describe("tagTopArtists error body", () => {
-  it("an error body with HTTP 200 is transient: [] and NOT cached", async () => {
+  it("an error body with HTTP 200 is transient: it throws and is NOT cached", async () => {
     const { fn } = fakeFetch(json({ error: 29, message: "Rate limit exceeded" }))
     const { lf, cache } = make(fn)
-    expect(await lf.tagTopArtists(uniq("ratelimited"), 30)).toEqual([])
+    await expect(lf.tagTopArtists(uniq("ratelimited"), 30)).rejects.toThrow("error 29")
     expect(cache.rows.size).toBe(0)
   })
 })
