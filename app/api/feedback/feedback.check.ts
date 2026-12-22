@@ -35,7 +35,9 @@ it("a DELETE that names the signal the device showed leaves a newer verdict from
   const url = `/api/feedback/${u.ids.a}`
   await call(POST, "POST", "/api/feedback", { artistId: u.ids.a, signal: "thumbs_up" })
   await call(POST, "POST", "/api/feedback", { artistId: u.ids.a, signal: "thumbs_down" }) // the other device passed
-  expect((await call(DELETE, "DELETE", `${url}?signal=thumbs_up`, undefined, { artistId: u.ids.a })).status).toBe(409)
+  const refused = await call(DELETE, "DELETE", `${url}?signal=thumbs_up`, undefined, { artistId: u.ids.a })
+  expect(refused.status).toBe(409)
+  expect((refused.body as { signal: string }).signal).toBe("thumbs_down") // what the server holds, so the device can show it
   expect(await live(u.id)).toEqual(["thumbs_down"])
   // The same device un-likes what it really showed: the row goes.
   expect((await call(DELETE, "DELETE", `${url}?signal=thumbs_down`, undefined, { artistId: u.ids.a })).status).toBe(204)
