@@ -38,9 +38,12 @@ export function createRegenerate<A extends { id: string }>(d: RegenerateDeps<A>)
   return async function regenerate(requestChoice: RegenChoice): Promise<void> {
     const before = d.shownIds()
     const r = await d.requestMore({ replace: true, lost: requestChoice === "both" ? LOST_BOTH : undefined })
-    // Left the Feed meanwhile: the playlist part of the choice still holds.
-    if (requestChoice === "both" && r?.ok && !d.alive()) d.sendPlaylist()
-    if (r === null || !d.alive()) return
+    // Left the Feed meanwhile (during the request or the list read): the playlist part of the choice still holds.
+    const left = () => {
+      if (requestChoice === "both" && r?.ok) d.sendPlaylist()
+    }
+    if (r === null) return
+    if (!d.alive()) return left()
     if (r.kind === "unauthorized") return d.signIn()
     // Nothing new: the server kept the old queue, so keep what is on screen too, rated cards included.
     if (r.kind === "empty") {
@@ -49,7 +52,7 @@ export function createRegenerate<A extends { id: string }>(d: RegenerateDeps<A>)
     }
     if (!r.ok && r.status !== 0) return
     const list = await d.fetchList()
-    if (!d.alive()) return
+    if (!d.alive()) return left()
     const fresh = list ?? []
     const known = new Set(before)
     const rated = new Set(d.ratedIds())

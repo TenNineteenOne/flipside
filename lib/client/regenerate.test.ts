@@ -116,4 +116,12 @@ describe("regenerate", () => {
     await g.run()
     expect(g.calls).toEqual(["swap n1,r1", "refresh"])
   })
+
+  it("'both' and the Feed left while the list is read: the playlist is still sent", async () => {
+    let alive = true
+    const f = feed(READY, [art("n1")])
+    const d = { ...f.d, alive: () => alive, fetchList: vi.fn(async () => { alive = false; return [art("n1")] }) }
+    await createRegenerate(d)("both")
+    expect(f.calls).toEqual(["playlist server"])
+  })
 })
