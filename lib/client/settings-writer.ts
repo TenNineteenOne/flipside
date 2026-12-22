@@ -70,3 +70,10 @@ export function createSettingsWriter(initial: Iterable<[string, unknown]> = []):
     },
   }
 }
+
+/** Closing the tab runs no unmount: send waiting values (keepalive) on `pagehide`. Returns the stop function. */
+export function flushOnPageHide(writer: SettingsWriter, page: EventTarget): () => void {
+  const send = () => writer.flush(undefined, true)
+  page.addEventListener("pagehide", send)
+  return () => page.removeEventListener("pagehide", send)
+}

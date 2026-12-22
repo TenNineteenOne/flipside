@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
-import { createSettingsWriter } from "./settings-writer"
+import { createSettingsWriter, flushOnPageHide } from "./settings-writer"
 
 afterEach(() => { vi.useRealTimers() })
 
@@ -171,5 +171,22 @@ describe("createSettingsWriter", () => {
     w.flush("fameLevel")
     await vi.advanceTimersByTimeAsync(0)
     expect(log).toEqual(["send fame"])
+  })
+
+  it("closing the tab (pagehide) sends a value still inside its debounce, with keepalive; after stopping, nothing is sent (#349)", async () => {
+    vi.useFakeTimers()
+    const log: string[] = []
+    const w = createSettingsWriter()
+    const page = new EventTarget()
+    const stop = flushOnPageHide(w, page)
+    void w.set("fameLevel", 2, ok(log, "fame"), 400)
+    page.dispatchEvent(new Event("pagehide"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toEqual(["send fame keepalive"])
+    stop()
+    void w.set("fameLevel", 3, ok(log, "fame 3"), 400)
+    page.dispatchEvent(new Event("pagehide"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toHaveLength(1)
   })
 })

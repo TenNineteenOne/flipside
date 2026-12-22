@@ -1,7 +1,7 @@
 "use client"
 
 import { createContext, createElement, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
-import { createSettingsWriter, type SettingsWriter } from "@/lib/client/settings-writer"
+import { createSettingsWriter, flushOnPageHide, type SettingsWriter } from "@/lib/client/settings-writer"
 import { useRefreshOnLeave } from "@/lib/hooks/use-refresh-on-leave"
 
 const SettingsWriterContext = createContext<SettingsWriter | null>(null)
@@ -13,7 +13,10 @@ const SettingsWriterContext = createContext<SettingsWriter | null>(null)
  */
 export function SettingsWriterProvider({ initial, children }: { initial?: Iterable<[string, unknown]>; children: ReactNode }) {
   const [writer] = useState(() => createSettingsWriter(initial))
-  useEffect(() => () => writer.flush(undefined, true), [writer])
+  useEffect(() => {
+    const stop = flushOnPageHide(writer, window)
+    return () => { stop(); writer.flush(undefined, true) }
+  }, [writer])
   useRefreshOnLeave(useSyncExternalStore(writer.store.subscribe, writer.store.snapshot, writer.store.snapshot))
   return createElement(SettingsWriterContext.Provider, { value: writer }, children)
 }
@@ -22,7 +25,11 @@ export function SettingsWriterProvider({ initial, children }: { initial?: Iterab
 export function useSettingsWriter(): SettingsWriter {
   const shared = useContext(SettingsWriterContext)
   const [own] = useState(() => (shared ? null : createSettingsWriter()))
-  return shared ?? own!
+  const writer = shared ?? own!
+  // Under Settings the provider does this. Elsewhere (the Feed's strip) a cached Settings page must not show the old value (#349).
+  const snapshot = useSyncExternalStore(writer.store.subscribe, writer.store.snapshot, writer.store.snapshot)
+  useRefreshOnLeave(shared ? null : snapshot)
+  return writer
 }
 
 /** The shown value of one setting: the writer's, else `initial` (nothing set yet, or rolled back to it). */
