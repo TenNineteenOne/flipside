@@ -198,6 +198,16 @@ describe("save", () => {
     expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/saves", "POST /api/feedback", "DELETE /api/feedback/a"])
   })
 
+  it("Save, Like, Undo before the save answers: Undo only removes the like (the save stamps seen_at)", async () => {
+    const f = feed()
+    f.c.save(f.input(), artist("a"))
+    f.tick(1000)
+    f.judge("a", "thumbs_up")
+    f.c.undoLast()
+    for (let i = 0; i < 6; i++) { await flush(); f.net.calls.forEach((x) => x.resolve(true)) }
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/saves", "POST /api/feedback", "DELETE /api/feedback/a"])
+  })
+
   it("without a save, Undo of a Like also clears seen_at (DELETE dismiss)", async () => {
     const f = feed()
     f.judge("a", "thumbs_up")
@@ -218,7 +228,8 @@ describe("save", () => {
     f.net.calls[0].resolve(false)
     await flush()
     expect(f.shown.size).toBe(0)
-    expect(markSeen).not.toHaveBeenCalled()
+    // The tap marked the artist seen and the failure took it back: a Like then Undo clears seen_at again.
+    expect(markSeen.mock.calls).toEqual([["a"], ["a", false]])
   })
 
   it("an unsave says so and marks nothing seen", async () => {

@@ -144,10 +144,12 @@ export interface ArtistFeedback {
    */
   setSignal(artistId: string, signal: Signal): Promise<boolean>
   /**
-   * Tell the controller that seen_at was stamped outside it while the artist
-   * shows as undecided (a save: POST /api/saves), so `restore` leaves it stamped.
+   * Tell the controller that seen_at is (about to be) stamped outside it while the artist
+   * shows as undecided (a save: POST /api/saves), so `restore` leaves it stamped. Called at the
+   * tap, not when the save answers, so an Undo before then still reads it; `seen` false takes it
+   * back when the save failed.
    */
-  markSeen(artistId: string): void
+  markSeen(artistId: string, seen?: boolean): void
   /**
    * Unconditionally DELETE the artist's feedback. Not optimistic: the signal
    * clears only once the server confirms (History keeps the row until then).
@@ -226,7 +228,7 @@ export function createArtistFeedback({
 
   return {
     store,
-    markSeen: (artistId) => void seenBefore.add(artistId),
+    markSeen: (artistId, seen = true) => void (seen ? seenBefore.add(artistId) : seenBefore.delete(artistId)),
 
     async setSignal(artistId, signal) {
       if (classifyFeedbackOp(signal, store.get(artistId)) === "delete") {
