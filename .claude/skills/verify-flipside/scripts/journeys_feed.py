@@ -764,7 +764,7 @@ def feed_offline():
         head = p.locator(".ev-wander-ctl").get_by_role("button", name="Regenerate")
         head.click()
         p.get_by_role("dialog").get_by_role("button", name="Yes, regenerate").click()
-        r.until(r.toasts, lambda t: "Failed to fetch" in t, "a failed Regenerate says so (in the browser's own words)")
+        r.until(r.toasts, lambda t: "Lost the connection. Looking for your new Feed." in t, "a failed Regenerate says so, in plain words")
         r.until(lambda: head.get_attribute("aria-disabled"), None, "its button is usable again")
         r.expect(rows() == FEED, f"every card is still there: {rows()}")
         r.focus("ev-wander-ctl > Regenerate", "after the failure")
@@ -808,4 +808,43 @@ def feed_offline():
         return r.done([*failed, "POST feedback The Smiths thumbs_up", "DELETE feedback/The Smiths", "DELETE feedback/The Smiths", GENERATE], allow=(OFFLINE, POLL_500))
 
 
-FEED_JOURNEYS = {"feed-phone": feed_phone, "feed-tablet": feed_tablet, "feed-keys": feed_keys, "feed-offline": feed_offline}
+def feed_regenerate_edges():
+    """Regenerate when the answer is lost on the way (the server finished) and when it finds nothing: plain words, the new Feed picked up, rated cards kept (features/feed.md)."""
+    with F(f"feed-regen-edges-{STAMP}") as r:
+        p = r.page
+        r.open_feed("regen")
+        rows = lambda: p.locator(jp.QUEUE).evaluate_all("els => els.map(e => e.getAttribute('aria-label').slice(7))")
+        pane = p.get_by_role("region", name="Selected artist")
+        head = p.locator(".ev-wander-ctl").get_by_role("button", name="Regenerate")
+        generate = "**/api/recommendations/generate*"
+
+        # The request reaches the server and it finishes, but the answer never comes back: no "Failed to fetch", and the new Feed shows without a reload.
+        def lost(route):
+            route.fetch()
+            route.abort("connectionreset")
+        p.route(generate, lost)
+        head.click()
+        r.rebuild(FEED, rows, 12)
+        r.until(r.toasts, lambda t: "Lost the connection. Looking for your new Feed." in t and not any("Failed to fetch" in x for x in t), "a lost answer says so in plain words")
+        r.until(lambda: head.get_attribute("aria-disabled"), None, "its button is usable again")
+        p.unroute(generate, lost)
+
+        # Nothing new: the server keeps the old queue, so the Feed keeps every card, the rated one too, and says so.
+        r.ready()
+        pane.get_by_role("button", name="More like this", exact=True).click()
+        liked = lambda: p.locator(".ev-row[data-liked] .ev-row-name-t").all_inner_texts()
+        r.until(liked, lambda v: len(v) == 1, "one card is rated")
+        before = rows()
+        empty = lambda route: route.fulfill(status=200, content_type="application/json", body='{"success":true,"count":0,"pending":false}') if route.request.method == "POST" else route.fallback()
+        p.route(generate, empty)
+        head.click()
+        p.get_by_role("dialog").get_by_role("button", name="Yes, regenerate").click()
+        r.until(r.toasts, lambda t: "No new artists found. Try adding genres or artists in Settings." in t, "a Regenerate that finds nothing says so")
+        r.expect(rows() == before and len(liked()) == 1, f"every card is still there, the rated one too: {rows()}")
+        r.shot("regen-empty")
+        p.unroute(generate, empty)
+        first = before[0]
+        return r.done([GENERATE, f"POST feedback {first} thumbs_up", GENERATE], allow=("net::ERR_CONNECTION_RESET",))
+
+
+FEED_JOURNEYS = {"feed-phone": feed_phone, "feed-tablet": feed_tablet, "feed-keys": feed_keys, "feed-offline": feed_offline, "feed-regenerate-edges": feed_regenerate_edges}

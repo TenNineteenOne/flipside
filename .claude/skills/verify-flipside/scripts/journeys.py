@@ -643,7 +643,17 @@ def back_after_change():
         r.seed(name, "saved")
         genres = lambda: r.sql(f"select selected_genres from users where id = '{u}'")
         nav = p.get_by_role("navigation", name="Main")
-        leave = lambda: (nav.get_by_role("link", name=re.compile("^Feed")).first.click(), p.wait_for_url(at("/feed")))
+        # Server renders of /feed that leaving asks for (not prefetches).
+        feed_renders = []
+        p.on("request", lambda q: feed_renders.append(q.url) if re.search(r"/feed\?_rsc=", q.url) and "next-router-prefetch" not in q.headers else None)
+
+        def leave():
+            feed_renders.clear()
+            nav.get_by_role("link", name=re.compile("^Feed")).first.click()
+            p.wait_for_url(at("/feed"))
+            p.wait_for_timeout(1500)
+            # Known: 2 (the visit's own, and useRefreshOnLeave's router.refresh() from the unmount, which lands on the next page). Recorded, not asserted.
+            r.note("feed renders asked for on leaving", str(len(feed_renders)))
 
         def pick(genre):
             p.get_by_placeholder("Search genres").fill(genre)
