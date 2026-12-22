@@ -9,9 +9,9 @@ vi.mock("@/lib/history/ingest", () => ({
   resolveListens: (...a: unknown[]) => resolveListens(...a),
 }))
 vi.mock("@/lib/crypto/username", () => ({
-  decryptUsername: (s: string) => {
-    if (s.startsWith("bad")) throw new Error("no key")
-    return s.replace("enc:", "")
+  decryptUsername: (s: string | null) => {
+    if (s?.startsWith("bad")) throw new Error("no key")
+    return s?.replace("enc:", "") ?? null
   },
 }))
 const lastfmPlays = vi.fn()
