@@ -1,13 +1,14 @@
 /**
- * In-memory Supabase fake for the recommendation-pipeline integration tests.
+ * The one in-memory Supabase fake (unit tests). Use it only where tables are INPUT: rows the code reads to score,
+ * choose or answer. It knows no unique key, foreign key, trigger or RPC body, so a test that asserts what is written,
+ * or how a database error is answered, is a database check (`*.check.ts` through lib/feed-queue/check-kit.ts).
  *
  * NOT a general-purpose Supabase mock — it implements exactly the chainable
- * query surface the orchestrator (`buildRecommendations`) and its helpers
- * exercise:
+ * query surface its callers exercise:
  *
  *   .from(table)
  *     .select(cols)  — columns are ignored, except seed_artists' embedded `artists(name)` (see below)
- *       [.eq/.is/.not/.gt/.lt/.gte/.in/.or/.order/.limit/.range][.maybeSingle/.single]
+ *       [.eq/.is/.not/.gt/.lt/.gte/.in/.or/.order(nullsFirst)/.limit/.range][.maybeSingle/.single]
  *     .insert(row | rows)[.select(cols).single()]
  *     .upsert(rows, { onConflict, ignoreDuplicates })
  *     .update(patch).eq(col, val)[.in/.lt]
@@ -64,7 +65,7 @@ export function createFakeSupabase(
     let ignoreDuplicates = false
     let single = false
     let maybeSingle = false
-    const orderSpecs: Array<{ col: string; ascending: boolean }> = []
+    const orderSpecs: Array<{ col: string; ascending: boolean; nullsFirst: boolean }> = []
     let limitN: number | null = null
     let rangeSpec: [number, number] | null = null
     let inVals: unknown[] | undefined
@@ -74,10 +75,11 @@ export function createFakeSupabase(
       let rows = ensure(table).filter((r) => filters.every((f) => f(r)))
       if (orderSpecs.length) {
         rows = [...rows].sort((a, b) => {
-          for (const { col, ascending } of orderSpecs) {
+          for (const { col, ascending, nullsFirst } of orderSpecs) {
             const av = a[col]
             const bv = b[col]
             if (av === bv) continue
+            if (av == null || bv == null) return (av == null) === nullsFirst ? -1 : 1
             return (av < bv ? -1 : 1) * (ascending ? 1 : -1)
           }
           return 0
@@ -213,13 +215,15 @@ export function createFakeSupabase(
         filters.push((r) => s.has(r[col]))
         return q
       },
-      // PostgREST `or` filter — supports `col.is.null` and `col.{eq,lt,gt}.value` terms.
+      // PostgREST `or` filter — supports `col.is.null`, `col.not.is.null` and `col.{eq,lt,gt}.value` terms.
       or(expr: string) {
         const terms = expr.split(",").map((term) => {
           const [col, cmp, ...rest] = term.split(".")
           const val = rest.join(".")
           return (r: Row) =>
-            cmp === "is" && val === "null"
+            cmp === "not" && val === "is.null"
+              ? r[col] != null
+              : cmp === "is" && val === "null"
               ? r[col] == null
               : r[col] != null &&
                 (cmp === "eq" ? String(r[col]) === val : cmp === "lt" ? r[col] < val : cmp === "gt" ? r[col] > val : false)
@@ -227,8 +231,8 @@ export function createFakeSupabase(
         filters.push((r) => terms.some((f) => f(r)))
         return q
       },
-      order(col: string, opts: { ascending: boolean }) {
-        orderSpecs.push({ col, ascending: opts.ascending })
+      order(col: string, opts: { ascending: boolean; nullsFirst?: boolean }) {
+        orderSpecs.push({ col, ascending: opts.ascending, nullsFirst: opts.nullsFirst ?? !opts.ascending }) // Postgres's default
         return q
       },
       limit(n: number) {

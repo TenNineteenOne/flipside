@@ -1,6 +1,6 @@
 ---
 title: Infra & Ops
-updated: 2026-12-21
+updated: 2026-12-22
 related: [[auth-and-session]], [[api-routes]], [[data-model]]
 ---
 
@@ -84,7 +84,14 @@ by request-count, not wall-clock.
 
 ## Tests & build
 `vitest` (`npm test`), `next build`, `eslint`. `npm run build` is `vitest run && next build`,
-so a failing test blocks a Vercel deploy. Genre/cache scripts via `npx tsx` (see
+so a failing test blocks a Vercel deploy.
+
+Anything that asserts persistence (what lands in a table, a unique/foreign key, a trigger, an RPC body, how a
+database error is answered) is a database check, `*.check.ts`, run by `fv test` inside `npm run check` against the
+verify stack's own local Supabase (`lib/feed-queue/check-kit.ts`). `npm test` never collects them, so it needs no
+database, and it does not test persistence. The one in-memory fake,
+`lib/recommendation/__fixtures__/fake-supabase.ts`, is for unit tests where tables are only input. Recorded results
+(`lib/feed-queue/recorded/`) keep outcomes; a request count is asserted only where the count is the promise. Genre/cache scripts via `npx tsx` (see
 [[genre-system]]).
 
 The static design mockups moved from `public/mockups/` to `docs/archive/mockups/` on

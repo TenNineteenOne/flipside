@@ -12,7 +12,7 @@ artists, and can sync listening history from Last.fm or stats.fm.
 npm install
 cp .env.example .env.local   # then fill in the values; comments in the file explain each
 npm run dev                  # http://localhost:3000
-npm test                     # vitest; needs no env vars or network
+npm test                     # vitest; needs no env vars or network (database checks: npm run check)
 ```
 
 `npm run build` runs the tests first and stops if any fail. Vercel uses the same command, so

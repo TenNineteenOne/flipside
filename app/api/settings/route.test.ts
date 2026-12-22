@@ -1,8 +1,8 @@
 /** #175 S8: non-string usernames get the route's 400, not a 500 from `.trim()`. What a patch saves is checked in settings.check.ts. */
 import { describe, it, expect, vi } from "vitest"
-import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
+import { createFakeSupabase } from "@/lib/recommendation/__fixtures__/fake-supabase"
 
-vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => createRouteFakeDb({ users: [{ id: "u1" }] }).client }))
+vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => createFakeSupabase({ users: [{ id: "u1" }] }).client }))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })) }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("@/lib/history/pull", () => ({ pullHistory: vi.fn() }))

@@ -1,6 +1,6 @@
 /** What a pull writes is checked in pull.check.ts; here: the stats.fm request, the connect wait, and which sources the nightly refresh picks. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
+import { createFakeSupabase } from "@/lib/recommendation/__fixtures__/fake-supabase"
 import { SourceError } from "./source-status"
 
 const saveListens = vi.fn(async (..._a: unknown[]) => {})
@@ -27,7 +27,7 @@ import { pullHistory, refreshStaleHistories, type PullTrigger } from "./pull"
 
 const DAY = 86_400_000
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
-let db: ReturnType<typeof createRouteFakeDb>
+let db: ReturnType<typeof createFakeSupabase>
 const user = () => db.tables.users[0]
 
 const statsfm = (status: number, lifetime: unknown[], months: unknown[] | number = [], year: unknown[] | number = []) =>
@@ -47,7 +47,7 @@ const pull = async (stored = "enc:me", trigger: PullTrigger = "sync") => {
 }
 
 beforeEach(() => {
-  db = createRouteFakeDb({ users: [{ id: "u1", lastfm_username: null, statsfm_username: "enc:me", lastfm_taste: null, statsfm_taste: null, last_accumulated_statsfm_at: null, last_accumulated_lastfm_at: null }] })
+  db = createFakeSupabase({ users: [{ id: "u1", lastfm_username: null, statsfm_username: "enc:me", lastfm_taste: null, statsfm_taste: null, last_accumulated_statsfm_at: null, last_accumulated_lastfm_at: null }] })
   saveListens.mockClear()
   resolveListens.mockClear()
   afters.length = 0
@@ -102,7 +102,7 @@ describe("pullHistory on connect", () => {
 describe("refreshStaleHistories", () => {
   const u = (id: string, o: object) => ({ id, lastfm_username: null, statsfm_username: null, lastfm_taste: null, statsfm_taste: null, last_accumulated_lastfm_at: null, last_accumulated_statsfm_at: null, ...o })
   const run = (users: object[], stopAt = Date.now() + 60_000) => {
-    db = createRouteFakeDb({ users: users as never })
+    db = createFakeSupabase({ users: users as never })
     lastfmPlays.mockImplementation(async (name: string) => {
       if (name === "gone") throw new SourceError("not_found", "x")
       return [{ name: "Fav", plays: 400 }]

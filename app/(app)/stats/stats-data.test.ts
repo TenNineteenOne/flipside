@@ -1,6 +1,6 @@
 /** #175: /stats reads artist metadata from `artists`, and Discovered never shrinks. Chunking and failed reads: stats-data.check.ts. */
 import { describe, it, expect } from "vitest"
-import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
+import { createFakeSupabase } from "@/lib/recommendation/__fixtures__/fake-supabase"
 import { loadStats } from "./stats-data"
 
 const art = (id: string, name: string, genres: string[], popularity: number | null = 50) => ({ id, name, name_lower: name.toLowerCase(), genres, popularity })
@@ -8,7 +8,7 @@ const fb = (artist_id: string, signal: string, deleted_at: string | null = null,
 
 describe("loadStats", () => {
   it("assembles from artists by id, even with no recommendation_cache rows (pruned)", async () => {
-    const db = createRouteFakeDb({
+    const db = createFakeSupabase({
       artists: [art("a1", "Alpha", ["indie", "rock"], 30), art("a2", "Beta", ["indie"], null), art("a3", "Gamma", ["jazz"], 70), art("a4", "Delta", ["pop"])],
       feedback: [fb("a1", "thumbs_up"), fb("a2", "thumbs_up"), fb("a3", "thumbs_up"), fb("a4", "thumbs_down"), fb("a1", "thumbs_up", null, "u2")],
       saves: [{ id: "s1", user_id: "u1", artist_id: "a3" }],
@@ -27,7 +27,7 @@ describe("loadStats", () => {
   })
 
   it("Discovered = distinct seen cache rows ∪ all feedback (incl. un-thumbed) ∪ saves", async () => {
-    const db = createRouteFakeDb({
+    const db = createFakeSupabase({
       artists: [],
       recommendation_cache: [
         { id: "r1", user_id: "u1", artist_id: "a1", seen_at: "2026-10-01T00:00:00Z" },

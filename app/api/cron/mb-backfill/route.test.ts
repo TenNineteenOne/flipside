@@ -1,9 +1,9 @@
 /** Which artists the MusicBrainz backfill tries, and in what order. What it writes to artists is checked in mb-backfill.check.ts. */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
+import { createFakeSupabase } from "@/lib/recommendation/__fixtures__/fake-supabase"
 import type { MbExternalIds } from "@/lib/artist-identity/musicbrainz"
 
-let db: ReturnType<typeof createRouteFakeDb>
+let db: ReturnType<typeof createFakeSupabase>
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => db.client }))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn() }))
 
@@ -47,7 +47,7 @@ describe("GET /api/cron/mb-backfill (#250)", () => {
   })
 
   it("tries Feed artists, then saved and liked, then never tried, then the oldest retries", async () => {
-    db = createRouteFakeDb({
+    db = createFakeSupabase({
       artists: [
         row("retry-new", "retry-new", { mbid_attempted_at: ago(20) }),
         row("retry-old", "retry-old", { mbid_attempted_at: ago(40) }),
@@ -75,7 +75,7 @@ describe("GET /api/cron/mb-backfill (#250)", () => {
   })
 
   it.each(["users", "recommendation_cache", "saves", "feedback"])("a failed read of %s is logged, and the run goes on", async (table) => {
-    db = createRouteFakeDb({ artists: [row("a", "never")] }, { [table]: "select" })
+    db = createFakeSupabase({ artists: [row("a", "never")] }, { fail: { [table]: () => true } })
     const log = vi.spyOn(console, "error").mockImplementation(() => {})
     expect((await call()).status).toBe(200)
     const lines = log.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith("[mb-backfill]"))
@@ -85,7 +85,7 @@ describe("GET /api/cron/mb-backfill (#250)", () => {
   })
 
   it("caps a run at 240, visible artists included", async () => {
-    db = createRouteFakeDb({
+    db = createFakeSupabase({
       artists: Array.from({ length: 250 }, (_, i) => row(`a${i}`, `a${i}`)),
       saves: [{ id: "s", artist_id: "a249" }],
     })
@@ -97,7 +97,7 @@ describe("GET /api/cron/mb-backfill (#250)", () => {
 
   it("orders a tier across its URL-sized chunks", async () => {
     const artists = Array.from({ length: 450 }, (_, i) => row(`a${i}`, `a${i}`, { mbid_attempted_at: ago(i === 449 ? 90 : 20) }))
-    db = createRouteFakeDb({ artists, saves: artists.map((a) => ({ id: `s-${a.id}`, artist_id: a.id })) })
+    db = createFakeSupabase({ artists, saves: artists.map((a) => ({ id: `s-${a.id}`, artist_id: a.id })) })
 
     await call()
 
@@ -106,7 +106,7 @@ describe("GET /api/cron/mb-backfill (#250)", () => {
   })
 
   it("starts no artist once the time budget is spent", async () => {
-    db = createRouteFakeDb({ artists: [row("a", "a"), row("b", "b")] })
+    db = createFakeSupabase({ artists: [row("a", "a"), row("b", "b")] })
     const real = Date.now()
     const clock = vi.spyOn(Date, "now").mockImplementation(() => real + (mb.searched.length ? 241_000 : 0))
 
