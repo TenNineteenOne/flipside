@@ -189,7 +189,7 @@ async function finishPull(
     }
     // Also the check that the username is still the one this pull was for.
     if (!(await save(taste))) return
-    await resolveListens(supabase, userId, source)
+    await resolveListens(supabase, userId)
   } catch (err) {
     console.error(`[history] finish failed source=${source} userId=${userId} err="${err instanceof Error ? err.message : err}"`)
   }
