@@ -41,7 +41,9 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
   const { popularityCurve, undergroundMode } = fameToEngine(user.fame_level)
   const queue = new FeedQueue(supabase, user.id)
   const genStart = Date.now()
-  const build = await buildRecommendations({ userId: user.id, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode })
+  // A replacing build in an outage must not swap a queue they have for a cold-start Feed (#349).
+  const keepQueue = mode !== "append" && (await queue.hasLive())
+  const build = await buildRecommendations({ userId: user.id, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode, keepQueue })
   // Only if this build wrote or re-queued something, so a failed or empty build never leaves the user with nothing.
   // Every row the build wrote carries created_at >= genStart.
   const replaced = mode === "replace now" && (build.count > 0 || (build.requeued ?? 0) > 0) ? await queue.replaceNow(genStart) : null

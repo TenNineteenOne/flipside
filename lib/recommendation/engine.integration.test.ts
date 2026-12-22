@@ -433,13 +433,36 @@ describe("buildRecommendations — cold start", () => {
     expect(cacheRows().length).toBeGreaterThan(0)
   })
 
-  it("every genre tag failing, with nothing else to start from, is an outage and not a generic cold-start Feed (#352)", async () => {
+  it("every genre tag failing, with nothing else to start from, is an outage and not a generic cold-start Feed over a queue they have (#352, #349)", async () => {
     seed({ users: [{ id: "u1", selected_genres: ["indie-rock", "jazz"] }] })
     vi.spyOn(console, "error").mockImplementation(() => {})
     lf.tags = () => { throw new Error("lastfm tag 500") }
     vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => similarRefs([`${name}-x`, `${name}-y`])) // cold start would build
-    const result = await buildRecommendations(baseInput())
+    const result = await buildRecommendations({ ...baseInput(), keepQueue: true })
     expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
+    expect(cacheRows()).toHaveLength(0)
+  })
+
+  it("the same outage for someone with nothing queued still builds the cold-start Feed (#349)", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock", "jazz"] }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.tags = () => { throw new Error("lastfm tag 500") }
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => similarRefs([`${name}-x`, `${name}-y`]))
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(result.sourceDown).toBeFalsy()
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+
+  it("the user's own seeds failing during an outage does not swap an existing queue for the cold-start Feed (#349)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      if (name === "SeedA") throw new Error("lastfm getSimilar 500")
+      return similarRefs([`${name}-x`, `${name}-y`])
+    })
+    const result = await buildRecommendations({ ...baseInput(), keepQueue: true })
+    expect(result).toMatchObject({ count: 0, sourceDown: true })
     expect(cacheRows()).toHaveLength(0)
   })
 

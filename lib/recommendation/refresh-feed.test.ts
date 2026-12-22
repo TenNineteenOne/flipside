@@ -7,15 +7,21 @@ const engine = vi.hoisted(() => ({
   finish: null as null | ((signal?: AbortSignal) => Promise<void>),
   /** Fake time the blocking part (tier 1, soften runs) takes inside buildFeed. */
   blockingMs: 0,
+  inputs: [] as unknown[],
+  count: 5,
+  sourceDown: false,
+  /** Whether the queue holds cards. */
+  live: true,
   /** What "replace if full" answers. */
   full: true,
 }))
 
 vi.mock("@/lib/recommendation/engine", () => ({
-  buildRecommendations: async () => (vi.advanceTimersByTime(engine.blockingMs), { count: 5, pending: true, metrics: {}, finish: (signal?: AbortSignal) => engine.finish!(signal) }),
+  buildRecommendations: async (input: unknown) => (engine.inputs.push(input), vi.advanceTimersByTime(engine.blockingMs), { count: engine.count, sourceDown: engine.sourceDown, pending: true, metrics: {}, finish: (signal?: AbortSignal) => engine.finish!(signal) }),
 }))
 vi.mock("@/lib/feed-queue", () => ({
   FeedQueue: class {
+    async hasLive() { return engine.live }
     async replaceNow() { return { settle: async () => void events.push("settle") } }
     async replaceIfFull() { events.push("replaceIfFull"); return engine.full }
     async paint() { events.push("paint"); return null }
@@ -32,6 +38,10 @@ beforeEach(() => {
   events.length = 0
   engine.blockingMs = 0
   engine.full = true
+  engine.live = true
+  engine.inputs.length = 0
+  engine.count = 5
+  engine.sourceDown = false
   vi.useFakeTimers()
   vi.spyOn(console, "error").mockImplementation(() => {})
 })
@@ -119,5 +129,25 @@ describe("regenerateFeed (the weekly Feed job)", () => {
     const result = regenerateFeed(db, "u1", 2, Date.now() + 60_000)
     await vi.advanceTimersByTimeAsync(80_000)
     expect(await result).toBe("thin")
+  })
+})
+
+describe("buildFeed and outages (#349)", () => {
+  it("a replacing build over a queue that has cards asks the engine to keep it; an append build, or an empty queue, does not", async () => {
+    engine.finish = async () => {}
+    await buildFeed(db, user, "replace now")
+    await buildFeed(db, user, "replace if full")
+    await buildFeed(db, user, "append")
+    engine.live = false
+    await buildFeed(db, user, "replace now")
+    expect(engine.inputs.map((i) => (i as { keepQueue: boolean }).keepQueue)).toEqual([true, true, false, false])
+  })
+
+  it("the weekly job: an outage that left nothing is down (its claim is released), not thin (#349)", async () => {
+    engine.finish = async () => {}
+    engine.full = false
+    engine.count = 0
+    engine.sourceDown = true
+    expect(await regenerateFeed(db, "u1", 2)).toBe("down")
   })
 })

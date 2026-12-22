@@ -4,6 +4,8 @@ export interface RecommendationInput {
   userId: string        // Supabase UUID
   playThreshold: number // FEED_PLAY_THRESHOLD (fixed since #205; users.play_threshold is retired)
   popularityCurve: number // from users.fame_level via fameToEngine — base `k` of k^popularity scoring
+  /** The build replaces a queue the user has: during an outage it must not swap it for a cold-start Feed (#349). */
+  keepQueue?: boolean
   undergroundMode?: boolean // fame_level 0: hard pop<=50 cap + discoveryScore penalty
 }
 

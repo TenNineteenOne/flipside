@@ -239,6 +239,8 @@ export interface PipelineRun {
    * names they gave could not be looked up at all. Softening goes straight to the cold-start seeds.
    */
   seedsFailed?: boolean
+  /** A zero-card run that did find names (they were all kept out): the lookups worked, so an empty result is not an outage (#349). */
+  namesFound?: boolean
   /** Persist this run's confirm outcomes. Never throws. */
   flush: () => Promise<void>
   /**
@@ -471,10 +473,12 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     )
     discard.abort()
     // Names came back (perhaps from the cache) but not one could be looked up: Last.fm is failing.
-    const lookupsDown = resolved.resolved.size === 0 && resolved.searchFail > 0 && resolved.searchOk === 0
+    // A name list that was all misses is not an outage; a failed mint is the database failing, and fails the build (#349).
+    if (resolved.resolved.size === 0 && resolved.mintFail > 0) throw new Error(`artist rows could not be written (${resolved.mintFail} mints failed)`)
+    const lookupsDown = resolved.resolved.size === 0 && resolved.lookupFail > 0 && resolved.searchOk === 0
     // Only the cold-start seeds (often in the name cache) can still work: the user's own run goes on to them.
     const sourceDown = lookupsDown && source.endsWith('cold_start')
-    return { count: 0, sourceDown, seedsFailed: lookupsDown && !sourceDown, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, similarMs, exclusionsMs } }
+    return { count: 0, sourceDown, seedsFailed: lookupsDown && !sourceDown, namesFound: resolved.resolved.size > 0, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, similarMs, exclusionsMs } }
   }
 
   // The secondary resolve starts once the run has a pick (a zero-top run never
@@ -684,6 +688,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 export interface SoftenDeps {
   run: (opts: RunPipelineOpts) => Promise<PipelineRun>
   coldStartSeeds: () => string[]
+  /** A queue is there that this build would replace: an outage must not swap it for a cold-start Feed (#349). */
+  keepQueue?: boolean
 }
 
 /**
@@ -745,6 +751,12 @@ export async function runWithSoftening(
     r1.discard?.()
   }
 
+  // The user's own lookups failed (an outage): a cold-start Feed would replace their queue with strangers.
+  if (primary.seedsFailed && deps.keepQueue) {
+    console.error(`[engine] cold_start_withheld userId=${baseOpts.userId} outage=seeds_failed`)
+    return { ...composeResult(primary, runs), sourceDown: true }
+  }
+
   // Soften 2: cold-start fallback (curated seeds).
   console.log(`[engine] soften_cold_start userId=${baseOpts.userId}`)
   softened.coldStart = true
@@ -757,7 +769,7 @@ export async function runWithSoftening(
   })
   const result = composeResult(r3, runs, softened)
   // The user's own lookups failed, so an empty cold start says nothing about their taste: an outage, not "nothing fits" (#352).
-  if (primary.seedsFailed && !done(r3)) result.sourceDown = true
+  if (primary.seedsFailed && !done(r3) && !r3.namesFound) result.sourceDown = true
   return result
 }
 
@@ -806,11 +818,12 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
     return withGather(await runWithSoftening(makeBaseOpts({}), {
       run: runPipeline,
       coldStartSeeds: () => curatedArtists(start.passed),
+      keepQueue: input.keepQueue,
     }))
   }
 
-  if (start.tagsDown) {
-    // Last.fm failed every genre tag and nothing else seeds: a generic cold-start Feed would hide the outage (#352).
+  if (start.tagsDown && input.keepQueue) {
+    // Last.fm failed every genre tag and nothing else seeds: a generic cold-start Feed would replace the queue they have (#352, #349).
     console.error(`[engine] FAIL tags_down userId=${userId} genres=${start.genres.length}`)
     const none: PipelineRun = { count: 0, sourceDown: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs: 0 } }
     return withGather(composeResult(none, [none]))
