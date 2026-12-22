@@ -129,7 +129,7 @@ graph TD
 | `cards/` | server-side card assembly (`CardArtist`, `feed-cards.ts`) |
 | `client/` | framework-free UI controllers (feed generation, artist signals) under thin hooks in `hooks/` |
 | `history/` | Last.fm / stats.fm listening history → `pullHistory` (favourites) + `saveListens` (known artists) |
-| `metrics/api-call-counter.ts` | per-upstream live-call counters for `[gen-timing]` |
+| `metrics/api-call-counter.ts` | per-upstream live-call counters for `[gen-timing]`, per build (`withCallCounts`) |
 | `limiter.ts` | generic gate (`createLimiter`) behind the Last.fm and iTunes limiters |
 | `cooldown.ts` | atomic per-user generation cooldown claim |
 | `feed-queue/` | `FeedQueue`: the Feed's queue and saved list (see [[generation-engine]]) |

@@ -1,64 +1,44 @@
 /**
- * Process-global API call instrumentation for iTunes, Deezer, and Last.fm.
+ * API call instrumentation for iTunes, Deezer, and Last.fm.
  *
- * Counters are module-level (singleton). Concurrent generations interleave
- * their counts, which is acceptable: the per-user 30 s cooldown makes
- * concurrent same-process generations rare in practice, and these counters
- * are a measurement aid — not business logic.
+ * Counts are per build: the generate route runs each build inside
+ * `withCallCounts(counts, fn)`, and every call made in that build (and in the
+ * async work it starts, its after() continuation included) counts in that
+ * build's `counts` only, so overlapping builds no longer mix their numbers.
+ * Calls made outside any build (history sync, tests) count in one
+ * process-wide set, which `resetCalls()` zeroes. A measurement aid, not
+ * business logic.
  *
- * Last.fm counts are split per endpoint (similar / getInfo / tag / search) so
- * the gen-timing log shows exactly how many LIVE calls hit each endpoint. This
- * is the measurement gate for the Spotify-independence effort (#147): cache
- * hits must NOT increment — only the actual outbound HTTP fetch does.
- *
- * Usage pattern in a generation request:
- *   resetCalls()              // just before buildRecommendations()
- *   await buildRecommendations(...)
- *   const calls = snapshotCalls()  // just before logging gen-timing
+ * Last.fm counts are split per endpoint (similar / getInfo / tag / search /
+ * user) so the gen-timing log shows exactly how many LIVE calls hit each
+ * endpoint (#147): cache hits must NOT increment, only the outbound fetch does.
  */
+import { AsyncLocalStorage } from "node:async_hooks"
 
-let itunesCount = 0
-let deezerCount = 0
-let lastfmSimilarCount = 0
-let lastfmGetInfoCount = 0
-let lastfmTagCount = 0
-let lastfmSearchCount = 0
-let lastfmUserCount = 0
+type Key = "itunes" | "deezer" | "similar" | "getInfo" | "tag" | "search" | "user"
+export type CallCounts = Record<Key, number>
 
-/** Increment the iTunes outbound-request counter by 1. */
-export function incItunes(): void {
-  itunesCount++
+export function newCallCounts(): CallCounts {
+  return { itunes: 0, deezer: 0, similar: 0, getInfo: 0, tag: 0, search: 0, user: 0 }
 }
 
-/** Increment the Deezer outbound-request counter by 1. */
-export function incDeezer(): void {
-  deezerCount++
+const build = new AsyncLocalStorage<CallCounts>()
+const outside = newCallCounts()
+const bump = (k: Key) => { (build.getStore() ?? outside)[k]++ }
+
+/** Run `fn` with `counts` as the call counts of everything it does. */
+export function withCallCounts<T>(counts: CallCounts, fn: () => T): T {
+  return build.run(counts, fn)
 }
 
-/** Increment the Last.fm artist.getSimilar live-call counter by 1. */
-export function incLastfmSimilar(): void {
-  lastfmSimilarCount++
-}
-
-/** Increment the Last.fm artist.getInfo live-call counter by 1. */
-export function incLastfmGetInfo(): void {
-  lastfmGetInfoCount++
-}
-
-/** Increment the Last.fm tag.gettopartists live-call counter by 1. */
-export function incLastfmTag(): void {
-  lastfmTagCount++
-}
-
-/** Increment the Last.fm artist.search live-call counter by 1. */
-export function incLastfmSearch(): void {
-  lastfmSearchCount++
-}
-
-/** Increment the Last.fm user.* (history sync) live-call counter by 1. */
-export function incLastfmUser(): void {
-  lastfmUserCount++
-}
+export const incItunes = (): void => bump("itunes")
+export const incDeezer = (): void => bump("deezer")
+export const incLastfmSimilar = (): void => bump("similar")
+export const incLastfmGetInfo = (): void => bump("getInfo")
+export const incLastfmTag = (): void => bump("tag")
+export const incLastfmSearch = (): void => bump("search")
+/** Last.fm user.* (history sync). */
+export const incLastfmUser = (): void => bump("user")
 
 export interface CallSnapshot {
   itunes: number
@@ -73,29 +53,23 @@ export interface CallSnapshot {
   }
 }
 
-/** Return current totals without resetting. */
-export function snapshotCalls(): CallSnapshot {
+/** Totals so far of `c` (default: the current build's, else the process-wide set). Never resets. */
+export function snapshotCalls(c: CallCounts = build.getStore() ?? outside): CallSnapshot {
   return {
-    itunes: itunesCount,
-    deezer: deezerCount,
+    itunes: c.itunes,
+    deezer: c.deezer,
     lastfm: {
-      similar: lastfmSimilarCount,
-      getInfo: lastfmGetInfoCount,
-      tag: lastfmTagCount,
-      search: lastfmSearchCount,
-      user: lastfmUserCount,
-      total: lastfmSimilarCount + lastfmGetInfoCount + lastfmTagCount + lastfmSearchCount + lastfmUserCount,
+      similar: c.similar,
+      getInfo: c.getInfo,
+      tag: c.tag,
+      search: c.search,
+      user: c.user,
+      total: c.similar + c.getInfo + c.tag + c.search + c.user,
     },
   }
 }
 
-/** Reset all counters to 0. Call immediately before a generation run. */
+/** Zero the process-wide set (calls made outside any build). */
 export function resetCalls(): void {
-  itunesCount = 0
-  deezerCount = 0
-  lastfmSimilarCount = 0
-  lastfmGetInfoCount = 0
-  lastfmTagCount = 0
-  lastfmSearchCount = 0
-  lastfmUserCount = 0
+  Object.assign(outside, newCallCounts())
 }

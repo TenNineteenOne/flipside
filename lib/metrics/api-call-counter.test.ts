@@ -9,6 +9,8 @@ import {
   incLastfmUser,
   snapshotCalls,
   resetCalls,
+  newCallCounts,
+  withCallCounts,
 } from "@/lib/metrics/api-call-counter"
 
 /** The all-zero Last.fm sub-snapshot, for concise expectations. */
@@ -100,5 +102,29 @@ describe("api-call-counter", () => {
       deezer: 0,
       lastfm: { similar: 0, getInfo: 0, tag: 1, search: 0, user: 0, total: 1 },
     })
+  })
+
+  it("counts overlapping builds separately, through awaits and the work each one starts", async () => {
+    const a = newCallCounts()
+    const b = newCallCounts()
+    const tick = () => new Promise((r) => setTimeout(r, 1))
+    let background: Promise<void> | undefined
+    await Promise.all([
+      withCallCounts(a, async () => {
+        incItunes()
+        await tick()
+        incLastfmGetInfo()
+        background = tick().then(() => incDeezer()) // still running when the build returns
+      }),
+      withCallCounts(b, async () => {
+        await tick()
+        incItunes()
+        incItunes()
+      }),
+    ])
+    await background
+    expect(snapshotCalls(a)).toEqual({ itunes: 1, deezer: 1, lastfm: { ...ZERO_LASTFM, getInfo: 1, total: 1 } })
+    expect(snapshotCalls(b)).toEqual({ itunes: 2, deezer: 0, lastfm: ZERO_LASTFM })
+    expect(snapshotCalls()).toEqual({ itunes: 0, deezer: 0, lastfm: ZERO_LASTFM }) // nothing leaked outside
   })
 })
