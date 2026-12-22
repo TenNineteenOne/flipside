@@ -122,7 +122,10 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   the top bar (the scroller shrinks, so `--ev-snap-top` is unchanged; hidden below 480px tall); the text
   ellipsizes, the count never does. Progress is incremented server-side by `POST /api/feedback`
   on a thumbs-up; the strip shows it on the next page load or `router.refresh()` (Load more), not live.
-- **`useFeedTriage`** (`lib/hooks/use-feed-triage.ts`) — the feed's one triage object: selection
+- **`useFeedTriage`** (`lib/hooks/use-feed-triage.ts`) — the feed's one triage object, the React adapter of the
+  framework-free triage controller `createFeedTriage` (`lib/client/feed-triage.ts`, tested at its interface in
+  `feed-triage.test.ts`; feedback, saves, audio, toast and the clock are its adapters, and each call reads the latest
+  render). The controller owns selection
   (initially `firstUndecided`, then `reconcileSelection`: kept across appends, and the first
   newly arrived undecided artist once the queue had run out), verdicts read only from `useArtistFeedback`'s `signals`, saves,
   playback per artist, and `judge(id, signal, { toggle, advance })`, which runs the pure
@@ -139,7 +142,7 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   unmounts; when a decision's request fails (verdict rolled back, error toast from
   `useArtistFeedback`) and its toast is still the current one, that toast and its undo go too. An
   advancing `judge` on a different artist within 350ms of the previous decision that moved the
-  selection is ignored (`isDoubleActivation` / `activationStamp`, `lib/feed/double-activation.ts`:
+  selection is ignored (in the controller; the window is `DOUBLE_ACTIVATION_MS`, `lib/feed/double-activation.ts`:
   a double click must not decide an unseen artist; a second decision on the same artist, e.g.
   un-like, still applies, and an un-like, which leaves the selection in place, starts no window).
   The same control on the same artist again within 350ms of its last tap (`judge` with the same
@@ -220,7 +223,7 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   strip goes in `<ShellSlot name="topSub">`. Measured in the dev preview, the bar fits at 320px
   with two-digit counts (5px spare); a three-digit count at 320px would crowd the wordmark. An `IntersectionObserver` (scroller root, threshold 0.6)
   calls the hook's `becomeCurrent(id | null)` (null = end page), which also hands playback over
-  (`shouldHandOver`, `lib/feed/hand-over.ts`: only while another artist's track is playing); any
+  (the controller's `becomeCurrent`: only while another artist's track is playing); any
   other selection change (decision advance, J/K, undo, an append after the end) scrolls that page
   into view, ignoring observer callbacks for other pages until `scrollend` (fallback: 150ms without a scroll event).
   When that scroll ends, and whenever the scroller changes size (`ResizeObserver`: the player bar

@@ -1,42 +1,23 @@
 "use client"
 
-import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createElement, Fragment, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { Undo2 } from "lucide-react"
 import { useAudio } from "@/lib/audio-context"
-import { artworkFor } from "@/lib/feed/artwork"
-import { decide, type Plan } from "@/lib/feed/decision"
-import { counts, firstUndecided, reconcileSelection, remaining, step, visibleQueue, type Signal } from "@/lib/feed/triage-queue"
+import { createFeedTriage, type JudgeOptions, type TriageInput, type TriageToast } from "@/lib/client/feed-triage"
+import { counts, remaining, visibleQueue, type Signal } from "@/lib/feed/triage-queue"
 import { tuning } from "@/lib/feed/tuning"
-
-const END_PAGE = "__end"
-import { shouldHandOver } from "@/lib/feed/hand-over"
-import { activationStamp, isDoubleActivation, isRepeatActivation } from "@/lib/feed/double-activation"
 import { getArtistLink, getShareableArtistLink, type MusicPlatform } from "@/lib/music-links"
-import { resolveArtistColor } from "@/lib/color-utils"
 import { useArtistFeedback } from "@/lib/hooks/use-artist-feedback"
 import { useArtistSaves } from "@/lib/hooks/use-artist-saves"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import type { Track } from "@/lib/music-provider/types"
 
-export interface JudgeOptions {
-  /** true for buttons/keys (repeat "more" un-likes); false for a swipe. */
-  toggle: boolean
-  /** Move the selection on when the judged artist is the selected one. */
-  advance: boolean
-}
+export type { JudgeOptions }
 
-/**
- * The feed's triage state (PRD #182, Modules 6): selection, verdicts (read only
- * from the feedback hook's `signals`), playback per artist, and `judge`, which
- * runs the pure decision core and executes its plan. Every feed presentation
- * (desktop, tablet and Snap) reads the same object.
- */
 const TOAST_MS = 5000
 /** Keep in step with the top-right toast offsets in components/feed/feed.css. */
 const SHORT = "(height < 480px)"
-
-type Undo = NonNullable<Plan["undo"]>
 
 // Prototype's Undo: icon, label and the Z key hint (hidden on touch / narrow screens by feed.css).
 const UNDO_LABEL = createElement(
@@ -47,8 +28,32 @@ const UNDO_LABEL = createElement(
   createElement("kbd", { className: "ev-kbd", "aria-hidden": true }, "Z"),
 )
 
+/** The controller's toasts as sonner draws them. */
+const sonnerToast: TriageToast = {
+  show(id, message, { undo, gone }) {
+    toast(message, {
+      id,
+      duration: TOAST_MS,
+      unstyled: true,
+      // Short viewports (phones in landscape: the Snap feed) have no room above the triage bar:
+      // the toast goes to the top right of the feed area instead (feed.css sets the offsets).
+      position: matchMedia(SHORT).matches ? "top-right" : "bottom-left",
+      classNames: { toast: "ev-toast", title: "ev-toast-text", actionButton: "ev-toast-undo" },
+      action: undo ? { label: UNDO_LABEL, onClick: undo } : undefined,
+      onAutoClose: gone,
+      onDismiss: gone,
+    })
+  },
+  dismiss: (id) => void toast.dismiss(id),
+}
+
 const linkRef = (a: CardArtist) => ({ artistId: a.id, spotifyId: a.spotifyId ?? null, artistName: a.name })
 
+/**
+ * React adapter for the Feed triage controller (`createFeedTriage`, lib/client/feed-triage): one
+ * controller per mount, fed the latest render as its input. Every feed presentation (desktop,
+ * tablet and Snap) reads the same object.
+ */
 export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatform, initialSavedIds?: string[]) {
   const audio = useAudio()
   // Same error copy the feed has always passed.
@@ -62,162 +67,40 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
 
   const ids = useMemo(() => artists.map((a) => a.id), [artists])
   const byId = useMemo(() => new Map(artists.map((a) => [a.id, a])), [artists])
-  const [chosenId, setSelectedId] = useState<string | null>(() => firstUndecided(ids, signals))
-  // Derived, not synced: appends keep the selection; at the end of the queue (null)
-  // the first newly arrived undecided artist is selected.
-  // END_PAGE: the phone end page is in view; it holds even while artists are unrated (no snap back).
-  const selectedId = chosenId === END_PAGE ? null : reconcileSelection(ids, signals, chosenId)
-
-  const current = audio.currentTrack
-  /** The loaded artist whose track is in the player (playing or paused): the one play() was given, as tracks can be shared. */
-  const nowPlayingArtist = current && audio.artistId ? byId.get(audio.artistId) ?? null : null
-  const owns = useCallback((a: CardArtist) => nowPlayingArtist?.id === a.id, [nowPlayingArtist])
-  /** The loaded track on this artist's card (progress ring, current chip / row); by artist, as tracks can be shared. */
-  const isCurrentTrack = useCallback(
-    (a: CardArtist, t: Track) => nowPlayingArtist?.id === a.id && current?.id === t.id,
-    [nowPlayingArtist, current],
-  )
-  const playingArtistId = audio.isPlaying ? nowPlayingArtist?.id ?? null : null
-  const isPlaying = useCallback((a: CardArtist) => a.id === playingArtistId, [playingArtistId])
-
   const { play, pause, resume } = audio
-  const playArtist = useCallback(
-    (a: CardArtist, index = 0) => {
-      const playable = a.topTracks.filter((t) => t.previewUrl)
-      const t = playable[index]
-      if (t) play(t, { id: a.id, name: a.name, imageUrl: artworkFor(a), color: resolveArtistColor(a.artistColor, a.name) })
-      else pause()
-    },
-    [play, pause],
+  const [c] = useState(() =>
+    createFeedTriage({
+      feedback: { setSignal, restore, markSeen },
+      saves: { toggleSave },
+      audio: { play, pause, resume },
+      toast: sonnerToast,
+      now: () => performance.now(),
+      initial: { ids, signals },
+    }),
   )
+  useEffect(() => () => c.dispose(), [c])
 
-  const togglePlay = useCallback(
-    (a: CardArtist) => {
-      if (!owns(a)) playArtist(a)
-      else if (audio.isPlaying) pause()
-      else resume()
-    },
-    [owns, playArtist, audio.isPlaying, pause, resume],
+  useSyncExternalStore(c.subscribe, c.chosen, c.chosen) // re-render on a new choice; selectedId derives from it
+  const trackId = audio.currentTrack?.id ?? null
+  const input: TriageInput = useMemo(
+    () => ({ ids, byId, signals, savedIds, player: { trackId, artistId: audio.artistId, isPlaying: audio.isPlaying } }),
+    [ids, byId, signals, savedIds, trackId, audio.artistId, audio.isPlaying],
   )
+  const selectedId = c.selectedId(input)
+  const nowPlayingId = c.nowPlayingId(input)
+  const nowPlayingArtist = nowPlayingId ? byId.get(nowPlayingId) ?? null : null
+  const playingArtistId = audio.isPlaying ? nowPlayingId : null
 
-  /** Play track `index` of the artist's playable tracks; the playing one toggles pause/resume; a missing one does nothing. */
-  const playTrack = useCallback(
-    (a: CardArtist, index: number) => {
-      const t = a.topTracks.filter((x) => x.previewUrl)[index]
-      if (!t) return // no such track (e.g. "3" on a one-preview artist): leave playback alone
-      if (current?.id !== t.id || !owns(a)) playArtist(a, index)
-      else if (audio.isPlaying) pause()
-      else resume()
-    },
-    [current, owns, playArtist, audio.isPlaying, pause, resume],
-  )
-
-  // One toast at a time: each gets a fresh id and the previous one is dismissed.
-  // (A reused id merged a new toast into one that was being dismissed, so it
-  // vanished with no working undo, and hovering an old toast paused the next.)
-  // The undo stays available exactly as long as its toast is up.
-  const undoRef = useRef<{ undo: Undo; token: object } | null>(null)
-  const toastId = useRef<string | null>(null)
-  const toastSeq = useRef(0)
-  const dismissToast = useCallback(() => {
-    if (toastId.current !== null) toast.dismiss(toastId.current)
-    toastId.current = null
-  }, [])
-
-  // Leaving the feed: its toast and its undo go with it.
-  useEffect(
-    () => () => {
-      undoRef.current = null
-      dismissToast()
-    },
-    [dismissToast],
-  )
-
-  /** Undo the most recent decision while its toast is showing, then reselect that artist. No-op otherwise. */
-  const undoLast = useCallback(() => {
-    const u = undoRef.current?.undo
-    if (!u) return
-    undoRef.current = null
-    dismissToast()
-    void restore(u.artistId, u.restore)
-    setSelectedId(u.artistId)
-  }, [restore, dismissToast])
-
-  const notify = useCallback(
-    (message: string, undo: Undo | null = null) => {
-      const token = {}
-      undoRef.current = undo ? { undo, token } : null
-      const expire = () => { if (undoRef.current?.token === token) undoRef.current = null }
-      dismissToast()
-      const id = `feed-triage-${++toastSeq.current}`
-      toastId.current = id
-      toast(message, {
-        id,
-        duration: TOAST_MS,
-        unstyled: true,
-        // Short viewports (phones in landscape: the Snap feed) have no room above the triage bar:
-        // the toast goes to the top right of the feed area instead (feed.css sets the offsets).
-        position: matchMedia(SHORT).matches ? "top-right" : "bottom-left",
-        classNames: { toast: "ev-toast", title: "ev-toast-text", actionButton: "ev-toast-undo" },
-        // A dying older toast's Undo must not undo the newer decision.
-        action: undo ? { label: UNDO_LABEL, onClick: () => { if (undoRef.current?.token === token) undoLast() } } : undefined,
-        onAutoClose: expire,
-        onDismiss: expire,
-      })
-      return id
-    },
-    [undoLast, dismissToast],
-  )
-
-  const lastAdvance = useRef<{ artistId: string; at: number } | null>(null)
-  const lastTap = useRef<{ key: string; at: number } | null>(null)
-  /** true for the second half of a double tap on one control of one artist (the caller ignores it). */
-  const repeated = useCallback((key: string) => {
-    const now = performance.now()
-    const repeat = isRepeatActivation(lastTap.current, key, now)
-    lastTap.current = { key, at: now }
-    return repeat
-  }, [])
-
-  /** Returns null when the artist is unknown or the call is a double activation (ignored). */
-  const judge = useCallback(
-    (artistId: string, signal: Signal, opts: JudgeOptions): Plan | null => {
-      const a = byId.get(artistId)
-      if (!a || repeated(`${signal}:${artistId}`)) return null
-      const now = performance.now()
-      if (isDoubleActivation(lastAdvance.current, artistId, opts.advance, now)) return null
-      const plan = decide({ ids, signals, selectedId, playingArtistId }, { artistId, name: a.name, signal, ...opts })
-      if (opts.advance) lastAdvance.current = activationStamp(lastAdvance.current, artistId, selectedId, plan.selectId, now)
-      const sent = plan.send.kind === "set" ? setSignal(artistId, plan.send.signal) : null
-      setSelectedId(plan.selectId)
-      if (plan.audio.kind === "play") {
-        const next = byId.get(plan.audio.artistId)
-        if (next) playArtist(next)
-      } else if (plan.audio.kind === "pause") pause()
-      const shown = plan.message ? notify(plan.message, plan.undo) : null
-      // The request failed and the verdict rolled back (useArtistFeedback toasts the error): this
-      // decision's "… Undo" toast would describe something that did not happen, so it goes, with its undo.
-      void sent?.then((ok) => {
-        if (ok || !shown || toastId.current !== shown) return
-        undoRef.current = null
-        dismissToast()
-      })
-      return plan
-    },
-    [byId, ids, signals, selectedId, playingArtistId, setSignal, playArtist, pause, notify, dismissToast, repeated],
-  )
-
-  const save = useCallback(
-    (a: CardArtist) => {
-      if (repeated(`save:${a.id}`)) return
-      const was = savedIds.has(a.id)
-      const shown = notify(was ? `Removed ${a.name} from Saved` : `Saved ${a.name}`)
-      // A save stamps seen_at: Undo of a later Like/Pass on this card must leave it stamped.
-      // Failed and rolled back (useArtistSaves toasts the error): the "Saved …" toast goes, as judge's does.
-      void toggleSave(a.id).then((ok) => { if (ok && !was) markSeen(a.id); else if (!ok && toastId.current === shown) dismissToast() })
-    },
-    [savedIds, toggleSave, markSeen, notify, dismissToast, repeated],
-  )
+  /** The loaded track on this artist's card (progress ring, current chip / row); by artist, as tracks can be shared. */
+  const isCurrentTrack = useCallback((a: CardArtist, t: Track) => nowPlayingId === a.id && trackId === t.id, [nowPlayingId, trackId])
+  const isPlaying = useCallback((a: CardArtist) => a.id === playingArtistId, [playingArtistId])
+  const togglePlay = useCallback((a: CardArtist) => c.togglePlay(input, a), [c, input])
+  const playTrack = useCallback((a: CardArtist, index: number) => c.playTrack(input, a, index), [c, input])
+  const judge = useCallback((artistId: string, signal: Signal, opts: JudgeOptions) => c.judge(input, artistId, signal, opts), [c, input])
+  const save = useCallback((a: CardArtist) => c.save(input, a), [c, input])
+  const move = useCallback((dir: 1 | -1) => c.move(input, dir), [c, input])
+  const becomeCurrent = useCallback((id: string | null) => c.becomeCurrent(input, id), [c, input])
+  const notify = c.notify
 
   /** The artist on the user's preferred platform. */
   const artistLink = useCallback((a: CardArtist) => getArtistLink(musicPlatform, linkRef(a)), [musicPlatform])
@@ -246,30 +129,6 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
     [musicPlatform, notify],
   )
 
-  /** Select the neighbour in the visible queue (clamped); returns the new selection. */
-  const move = useCallback(
-    (dir: 1 | -1) => {
-      const id = step(ids, signals, selectedId, dir)
-      if (id) setSelectedId(id)
-      return id
-    },
-    [ids, signals, selectedId],
-  )
-
-  /**
-   * Snap: the artist scrolled into view becomes the selection, decided or not
-   * (null: the end page). If another artist's track is playing, this artist's
-   * first track takes over; paused or silent audio is left alone.
-   */
-  const becomeCurrent = useCallback(
-    (id: string | null) => {
-      setSelectedId(id ?? END_PAGE)
-      const a = id ? byId.get(id) : undefined
-      if (a && shouldHandOver(a.id, audio.isPlaying, nowPlayingArtist?.id ?? null)) playArtist(a)
-    },
-    [byId, audio.isPlaying, nowPlayingArtist, playArtist],
-  )
-
   const visible = useMemo(
     () => visibleQueue(ids, signals).map((id) => byId.get(id)!),
     [ids, signals, byId],
@@ -286,7 +145,7 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
     savedIds,
     selectedId,
     selected: selectedId ? byId.get(selectedId) ?? null : null,
-    select: setSelectedId,
+    select: c.select,
     becomeCurrent,
     move,
     visible,
@@ -301,7 +160,7 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
     togglePlay,
     playTrack,
     judge,
-    undoLast,
+    undoLast: c.undoLast,
     save,
     musicPlatform,
     artistLink,
