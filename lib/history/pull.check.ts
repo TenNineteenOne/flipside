@@ -165,7 +165,7 @@ describe("pullHistory", () => {
   it("known artists failing to save keeps the favourites but leaves the pull due again", async () => {
     statsfm(200, [item("Fav", 400, ["jazz"])])
     kit.failing({ table: "listened_artists", method: "POST" })
-    expect(await pull()).toMatchObject({ at: null, error: "unavailable" })
+    expect(await pull()).toMatchObject({ at: null, error: "storage" })
     expect(await taste()).toMatchObject({ at: null, liked: [{ name: `${u.tag}-Fav` }] })
   })
 
