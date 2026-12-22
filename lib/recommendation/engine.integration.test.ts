@@ -1282,7 +1282,7 @@ describe("buildRecommendations — adjacent bleed resolve (perf)", () => {
       o = {},
     ) {
       const kind = names.includes("BleedArtist") ? "bleed" : names.includes("Base0") ? "primary" : "other"
-      opts[kind] = { concurrency: o.concurrency, delayMs: o.delayMs }
+      opts[kind] = { concurrency: o.concurrency }
       events.push(`start:${kind}`)
       const out = await orig.call(this, names, o)
       events.push(`end:${kind}`)
@@ -1293,7 +1293,7 @@ describe("buildRecommendations — adjacent bleed resolve (perf)", () => {
     await result.finish()
 
     expect(opts.bleed).toEqual(opts.primary)
-    expect(opts.primary).toEqual({ concurrency: 6, delayMs: 0 })
+    expect(opts.primary).toEqual({ concurrency: 6 })
     expect(events.indexOf("start:bleed")).toBeGreaterThan(-1)
     expect(events.indexOf("start:bleed")).toBeLessThan(events.indexOf("end:primary"))
     expect(cacheRows().some((r) => r.source === "adjacent_bleed")).toBe(true)

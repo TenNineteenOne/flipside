@@ -1,5 +1,5 @@
 /**
- * Process-global API call instrumentation for iTunes, Spotify, and Last.fm.
+ * Process-global API call instrumentation for iTunes, Deezer, and Last.fm.
  *
  * Counters are module-level (singleton). Concurrent generations interleave
  * their counts, which is acceptable: the per-user 30 s cooldown makes
@@ -18,7 +18,6 @@
  */
 
 let itunesCount = 0
-let spotifyCount = 0
 let deezerCount = 0
 let lastfmSimilarCount = 0
 let lastfmGetInfoCount = 0
@@ -34,11 +33,6 @@ export function incItunes(): void {
 /** Increment the Deezer outbound-request counter by 1. */
 export function incDeezer(): void {
   deezerCount++
-}
-
-/** Increment the Spotify outbound-request counter by 1. */
-export function incSpotify(): void {
-  spotifyCount++
 }
 
 /** Increment the Last.fm artist.getSimilar live-call counter by 1. */
@@ -68,7 +62,6 @@ export function incLastfmUser(): void {
 
 export interface CallSnapshot {
   itunes: number
-  spotify: number
   deezer: number
   lastfm: {
     similar: number
@@ -84,7 +77,6 @@ export interface CallSnapshot {
 export function snapshotCalls(): CallSnapshot {
   return {
     itunes: itunesCount,
-    spotify: spotifyCount,
     deezer: deezerCount,
     lastfm: {
       similar: lastfmSimilarCount,
@@ -100,7 +92,6 @@ export function snapshotCalls(): CallSnapshot {
 /** Reset all counters to 0. Call immediately before a generation run. */
 export function resetCalls(): void {
   itunesCount = 0
-  spotifyCount = 0
   deezerCount = 0
   lastfmSimilarCount = 0
   lastfmGetInfoCount = 0

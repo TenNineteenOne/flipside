@@ -112,49 +112,6 @@ describe("PreviewSourceBreaker", () => {
     expect(b.state()).toBe("open")
   })
 
-  it("openUntil blocks until the given timestamp", () => {
-    let t = 0
-    const b = new PreviewSourceBreaker({ failureThreshold: 5, cooldownMs: 60_000, now: () => t })
-    expect(b.state()).toBe("closed")
-
-    b.openUntil(120_000)
-    expect(b.state()).toBe("open")
-    expect(b.canRequest()).toBe(false)
-
-    t = 100_000
-    expect(b.canRequest()).toBe(false)
-    t = 120_000
-    expect(b.canRequest()).toBe(true)
-    expect(b.state()).toBe("half-open")
-  })
-
-  it("openUntil takes the max of current expiry and the given time", () => {
-    let t = 0
-    const b = new PreviewSourceBreaker({ failureThreshold: 2, cooldownMs: 60_000, now: () => t })
-    // trip open — expiry = 0 + 60_000
-    b.recordFailure()
-    b.recordFailure()
-
-    // extend to t+200_000 — should override the shorter 60s cooldown
-    b.openUntil(200_000)
-    t = 60_000
-    expect(b.canRequest()).toBe(false) // cooldown would have ended but openUntil extends it
-    t = 200_000
-    expect(b.canRequest()).toBe(true)
-    expect(b.state()).toBe("half-open")
-  })
-
-  it("openUntil on a closed breaker forces open with the given expiry", () => {
-    let t = 0
-    const b = new PreviewSourceBreaker({ failureThreshold: 10, cooldownMs: 60_000, now: () => t })
-    expect(b.state()).toBe("closed")
-    b.openUntil(50_000)
-    expect(b.state()).toBe("open")
-    expect(b.canRequest()).toBe(false)
-    t = 50_000
-    expect(b.canRequest()).toBe(true)
-  })
-
   it("recordSuccess always closes and resets, even when called while open", () => {
     const t = 0
     const b = new PreviewSourceBreaker({ failureThreshold: 2, cooldownMs: 60_000, now: () => t })

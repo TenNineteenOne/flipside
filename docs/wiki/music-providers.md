@@ -61,8 +61,9 @@ deleted 2026-11-12).
 ## Spotify — removed
 
 The adapter, the client token and the seeding script were deleted on 2026-11-23 (#217);
-the app makes no Spotify API calls. `RateLimited` / `isRateLimited` stay in
-`lib/music-provider/index.ts`.
+the app makes no Spotify API calls. Its `RateLimited` sentinel, the resolver's retry and
+backoff loop and its per-worker polite delay went with it (#350): Last.fm pacing lives only in
+`lib/lastfm/limit.ts`.
 
 ## iTunes — `lib/music-provider/itunes.ts`
 
@@ -93,9 +94,7 @@ match is the normal answer for an artist iTunes lacks.
 | Deezer breaker + gate | `deezer.ts`, `deezer-limit.ts` | own breaker (5 failures, 60s), max 4 concurrent, 100ms spacing; counted as `deezerCalls` in `[gen-timing]`. |
 | `runLastfm` | `lib/lastfm/limit.ts` | ~20 req/s bucket (200 burst — one cold generation's blocking window; 50 throttled every cold build, 2026-11-12), max 12 concurrent. The Feed's blocking resolves add no per-worker delay on top. |
 | MusicBrainz limiter | `lib/artist-identity/musicbrainz.ts` (`createMbLimiter`) | 1 req/s for the #159 backfill. |
-| `api-call-counter.ts` | `lib/metrics/` | measurement only (iTunes / Spotify / Deezer / Last.fm per endpoint), not a throttle. |
+| `api-call-counter.ts` | `lib/metrics/` | measurement only (iTunes / Deezer / Last.fm per endpoint), not a throttle. |
 | `rate-limiter.ts` | — | **login** IP rate-limit (unrelated to music APIs). |
 | onboarding search limiter | `app/api/onboarding/search` | in-memory 120/min per user (per serverless instance). |
 
-`PreviewSourceBreaker.openUntil(ts)` always takes the **max** of current and new expiry — a
-shorter retry-after can never shorten an open window.

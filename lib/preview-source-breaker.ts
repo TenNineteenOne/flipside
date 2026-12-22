@@ -1,5 +1,5 @@
 /**
- * Circuit breaker for preview-source HTTP calls (iTunes, Spotify).
+ * Circuit breaker for preview-source HTTP calls (iTunes, Deezer).
  *
  * One instance per source. State is process-global (module-level singleton
  * per source), which is intentional: all concurrent requests for a given
@@ -9,8 +9,7 @@
  * States:
  *   closed   — normal operation; failures accumulate a consecutive counter.
  *   open     — source is blocked; canRequest() returns false until cooldown
- *              elapses. openUntil() forces this with an explicit expiry so
- *              Spotify retry-after values are honoured exactly.
+ *              elapses.
  *   half-open — cooldown elapsed; canRequest() lets every caller through
  *              (not a single probe) until one result lands. A success closes
  *              the breaker; a failure re-opens it for another cycle.
@@ -76,25 +75,5 @@ export class PreviewSourceBreaker {
     if (this.failures >= this.opts.failureThreshold) {
       this.openExpiry = this.opts.now() + this.opts.cooldownMs
     }
-  }
-
-  /**
-   * Force the breaker open until at least `timestampMs`.
-   * Uses max(current expiry, timestampMs) so a longer provider-supplied
-   * retry-after always wins over a shorter internal cooldown.
-   *
-   * Primary use: Spotify 429 with explicit Retry-After header.
-   */
-  openUntil(timestampMs: number): void {
-    this.openExpiry = Math.max(this.openExpiry, timestampMs)
-  }
-
-  /**
-   * How many milliseconds remain until the breaker can allow a probe.
-   * Returns 0 when closed or half-open.
-   */
-  remainingMs(): number {
-    if (this.openExpiry === 0) return 0
-    return Math.max(0, this.openExpiry - this.opts.now())
   }
 }

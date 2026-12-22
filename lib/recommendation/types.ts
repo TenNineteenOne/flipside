@@ -73,8 +73,6 @@ export interface BuildResult {
     /** Wall-clock of the tier-1 confirm pass — same value as previewMs, surfaced separately for gen-timing. */
     firstBatchMs: number
     misses: number
-    retries: number
-    rateLimited: boolean
     /** Far-pool fetch wall-clock (ms), when Wander farther ran one. Overlaps the first hop. */
     farMs?: number
     /** Bleed-step start → far pool ready (ms); the bleed step overlaps it with the adjacent fetch. */

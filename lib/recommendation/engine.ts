@@ -32,16 +32,13 @@ const FEED_SIZE = 20
 export const FAR_WAIT_BUDGET_MS = 1500
 
 /**
- * Resolver tuning for the blocking resolves (primary, bleed, far). No
- * per-worker delay: every lookup is a Last.fm getInfo behind the shared
- * Last.fm gate (12 in flight, 20/s, 200 burst — lib/lastfm/limit.ts), which is
- * the one pacing control. A fixed 125 ms spacing would
- * add ~1.3 s to a cold build (2026-11-12 bench). A Last.fm throttle surfaces
- * as a getInfo failure (uncached, name dropped), not as `rl`/`retries`.
- * The background secondary resolve keeps the resolver defaults (4 / 200 ms).
+ * Resolver workers for the blocking resolves (primary, bleed, far). Every
+ * lookup is a Last.fm getInfo behind the shared Last.fm gate (12 in flight,
+ * 20/s, 200 burst — lib/lastfm/limit.ts), the one pacing control. A Last.fm
+ * throttle surfaces as a getInfo failure (uncached, name dropped). The
+ * background secondary resolve keeps the resolver default (4 workers).
  */
 const RESOLVE_CONCURRENCY = 6
-const RESOLVE_DELAY_MS = 0
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
 
@@ -555,7 +552,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     console.error(`[engine] FAIL no_unique seeds=${capSeedNames.length} lfm=${lfmTotal} source=${source}`)
     // The curated cold-start seeds always have similar artists, so none at all means Last.fm is down or refusing us.
     const sourceDown = lfmTotal === 0 && source.endsWith('cold_start')
-    return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false, similarMs } }
+    return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs } }
   }
 
   const gate = await gatePromise
@@ -586,7 +583,6 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
         return (await candidates.resolve(names.map((f) => f.name), {
           keep: (a) => feedKeeps(a, 'far'),
           concurrency: RESOLVE_CONCURRENCY,
-          delayMs: RESOLVE_DELAY_MS,
           signal,
         })).artists
       }).catch((err) => {
@@ -611,7 +607,6 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
           (await candidates.resolve(names, {
             keep: (a) => !gate(a, 'bleed'),
             concurrency: RESOLVE_CONCURRENCY,
-            delayMs: RESOLVE_DELAY_MS,
             signal,
           })).artists,
       // The primary resolve already covers these names; scoring drops any the
@@ -628,7 +623,6 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const resolvePrimary = (names: string[]) => candidates.resolve(names, {
     keep: (a) => feedKeeps(a, 'similar', true),
     concurrency: RESOLVE_CONCURRENCY,
-    delayMs: RESOLVE_DELAY_MS,
   })
   const primary = await resolvePrimary(uniqueNames)
   const resolved = primary.stats
@@ -699,13 +693,13 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     discard.abort()
     // Names came back (perhaps from the cache) but not one could be looked up: Last.fm is failing.
     const sourceDown = resolved.resolved.size === 0 && resolved.searchFail > 0 && resolved.searchOk === 0
-    return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, retries: resolved.searchRetries, rateLimited: resolved.rateLimited, similarMs, exclusionsMs } }
+    return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, similarMs, exclusionsMs } }
   }
 
   // The secondary resolve starts once the run has a pick (a zero-top run never
   // pays for it), so it doesn't compete with the primary resolve for the
   // Last.fm gate. A full pick only needs it in `runSecondary` (from `after()`),
-  // so it runs at the polite defaults. A short pick needs it sooner (the
+  // so it runs at the resolver default (4 workers). A short pick needs it sooner (the
   // feed is thin, and one under the first batch even awaits it below), so it
   // gets the blocking tuning and overlaps the bleed wait. Gated + rehydrated by the same pipeline, so the
   // backfill reserve and the secondary tier both arrive filtered and warm.
@@ -714,7 +708,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     ? null
     : candidates.resolve(secondaryNames, {
         keep: (a) => feedKeeps(a, 'similar'),
-        ...(short ? { concurrency: RESOLVE_CONCURRENCY, delayMs: RESOLVE_DELAY_MS } : {}),
+        ...(short ? { concurrency: RESOLVE_CONCURRENCY } : {}),
       }).catch((err): Awaited<ReturnType<typeof candidates.resolve>> => {
         // A failed secondary resolve must neither go unhandled (a zero-top run never awaits it) nor
         // take the cards already confirmed down with it (#284).
@@ -951,8 +945,6 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
       previewMs,
       firstBatchMs,
       misses: resolved.cacheMisses,
-      retries: resolved.searchRetries,
-      rateLimited: resolved.rateLimited,
       ...(farMs !== undefined ? { farMs } : {}),
       ...(farWaitMs !== undefined ? { farWaitMs } : {}),
       ...(farTimedOut ? { farTimedOut } : {}),
