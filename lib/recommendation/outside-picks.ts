@@ -277,6 +277,8 @@ export interface OutsidePicks {
    * pools as they have settled by now, without waiting.
    */
   late(o: { ordered: ScoredArtist[]; wrote: ScoredArtist[]; room: number; target: number; written: (id: string) => boolean }): Promise<{ need: number; tried: ScoredArtist[] }>
+  /** Settles once both pools are done with the Last.fm gate (resolved, failed or never started). */
+  settled: Promise<void>
   /** Timings so far, for gen-timing. */
   metrics(): Pick<BuildResult['metrics'], 'farMs' | 'farWaitMs' | 'farTimedOut' | 'bleedMs' | 'bleedTimedOut'>
 }
@@ -330,6 +332,7 @@ export function startOutsidePicks(o: OutsidePicksInput): OutsidePicks {
   let planned = 0
 
   return {
+    settled: Promise.allSettled([farResolved, bleedPool]).then(() => {}),
     async pick(baseTop, pool, cut) {
       passCut = cut
       let top = baseTop

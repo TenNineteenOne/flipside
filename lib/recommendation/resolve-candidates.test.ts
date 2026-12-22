@@ -171,19 +171,51 @@ describe("resolveArtistsByName", () => {
     expect(maxAfter).toBe(6)
   })
 
-  it("a widen that never settles leaves the pool as it was, and the resolve still ends", async () => {
-    let active = 0
-    let max = 0
+  /** A search that records the most lookups in flight, 5 ms each. */
+  const tracked = () => {
+    const t = { active: 0, max: 0, calls: 0 }
     const search = vi.fn(async (name: string): Promise<Artist[]> => {
-      active++
-      max = Math.max(max, active)
-      await new Promise((r) => setTimeout(r, 1))
-      active--
+      t.calls++
+      t.max = Math.max(t.max, ++t.active)
+      await new Promise((r) => setTimeout(r, 5))
+      t.active--
       return [artist(`id-${name}`, name)]
     })
-    const r = await resolveArtistsByName(["a", "b", "c", "d", "e"], { ...makeDeps({ search }), concurrency: 2, widen: { to: 6, when: new Promise(() => {}) } })
+    return { t, search }
+  }
+  const names = (n: number) => Array.from({ length: n }, (_, i) => `n${i}`)
+
+  it("a widen settling after the pool ran dry adds no workers, and the resolve does not wait for it", async () => {
+    const { t, search } = tracked()
+    let open!: () => void
+    const when = new Promise<void>((r) => (open = r))
+    const r = await resolveArtistsByName(names(5), { ...makeDeps({ search }), concurrency: 2, widen: { to: 6, when } })
+    open()
+    await new Promise((r) => setTimeout(r, 20))
     expect(r.searchOk).toBe(5)
-    expect(max).toBe(2)
+    expect(t.calls).toBe(5)
+    expect(t.max).toBe(2)
+  })
+
+  it("a rejecting widen still widens, and its rejection is handled", async () => {
+    const { t, search } = tracked()
+    const when = new Promise<void>((_, reject) => setTimeout(() => reject(new Error("no")), 10))
+    const r = await resolveArtistsByName(names(30), { ...makeDeps({ search }), concurrency: 2, widen: { to: 6, when } })
+    expect(r.searchOk).toBe(30)
+    expect(t.max).toBe(6)
+  })
+
+  it("the added workers stop at an abort like the first ones", async () => {
+    const { t, search } = tracked()
+    const stop = new AbortController()
+    const r = resolveArtistsByName(names(60), { ...makeDeps({ search }), concurrency: 2, widen: { to: 6, when: Promise.resolve() }, signal: stop.signal })
+    await new Promise((r) => setTimeout(r, 12))
+    stop.abort()
+    const calls = t.calls
+    await r
+    expect(t.max).toBe(6)
+    expect(t.calls).toBe(calls) // nothing new after the abort
+    expect(t.calls).toBeLessThan(60)
   })
 
   it("serializes to concurrency=1 when configured", async () => {
