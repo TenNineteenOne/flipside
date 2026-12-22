@@ -206,9 +206,8 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   60-card cap), swaps the list for `GET /api/recommendations`, selects the first undecided card and
   remounts the layout (`key={batch}`) for a clean swap (the phone scroller starts at the top; focus returns to
   Regenerate). If that read fails or finds nothing yet, every card stays and the poller restarts; its first new
-  cards then take the unrated cards' place (#327). The list is provisional (the poller waits, nothing is swapped) after
-  an in-flight answer (nothing written yet), and after a lost request while it still holds an on-screen unrated card
-  (`lib/client/regenerate.ts`). "Both" then sends the server's Feed, and sends it too when the Feed was left meanwhile. Cancel has initial focus, so a stray Enter never regenerates.
+  cards then take the unrated cards' place (#327). "Both" still sends the playlist (the server's Feed) when the Feed
+  was left before the new list was read (`lib/client/regenerate.ts`). Cancel has initial focus, so a stray Enter never regenerates.
 - **`FeedSnap`** (`components/feed/feed-snap.tsx`) — phones below 640px, and every viewport too
   short for the tablet or desktop layout (phones in landscape at any width, browser zoom): a fixed column between
   the shell top bar and tab bar (the page body does not scroll): the weekly challenge line, a vertical
