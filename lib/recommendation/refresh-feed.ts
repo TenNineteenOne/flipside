@@ -26,11 +26,11 @@ export type FeedBuildMode = "append" | "replace now" | "replace if full"
 export interface FeedBuild extends Omit<BuildResult, "finish"> {
   /**
    * The rest, in the one order: the background tiers (aborted `STOP_GRACE_MS` before the absolute deadline `by`, if given, and waited for), then the replacement
-   * settles, then the colour pass. A throw from the background tiers is caught and answers `failed`; the replacement
+   * settles, then the colour pass. `opts.colours: false` skips the colour pass (a caller on a clock; the nightly job paints). A throw from the background tiers is caught and answers `failed`; the replacement
    * settling, "replace if full" and the colour pass can still throw. `failed`: the background tiers threw ("replace if full" then stops
    * there: no replacement, no colour pass). `fresh`: "replace if full" replaced the queue. `cut`: the deadline stopped the background tiers.
    */
-  finish(by?: number): Promise<{ failed: boolean; fresh: boolean; cut: boolean }>
+  finish(by?: number, opts?: { colours?: boolean }): Promise<{ failed: boolean; fresh: boolean; cut: boolean }>
 }
 
 /** How long an aborted build gets to stop its lookups and writes before the replacement settles. */
@@ -49,7 +49,7 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
   const replaced = mode === "replace now" && (build.count > 0 || (build.requeued ?? 0) > 0) ? await queue.replaceNow(genStart) : null
   return {
     ...build,
-    async finish(by) {
+    async finish(by, { colours = true } = {}) {
       // One continuation: tier 2 and the secondary pool (a no-op when the pipeline failed early), then every confirmed
       // preview of every soften run is persisted (#162). The flush runs even when the secondary pass throws.
       // Past the budget the background tiers get an abort and are waited for (they stop at their next lookup or write),
@@ -76,7 +76,8 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
       // An outage can cut the rest of the build short: a few cards must not cost the user a full queue.
       await replaced?.settle()
       const fresh = mode === "replace if full" ? await queue.replaceIfFull(genStart) : false
-      await runColorPass(supabase, user.id)
+      // `colours: false` for a caller on a clock (the weekly playlist): the nightly job paints what is left.
+      if (colours) await runColorPass(supabase, user.id)
       return { failed, fresh, cut }
     },
   }

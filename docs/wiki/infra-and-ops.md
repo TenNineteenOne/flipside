@@ -48,7 +48,7 @@ Five jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
   `deferred=` counts the users of the run's share it did not reach. If a Regenerate began after this build, its list is left alone.
 - `GET /api/cron/weekly-playlist`, hourly 05:00 to 07:00 UTC on Thursdays (midnight to 3 am Eastern in winter,
   1 to 4 am in summer) plus 05:00 UTC daily for leftovers ([[spotify-playlist]]).
-  Per user: the Feed top-up is stopped by 225 s from the run's start (300 s minus the playlist's 45 s search and 30 s of writes), and the user's `playlist_requested_at` lock is stamped again just before the playlist step, so it is never older than `RUN_MS` (180 s) while the playlist is built and an account delete waits for it (#349).
+  Per user, so the whole path fits in 300 s (#349): no user starts after 120 s; a blocking build is given up on after 90 s; the top-up's background tiers are stopped by 210 s from the run's start; the top-up skips the colour pass (the nightly job paints); the playlist step gets 85 s (token refresh, a 45 s search that no Spotify retry may outlast, 30 s of writes). The user's `playlist_requested_at` lock is stamped again before the playlist step (a failed stamp skips the user), so it is never older than `RUN_MS` (180 s) and an account delete waits for it.
 - Vercel Hobby allows each cron entry one run a day, so an hourly job is one `vercel.json` entry per hour.
   The last hour of each is repeated as `LAST_HOUR` in its route.
 

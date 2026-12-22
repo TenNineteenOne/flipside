@@ -6,20 +6,39 @@ const query: Record<string, unknown> = {}
 const stamps: { at: string | null; order: string }[] = []
 const order: string[] = []
 for (const m of ["select", "eq", "or", "order", "in"]) query[m] = () => query
+const failRestamp = { on: false }
 query.update = (patch: { playlist_requested_at?: string | null }) => {
+  if (failRestamp.on && order.at(-1) === "topup" && (failRestamp.on = false, true)) return { eq: async () => ({ error: { message: "boom" } }) }
   if (patch.playlist_requested_at !== undefined) stamps.push({ at: patch.playlist_requested_at, order: order.join(",") })
   return query
 }
-query.limit = async () => ({ data: due, error: null })
+/** Fake time the run has already spent when the queue read returns (users earlier in the run, or a slow read). */
+const spent = { ms: 0 }
+query.limit = async () => (vi.setSystemTime(Date.now() + spent.ms), { data: due, error: null })
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn() }))
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({ from: () => query }) }))
 vi.mock("@/lib/spotify/owner", () => ({ isPlaylistConfigured: () => true }))
 vi.mock("@/lib/cooldown", () => ({ claimCooldown: async () => "claimed" }))
-vi.mock("@/lib/playlist/assemble", () => ({ assemblePlaylist: async () => (order.push("assemble"), { ok: true }) }))
+/** The worst a playlist step takes: a token refresh, the search to its limit, the Spotify writes. */
+const playlistMs = { value: 0 }
+vi.mock("@/lib/playlist/assemble", () => ({ assemblePlaylist: async () => (order.push("assemble"), vi.setSystemTime(Date.now() + playlistMs.value), { ok: true }) }))
 /** How long the faked top-up takes. */
 const topUpMs = { value: 0 }
-const finish = vi.fn(async () => { order.push("topup"); vi.setSystemTime(Date.now() + topUpMs.value); return { failed: false, fresh: false, cut: false } })
-vi.mock("@/lib/recommendation/refresh-feed", () => ({ buildFeed: async () => ({ finish }) }))
+/** The blocking part of the build, and whether it ever ends. */
+const blocking = { ms: 0, hangs: false }
+/** `until`: a background part that uses every ms it is given (the worst case), up to its deadline. */
+const finish = vi.fn(async (by?: number, _opts?: { colours?: boolean }) => {
+  order.push("topup")
+  vi.setSystemTime(Math.max(Date.now() + topUpMs.value, topUpMs.value === 0 && by ? by : 0))
+  return { failed: false, fresh: false, cut: false }
+})
+vi.mock("@/lib/recommendation/refresh-feed", () => ({
+  buildFeed: async () => {
+    if (blocking.hangs) return new Promise(() => {})
+    vi.setSystemTime(Date.now() + blocking.ms)
+    return { finish }
+  },
+}))
 const feed = { filling: true, cards: Array.from({ length: 20 }), ids: [], unrated: [] }
 vi.mock("@/lib/feed-queue", () => ({
   MIN_FRESH_CARDS: 5,
@@ -41,6 +60,11 @@ beforeEach(() => {
   stamps.length = 0
   order.length = 0
   topUpMs.value = 0
+  spent.ms = 0
+  blocking.ms = 0
+  blocking.hangs = false
+  playlistMs.value = 0
+  failRestamp.on = false
   vi.useFakeTimers({ toFake: ["Date"] })
 })
 afterEach(() => vi.useRealTimers())
@@ -53,7 +77,7 @@ describe("GET /api/cron/weekly-playlist", () => {
     const by = (finish.mock.calls[0] as unknown as [number])[0]
     // An absolute time: whatever the run spent before the top-up counts. The playlist's search (up to MAX_SEARCH_MS) and
     // the Spotify writes still fit in the rest of maxDuration (300 s), however late the user's turn began (#349).
-    expect(by - t0).toBeLessThanOrEqual(300_000 - MAX_SEARCH_MS - 30_000 + 500)
+    expect(by - t0).toBeLessThanOrEqual(300_000 - 10_000 - MAX_SEARCH_MS - 30_000 - 5_000 + 500)
     expect(by - t0).toBeGreaterThanOrEqual(150_000) // not less than the last start, or a late user would get no top-up at all
   })
 
@@ -64,5 +88,48 @@ describe("GET /api/cron/weekly-playlist", () => {
     const stamp = stamps.find((s) => s.order === "topup")
     expect(stamp, "a restamp between the top-up and assemble").toBeDefined()
     expect(Date.parse(stamp!.at!)).toBeGreaterThanOrEqual(t0 + 200_000)
+  })
+
+  /** The worst case of one user's path, on a faked clock: nothing but the clock is real. */
+  describe("the whole per-user path fits in maxDuration (300 s)", () => {
+    const WORST_PLAYLIST_MS = 10_000 + MAX_SEARCH_MS + 30_000 // token refresh, search to its limit (a retry never passes it), writes
+
+    it("a user started at the last moment, with a build that blocks 90 s and a background part that uses every ms it is given", async () => {
+      const t0 = Date.now()
+      spent.ms = 119_000
+      blocking.ms = 90_000
+      playlistMs.value = WORST_PLAYLIST_MS
+      await call()
+      expect(order).toEqual(["topup", "assemble"])
+      expect(Date.now() - t0).toBeLessThanOrEqual(300_000)
+    })
+
+    it("a user whose turn would begin after that moment is not started", async () => {
+      spent.ms = 121_000
+      await call()
+      expect(finish).not.toHaveBeenCalled()
+      expect(order).toEqual([])
+    })
+
+    it("a failed restamp leaves the user for tomorrow: no playlist step, and the lock is freed (#349)", async () => {
+      failRestamp.on = true
+      await call()
+      expect(order).toEqual(["topup"])
+      expect(stamps.some((s) => s.at !== null && Date.parse(s.at) < Date.now() - 10 * 60_000)).toBe(true) // freedStamp
+    })
+
+    it("the top-up skips the colour pass (no time limit of its own; the nightly job paints)", async () => {
+      await call()
+      expect(finish.mock.calls[0][1]).toEqual({ colours: false })
+    })
+
+    it("a build that blocks for ever is given up on after 90 s: the Feed as it stands goes to the playlist", async () => {
+      vi.useFakeTimers() // timers too
+      blocking.hangs = true
+      const done = call()
+      await vi.advanceTimersByTimeAsync(90_000)
+      await done
+      expect(order).toEqual(["assemble"])
+    })
   })
 })
