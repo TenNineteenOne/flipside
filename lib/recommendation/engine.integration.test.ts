@@ -412,6 +412,26 @@ describe("buildRecommendations — cold start", () => {
     const result = await buildRecommendations(baseInput())
     expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
   })
+
+  it("getSimilar failing for every starting artist is an outage, not an empty Feed (#349)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.similarThrows = true
+    const result = await buildRecommendations(baseInput())
+    expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
+    expect(lf.calls.similar).toEqual(["SeedA", "SeedA"]) // asked again once; no cold-start fallback
+  })
+
+  it("a starting artist whose getSimilar fails once is asked again (#349)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.similars.set("SeedA", similarRefs(["SeedA-x", "SeedA-y", "SeedA-z"]))
+    const answer = lf.similarArtists
+    vi.spyOn(lf, "similarArtists").mockRejectedValueOnce(new Error("lastfm getSimilar 500")).mockImplementation(answer)
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(cacheRows().map((r) => r.artist_data.name).sort()).toEqual(["SeedA-x", "SeedA-y", "SeedA-z"])
+  })
 })
 
 // ── 7. #162: persist confirmed previews to artist_tracks_cache ────────────────

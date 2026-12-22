@@ -142,7 +142,10 @@ export interface Lastfm {
    * failure → [] (not cached).
    */
   tagTopArtists(tag: string, limit?: number): Promise<string[]>
-  /** artist.getSimilar refs (name + match), cached 7d (empties not cached). [] on any failure. */
+  /**
+   * artist.getSimilar refs (name + match), cached 7d (empties not cached). [] for an artist Last.fm doesn't know
+   * or a missing key. THROWS on a failed call with no stored answer, so callers can tell "down" from "none" (#349).
+   */
   similarArtists(artistName: string): Promise<SimilarArtistRef[]>
   /**
    * artist.getInfo → genres + popularity, cached (7d; not-found 12h). null for
@@ -248,37 +251,30 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
       }
       return []
     }
-    try {
-      const url =
-        `${LASTFM_BASE}/?method=artist.getSimilar` +
-        `&artist=${encodeURIComponent(artistName)}` +
-        `&api_key=${key}` +
-        `&format=json` +
-        `&limit=50`
-      const res = await live(url, SIMILAR_TIMEOUT_MS, incLastfmSimilar)
-      if (!res.ok) { console.log(`[lfm] ${res.status} artist="${artistName}"`); return [] }
+    const url =
+      `${LASTFM_BASE}/?method=artist.getSimilar` +
+      `&artist=${encodeURIComponent(artistName)}` +
+      `&api_key=${key}` +
+      `&format=json` +
+      `&limit=50`
+    const res = await live(url, SIMILAR_TIMEOUT_MS, incLastfmSimilar)
+    const data = (await res.json().catch(() => null)) as {
+      similarartists?: { artist: { name: string; match?: string | number } | Array<{ name: string; match?: string | number }> }
+      error?: number
+    } | null
+    // Error 6 is an artist Last.fm doesn't know: genuinely none. Anything else is a failed call (#349).
+    if (data?.error === 6) return []
+    if (!res.ok) throw new Error(`lastfm getSimilar ${res.status}`)
+    if (data?.error) throw new Error(`lastfm getSimilar error ${data.error}`)
+    if (!data?.similarartists || typeof data.similarartists !== "object") throw new Error("lastfm getSimilar unexpected shape")
 
-      const data = (await res.json()) as {
-        similarartists?: { artist: { name: string; match?: string | number } | Array<{ name: string; match?: string | number }> }
-        error?: number
-      }
-      if (data.error) { console.log(`[lfm] error=${data.error} artist="${artistName}"`); return [] }
-
-      return asArray(data.similarartists?.artist)
-        .map((a) => {
-          const rawMatch = typeof a.match === "string" ? parseFloat(a.match) : a.match
-          const match = typeof rawMatch === "number" && Number.isFinite(rawMatch) ? rawMatch : 0
-          return { name: a.name, match }
-        })
-        .filter((a) => a.name)
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        console.error(`[lfm] getSimilarArtistNames timed out after 8s artist="${artistName}"`)
-      } else {
-        console.log(`[lfm] fail artist="${artistName}" err=${err instanceof Error ? err.message : err}`)
-      }
-      return []
-    }
+    return asArray(data.similarartists.artist)
+      .map((a) => {
+        const rawMatch = typeof a.match === "string" ? parseFloat(a.match) : a.match
+        const match = typeof rawMatch === "number" && Number.isFinite(rawMatch) ? rawMatch : 0
+        return { name: a.name, match }
+      })
+      .filter((a) => a.name)
   }
 
   // THROWS on transient failure (non-2xx, network, non-6 Last.fm error) so it

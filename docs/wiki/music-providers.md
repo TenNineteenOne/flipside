@@ -1,6 +1,6 @@
 ---
 title: Music Providers & Resilience
-updated: 2026-11-23
+updated: 2026-12-22
 related: [[external-apis]], [[generation-engine]], [[spotify-dependency]], [[api-routes]]
 ---
 
@@ -36,7 +36,7 @@ byte-identical to the pre-#175 fetchers.
 | Op | Endpoint | Timeout | Cache | Key missing |
 |---|---|---|---|---|
 | `tagTopArtists(tag, limit=20)` | `tag.gettopartists` (as-is, then hyphens→spaces retry on empty) | 5s | 7d; empties 12h | `[]` (negative-cached); a body with no `topartists` is a failure, not an empty tag (#284) |
-| `similarArtists(name)` | `artist.getSimilar&limit=50` | 8s | 7d; empties not cached | warn once, `[]` |
+| `similarArtists(name)` | `artist.getSimilar&limit=50` | 8s | 7d; empties not cached | warn once, `[]`; error 6 (unknown artist) is `[]`, any other failed call with nothing stored throws (#349) |
 | `artistInfo(name)` | `artist.getInfo&autocorrect=1` | 6s | 7d; not-found (error 6) 12h; transient never | `null`, no cache read; a body with neither `artist` nor `error` is a failure, not a not-found; `{ throwOnFailure: true }` throws instead of `null` (history id and genre lookups, #284) |
 | `searchArtists(q, limit=10)` | `artist.search` | 8s | 7d; empties 12h | `[]`; a failed call with nothing stored throws (onboarding answers 503, or cached hits with `degraded`), and a body with no `artistmatches` is a failure (#284) |
 | `userArtistPlays(user)` (names with real play counts) | `user.getTopArtists` + `user.getRecentTracks` (200 each) | 8s | none | throws |

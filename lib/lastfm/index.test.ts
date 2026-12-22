@@ -97,12 +97,11 @@ describe("timeout", () => {
     expect(cache.rows.size).toBe(0)
   })
 
-  it("a timed-out getSimilar logs and returns []", async () => {
-    const err = vi.spyOn(console, "error").mockImplementation(() => {})
+  it("a timed-out getSimilar throws and is not cached (#349)", async () => {
     const { fn } = fakeFetch(new DOMException("aborted", "AbortError"))
-    const { lf } = make(fn)
-    expect(await lf.similarArtists(uniq("x"))).toEqual([])
-    expect(err.mock.calls[0][0]).toContain("timed out after 8s")
+    const { lf, cache } = make(fn)
+    await expect(lf.similarArtists(uniq("x"))).rejects.toThrow()
+    expect(cache.rows.size).toBe(0)
   })
 })
 
@@ -218,12 +217,12 @@ describe("similarArtists shape and ranking", () => {
     expect(result).toEqual([{ name: "A", match: 0.95 }, { name: "B", match: 0.5 }, { name: "C", match: 0 }])
   })
 
-  it("returns [] on a Last.fm error body or a non-200", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {})
-    const { fn } = fakeFetch(json({ error: 6 }), new Response("", { status: 500 }))
-    const { lf } = make(fn)
+  it("an unknown artist (error 6) has none; any other error, a non-200 or a changed shape throws and is not cached (#349)", async () => {
+    const { fn } = fakeFetch(json({ error: 6 }), new Response("", { status: 500 }), json({ error: 29 }), json({}), new Response("<html>"))
+    const { lf, cache } = make(fn)
     expect(await lf.similarArtists(uniq("Nope"))).toEqual([])
-    expect(await lf.similarArtists(uniq("Seed"))).toEqual([])
+    for (let i = 0; i < 4; i++) await expect(lf.similarArtists(uniq("Seed"))).rejects.toThrow()
+    expect(cache.rows.size).toBe(0)
   })
 })
 
