@@ -55,9 +55,9 @@ export async function readStart(
   const [dbSeeds, likedIds, userRow, disliked] = await Promise.all([
     supabase
       .from('seed_artists')
-      .select('name')
+      .select('name, artists(name)') // the roster's name over the copy stored with the pick (lib/seed-picks)
       .eq('user_id', userId)
-      .then((res) => rowsOrThrow('seed_artists', res).map((r) => r.name as string).filter(Boolean)),
+      .then((res) => rowsOrThrow('seed_artists', res).map((r) => (r.artists as unknown as { name: string } | null)?.name ?? (r.name as string)).filter(Boolean)),
 
     // Likes and saves are one signal (#245). The full set: sampleLikes()
     // below draws a stable 10 of them within a cache window.

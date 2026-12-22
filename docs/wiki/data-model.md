@@ -1,6 +1,6 @@
 ---
 title: Data Model (Supabase)
-updated: 2026-12-20
+updated: 2026-12-22
 related: [[auth-and-session]], [[generation-engine]], [[api-routes]]
 ---
 
@@ -94,10 +94,12 @@ via `deleted_at`. Partial index `WHERE deleted_at IS NULL`.
 `spotify_track_id` nullable (0002). Social/group sharing removed in 0010.
 
 ### `seed_artists` — onboarding picks
-Links a user to explicitly chosen artists (`artist_id`, unique per user); capped at 200 per user
-(`lib/api/seed-cap.ts` in the routes, and a `before insert` trigger from `0043` that locks the
-user row so two tabs cannot both pass the count; the routes map its `23514` to a 400); used as cold-start
-seeds. Last.fm-only picks get their uuid via `/api/onboarding/resolve` (the doorway).
+Links a user to explicitly chosen artists (`artist_id`, unique per user). Owned by one module,
+`SeedPicks` (`lib/seed-picks/`: add, remove, list, count; both adding routes use it). Capped at 200 per user
+by a `before insert` trigger from `0043` that locks the user row so two tabs cannot both pass the count
+(`SeedPicks.add` maps its `23514` to a 400). A pick's name is the roster's (`artists.name` by `artist_id`):
+`add` writes it from `artists`, and the list and the Feed build read it through the foreign key, so the
+`name` column is only a copy (the name only for a pick with no `artist_id`, which the column allows). Used as cold-start seeds. Last.fm-only picks get their uuid via `/api/onboarding/resolve` (the doorway).
 
 ## Shared caches (cross-user)
 

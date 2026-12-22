@@ -1,12 +1,14 @@
 /**
  * Seed picks on the real schema, through both routes that add them (onboarding and Settings): the 200 cap
- * (migration 0043's trigger, also when two tabs add at once) and one error mapping for both routes.
+ * (migration 0043's trigger, also when two tabs add at once), the roster's name rather than the browser's, and one
+ * error mapping for both routes.
  */
 import { randomUUID } from "node:crypto"
 import { afterEach, describe, expect, it } from "vitest"
-import { admin, call, cleanup, kit, newUser, type U } from "@/lib/feed-queue/check-kit"
+import { admin, call, cleanup, countingClient, kit, newUser, type U } from "@/lib/feed-queue/check-kit"
 import { POST as onboard } from "@/app/api/onboarding/seeds/route"
 import { GET as list, POST as add, DELETE as remove } from "@/app/api/settings/seed-artists/route"
+import { readStart } from "@/lib/taste-signals/start"
 
 afterEach(cleanup)
 
@@ -51,6 +53,28 @@ describe("the 200 cap", () => {
     const mine = await routes.settings([pick(all[200])])
     expect([other?.status, mine]).toEqual([200, { status: 400, body: { error: "Cannot exceed 200 seed artists" } }])
     expect(await stored(u)).toHaveLength(200)
+  })
+})
+
+describe("the name of a pick", () => {
+  it.each(Object.keys(routes) as (keyof typeof routes)[])("%s stores and lists the roster's name, not the browser's", async (route) => {
+    const u = await newUser()
+    const ids = await roster(u, ["one", "two", "three"])
+    expect((await routes[route](Object.values(ids).map((id) => pick(id, "Spoofed")))).status).toBe(200)
+    expect((await stored(u)).map((r) => r.name).sort()).toEqual([`${u.tag}-one`, `${u.tag}-three`, `${u.tag}-two`])
+    const listed = (await call(list, "GET", "/api/settings/seed-artists")).body as { artists: { name: string }[] }
+    expect(listed.artists.map((a) => a.name).sort()).toEqual([`${u.tag}-one`, `${u.tag}-three`, `${u.tag}-two`])
+  })
+
+  it("a Feed build starts from the roster's name, also for a pick stored with another name", async () => {
+    const u = await newUser()
+    const ids = await roster(u, ["one"])
+    await admin.from("seed_artists").insert({ user_id: u.id, artist_id: ids.one, name: "an old copy" })
+    const none = Promise.resolve({ data: [], error: null })
+    const start = await readStart(countingClient(), u.id, { thumbsUp: none, thumbsDown: none, saved: none } as never)
+    expect(start.picks).toEqual([`${u.tag}-one`])
+    const listed = (await call(list, "GET", "/api/settings/seed-artists")).body as { artists: { name: string }[] }
+    expect(listed.artists.map((a) => a.name)).toEqual([`${u.tag}-one`])
   })
 })
 
