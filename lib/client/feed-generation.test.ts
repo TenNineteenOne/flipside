@@ -122,6 +122,19 @@ describe("createFeedGeneration.requestMore", () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  it("a network drop toasts plain words, never the browser's own ('Failed to fetch')", async () => {
+    const toast = makeToast()
+    const fetchImpl = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))
+    const gen = createFeedGeneration({ fetchImpl, toast })
+    expect((await gen.requestMore())?.status).toBe(0)
+    expect(toast.error).toHaveBeenLastCalledWith("Lost the connection. Try again.")
+    // Regenerate: the server usually finished, and the Feed goes looking for what it wrote.
+    await gen.requestMore({ replace: true })
+    expect(toast.error).toHaveBeenLastCalledWith("Lost the connection. Looking for your new Feed.")
+    await gen.requestMore({ replace: true, lost: "Lost the connection. Your playlist wasn't updated." })
+    expect(toast.error).toHaveBeenLastCalledWith("Lost the connection. Your playlist wasn't updated.")
+  })
+
   it("top-up (silent): no toasts on 429 or softened", async () => {
     const toast = makeToast()
     const fetchImpl = vi.fn()

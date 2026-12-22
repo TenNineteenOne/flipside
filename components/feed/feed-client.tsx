@@ -216,7 +216,9 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
    * "both" then updates the playlist; the server waits until the new Feed is complete.
    */
   async function regenerate(choice: RegenChoice) {
-    const r = await generation.requestMore({ replace: true })
+    // "both" can't update the playlist after a dropped request (the new Feed may not exist): the toast says so.
+    const lost = choice === "both" ? "Lost the connection. Looking for your new Feed. Your playlist wasn't updated." : undefined
+    const r = await generation.requestMore({ replace: true, lost })
     // Left the Feed meanwhile: the playlist part of the choice still holds.
     if (choice === "both" && r?.ok && !aliveRef.current) void playlistControls.send()
     if (r === null || !aliveRef.current) return
@@ -224,7 +226,8 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
       window.location.href = "/sign-in" // eslint-disable-line react-hooks/immutability -- full reload to sign-in
       return
     }
-    if (!r.ok) return
+    // A dropped request (status 0) is not a failed one: the server usually finished, so look for its Feed.
+    if (!r.ok && r.status !== 0) return
     const res = await fetch("/api/recommendations").catch(() => null)
     const data = res?.ok ? ((await res.json().catch(() => ({}))) as { recommendations?: CardArtist[] }) : {}
     if (!aliveRef.current) return
@@ -242,8 +245,9 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
     }
     if (fresh.length > 0) restartFeedFill(fresh.map((a) => a.id))
     else restartFeedFill([...signals.keys()], signals.size + FEED_SIZE) // the rated cards stay on screen
-    router.refresh()
-    if (choice === "both") void playlistControls.send([...fresh.map((a) => a.id), ...signals.keys()])
+    // Not when the request was lost and the list can't be read either: offline, a refresh reloads the whole page to a blank one.
+    if (r.ok || res?.ok) router.refresh()
+    if (choice === "both" && r.ok) void playlistControls.send([...fresh.map((a) => a.id), ...signals.keys()])
   }
 
   const [confirmOpen, setConfirmOpen] = useState(false)
