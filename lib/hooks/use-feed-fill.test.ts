@@ -184,6 +184,27 @@ describe("createFeedFillController", () => {
     expect(onAppend.mock.calls[0][0].map((r: FeedRec) => r.id)).toEqual(["a"])
   })
 
+  it("restart's onIdle runs when that run stops with nothing new, not when it found cards or was restarted", async () => {
+    const idle = vi.fn()
+    const empty = createFeedFillController<FeedRec>({ initialIds: ["a"], targetCount: 1, onAppend: vi.fn(), fetchImpl: makeQueuedFetch([]) })
+    empty.restart(["a"], 5, idle)
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 8)
+    expect(idle).toHaveBeenCalledTimes(1)
+
+    const found = vi.fn()
+    const some = createFeedFillController<FeedRec>({ initialIds: ["a"], targetCount: 1, onAppend: vi.fn(), fetchImpl: makeQueuedFetch([[playableRec("b")]]) })
+    some.restart(["a"], 5, found)
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 10)
+    expect(found).not.toHaveBeenCalled()
+
+    const replaced = vi.fn()
+    const again = createFeedFillController<FeedRec>({ initialIds: ["a"], targetCount: 1, onAppend: vi.fn(), fetchImpl: makeQueuedFetch([]) })
+    again.restart(["a"], 5, replaced)
+    again.restart(["a"], 5)
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 10)
+    expect(replaced).not.toHaveBeenCalled()
+  })
+
   it("restart with the ids on screen appends a card that was in the replaced list", async () => {
     const onAppend = vi.fn()
     const controller = createFeedFillController<FeedRec>({

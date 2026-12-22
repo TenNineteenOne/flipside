@@ -24,15 +24,17 @@ export interface RegenerateDeps<A extends { id: string }> {
   swap(fresh: A[]): void
   /**
    * Keep every card on screen and poll for the new batch: when it arrives it takes the unrated cards' place.
-   * `seen`: ids the poller must not count as new; it stops once `target` are counted.
+   * `seen`: ids the poller must not count as new; it stops once `target` are counted. `idle`: called if it stops
+   * having found nothing new.
    */
-  wait(seen: string[], target: number): void
+  wait(seen: string[], target: number, idle?: () => void): void
   refresh(): void
   /** Update the Spotify playlist; with no ids, from the server's Feed. */
   sendPlaylist(ids?: string[]): void
 }
 
 const LOST_BOTH = "Lost the connection. Looking for your new Feed. Your playlist wasn't updated."
+const NOT_FOUND = "Couldn't find your new Feed. Reload the page to look again."
 
 /** A list stamped this much before the press (on the server's clock) is still the old one: covers the request's trip. */
 const STAMP_SLACK_MS = 2000
@@ -46,6 +48,20 @@ const STAMP_SLACK_MS = 2000
  */
 export function createRegenerate<A extends { id: string }>(d: RegenerateDeps<A>) {
   const clock = d.clock ?? Date.now
+  /**
+   * A lost request the poller found nothing for: the old-or-new call may have been wrong (a settle puts rows back with
+   * their created_at; a build begun before the press stamps its rows earlier). Read once more: a list that differs
+   * from the unrated cards on screen is the new Feed; else say so, rather than leave silence.
+   */
+  async function lookAgain() {
+    const again = await d.fetchList()
+    if (!d.alive()) return
+    const rated = new Set(d.ratedIds())
+    const unrated = new Set(d.shownIds().filter((id) => !rated.has(id)))
+    const list = again?.list ?? []
+    if (list.length && (list.length !== unrated.size || list.some((a) => !unrated.has(a.id)))) d.swap(list)
+    else d.toast(NOT_FOUND)
+  }
   return async function regenerate(requestChoice: RegenChoice): Promise<void> {
     const before = d.shownIds()
     const pressed = clock()
@@ -76,7 +92,7 @@ export function createRegenerate<A extends { id: string }>(d: RegenerateDeps<A>)
         : fresh.every((a) => known.has(a.id))
     if (fresh.length === 0 || old) {
       const seen = dropped || old ? [...new Set([...before, ...fresh.map((a) => a.id)])] : d.ratedIds()
-      d.wait(seen, seen.length + FEED_SIZE)
+      d.wait(seen, seen.length + FEED_SIZE, dropped ? () => void lookAgain() : undefined)
     } else d.swap(fresh)
     // Not when the request was lost and the list can't be read either: offline, a refresh reloads the whole page to a blank one.
     if (r.ok || list) d.refresh()

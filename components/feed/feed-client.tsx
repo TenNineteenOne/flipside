@@ -232,9 +232,9 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
         setBatch((b) => b + 1)
         restartFeedFill(fresh.map((a) => a.id))
       },
-      wait: (seen, target) => {
+      wait: (seen, target, idle) => {
         listRef.current.wait()
-        restartFeedFill(seen, target) // the cards stay on screen
+        restartFeedFill(seen, target, idle) // the cards stay on screen
       },
       refresh: () => router.refresh(),
       sendPlaylist: (ids) => void playlistControls.send(ids),

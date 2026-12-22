@@ -51,8 +51,10 @@ export interface FeedFillController {
    *
    * `shownIds`: the list was replaced, and only these are on screen now. Without it a card from the
    * old list that the new batch brings back would be skipped as already shown.
+   *
+   * `onIdle`: called if this run stops (idle or the ceiling) having found nothing new.
    */
-  restart: (shownIds?: string[], target?: number) => void
+  restart: (shownIds?: string[], target?: number, onIdle?: () => void) => void
   /** Stop polling and clear any live interval. */
   stop: () => void
 }
@@ -97,6 +99,8 @@ export function createFeedFillController<R extends FeedRec>({
   let shownCount = initialIds.length
   let idleCount = 0
   let target = targetCount
+  /** This run's onIdle, and the count it started from. */
+  let idleWatch: { onIdle: () => void; from: number } | null = null
 
   // Resolves true to stop: target reached, or idle.
   const poller = createPoller({
@@ -122,6 +126,11 @@ export function createFeedFillController<R extends FeedRec>({
       onAppend(newRecs)
       return shownCount >= target
     },
+    onStop() {
+      const w = idleWatch
+      idleWatch = null
+      if (w && shownCount === w.from) w.onIdle()
+    },
   })
 
   function start() {
@@ -129,13 +138,14 @@ export function createFeedFillController<R extends FeedRec>({
     poller.start(Date.now() + HARD_CEILING_MS)
   }
 
-  function restart(shownIds?: string[], newTarget = FEED_SIZE) {
+  function restart(shownIds?: string[], newTarget = FEED_SIZE, onIdle?: () => void) {
     if (shownIds) {
       seenIds.clear()
       for (const id of shownIds) seenIds.add(id)
       shownCount = shownIds.length
     }
     target = newTarget
+    idleWatch = onIdle ? { onIdle, from: shownCount } : null
     start()
   }
 
@@ -157,7 +167,7 @@ export interface UseFeedFillOpts<R extends FeedRec> {
 
 export interface UseFeedFillResult {
   /** See FeedFillController.restart. */
-  restart: (shownIds?: string[], target?: number) => void
+  restart: (shownIds?: string[], target?: number, onIdle?: () => void) => void
 }
 
 /**
@@ -193,8 +203,8 @@ export function useFeedFill<R extends FeedRec>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const restart = useCallback((shownIds?: string[], target?: number) => {
-    controllerRef.current?.restart(shownIds, target)
+  const restart = useCallback((shownIds?: string[], target?: number, onIdle?: () => void) => {
+    controllerRef.current?.restart(shownIds, target, onIdle)
   }, [])
 
   return { restart }
