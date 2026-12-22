@@ -78,6 +78,8 @@ export async function fillArtistColours(supabase: Client, rows: Array<{ artist_i
       const imageUrl = pictures.get(r.artist_id) ?? (r.artist_data as { imageUrl?: string | null } | null)?.imageUrl
       if (!imageUrl) return
       const colour = await extractArtistColor(imageUrl)
+      // The fallback means the download or read failed: store nothing, so a later pass or night retries it (#349).
+      if (colour === NO_COLOUR) return
       colours.set(r.artist_id, colour)
       const { error: writeErr } = await supabase.from("artists").update({ artist_color: colour }).eq("id", r.artist_id)
       if (writeErr) console.error(`[generate] color-update-fail id=${r.artist_id} err=${writeErr.message}`)
@@ -97,17 +99,19 @@ export async function backfillArtistPictures(supabase: Client, deadline: number)
       filled += (await fillArtistPictures(supabase, bare.data.slice(i, i + CHUNK).map((a) => a.id))).size
     }
 
-    const { data: plain } = await supabase
+    const { data: plain, error } = await supabase
       .from("artists")
       .select("id, image_url")
-      .is("artist_color", null)
+      // A fallback stored before #349 is retried too.
+      .or(`artist_color.is.null,artist_color.eq.${NO_COLOUR}`)
       .not("image_url", "is", null)
       .limit(MAX_COLOURS)
+    if (error) throw new Error(`colour backlog read failed: ${error.message}`)
     await inBatches(
       plain ?? [],
       async (a) => {
         const color = await extractArtistColor(a.image_url)
-        // The fallback means the download or read failed: leave it null so a later night retries.
+        // The fallback means the download or read failed: store nothing, so a later night retries.
         if (color !== NO_COLOUR) await supabase.from("artists").update({ artist_color: color }).eq("id", a.id)
       },
       deadline,

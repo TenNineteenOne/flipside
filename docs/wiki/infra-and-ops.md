@@ -55,7 +55,8 @@ See [[api-routes]].
 Last.fm has no artist images, so an artist without one gets the album cover of a confirmed
 preview, written to `artists.image_url` only while it is null. Two writers: the post-generation
 colour pass (live queue) and the last step of the 03:00 `/api/cron/recommendations` run, which
-fills the stored backlog and up to 300 missing colours. History reads the `artists` row over the
+fills the stored backlog and up to 300 missing colours (none stored, or the fallback stored before #349). A failed
+extraction stores nothing, so a later pass or night retries it. History reads the `artists` row over the
 card's older copy; Saved and artist search read it directly.
 
 ## Color extraction — `lib/colour-extraction.ts`
