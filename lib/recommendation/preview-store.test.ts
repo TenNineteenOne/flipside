@@ -1,12 +1,10 @@
 /**
- * PreviewStore — the sole owner of `artist_tracks_cache` (#175 D1). One suite
- * for every read/write path, on the in-memory fake Supabase. Folds in the old
- * persist-confirms.test.ts collector cases and the engine rehydrate tests.
+ * PreviewStore — the sole owner of `artist_tracks_cache` (#175 D1): the read paths, with the table as input, on the
+ * in-memory fake Supabase. Writes and database errors are in preview-store.check.ts.
  */
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { createFakeSupabase, type Row } from "./__fixtures__/fake-supabase"
 import { PreviewStore } from "./preview-store"
-import type { ConfirmOutcome } from "./confirm-previews"
 import type { Artist, Track } from "@/lib/music-provider/types"
 
 const UUID_A = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -34,13 +32,6 @@ function cacheRow(artist_id: string, tracks: Track[], fetched_at: string | null 
 
 function cand(id: string, name = `Artist ${id}`): { artist: Artist } {
   return { artist: { id, name, genres: [], imageUrl: null, popularity: 0 } }
-}
-
-function positive(artistId: string, name = "Artist"): ConfirmOutcome {
-  return { artistId, name, tracks: [track("t1")], definitiveEmpty: false, source: "itunes" }
-}
-function negative(artistId: string, name = "Artist"): ConfirmOutcome {
-  return { artistId, name, tracks: [], definitiveEmpty: true, source: "itunes" }
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -85,13 +76,6 @@ describe("PreviewStore.rehydrate", () => {
     expect(cands[0].artist.topTracks).toBeUndefined()
   })
 
-  it("degrades to no rehydration on read error (never throws)", async () => {
-    const fake = createFakeSupabase({}, { fail: { artist_tracks_cache: "error" } })
-    const cands = [cand(UUID_A)]
-    await expect(new PreviewStore(fake.client).rehydrate(cands)).resolves.toBeUndefined()
-    expect(cands[0].artist.topTracks).toBeUndefined()
-  })
-
   it("no-ops on an empty candidate list (no query)", async () => {
     const fake = createFakeSupabase()
     await new PreviewStore(fake.client).rehydrate([])
@@ -117,103 +101,13 @@ describe("PreviewStore.readForDisplay", () => {
     expect(out.has("nope")).toBe(false)
   })
 
-  it("throws on a read error, not an empty map that would drop every card (#284)", async () => {
-    const fake = createFakeSupabase({}, { fail: { artist_tracks_cache: "error" } })
-    await expect(new PreviewStore(fake.client).readForDisplay([UUID_A])).rejects.toThrow("read failed")
-  })
 })
 
-// ── record outcomes (collector) ──────────────────────────────────────────────
+// ── record outcomes: what lands in the table is checked in preview-store.check.ts ──
 describe("PreviewStore.collector", () => {
-  const rows = (fake: ReturnType<typeof createFakeSupabase>) => fake.tables.artist_tracks_cache ?? []
-
   it("no-op when nothing collected (no query at all)", async () => {
     const fake = createFakeSupabase()
     await new PreviewStore(fake.client).collector().flush()
     expect(fake.queries).toHaveLength(0)
-  })
-
-  it("persists a positive as source=itunes with tracks + fetched_at", async () => {
-    const fake = createFakeSupabase()
-    const c = new PreviewStore(fake.client).collector()
-    c.onConfirmOutcome(positive(UUID_A))
-    await c.flush()
-    expect(rows(fake)).toHaveLength(1)
-    expect(rows(fake)[0]).toMatchObject({ artist_id: UUID_A, source: "itunes" })
-    expect(rows(fake)[0].tracks).toHaveLength(1)
-    expect(typeof rows(fake)[0].fetched_at).toBe("string")
-    expect(rows(fake)[0].name).toBeUndefined() // the guard's name never lands in the table
-  })
-
-  it("persists a negative as source=none with empty tracks", async () => {
-    const fake = createFakeSupabase()
-    const c = new PreviewStore(fake.client).collector()
-    c.onConfirmOutcome(negative(UUID_A))
-    await c.flush()
-    expect(rows(fake)[0]).toMatchObject({ artist_id: UUID_A, source: "none", tracks: [] })
-  })
-
-  it("skips non-uuid artistIds", async () => {
-    const fake = createFakeSupabase()
-    const c = new PreviewStore(fake.client).collector()
-    c.onConfirmOutcome(positive("not-a-uuid"))
-    c.onConfirmOutcome(positive(UUID_A))
-    await c.flush()
-    expect(rows(fake).map((r) => r.artist_id)).toEqual([UUID_A])
-  })
-
-  it("dedupes by artistId — last write wins", async () => {
-    const fake = createFakeSupabase()
-    const c = new PreviewStore(fake.client).collector()
-    c.onConfirmOutcome(positive(UUID_A))
-    c.onConfirmOutcome(negative(UUID_A))
-    c.onConfirmOutcome(positive(UUID_B))
-    await c.flush()
-    expect(rows(fake)).toHaveLength(2)
-    expect(rows(fake).find((r) => r.artist_id === UUID_A)?.source).toBe("none")
-    expect(rows(fake).find((r) => r.artist_id === UUID_B)?.source).toBe("itunes")
-  })
-
-  it("swallows an upsert error and a thrown upsert (never throws)", async () => {
-    for (const mode of ["error", "throw"] as const) {
-      const fake = createFakeSupabase({}, { fail: { artist_tracks_cache: mode } })
-      const c = new PreviewStore(fake.client).collector()
-      c.onConfirmOutcome(positive(UUID_A))
-      await expect(c.flush()).resolves.toBeUndefined()
-    }
-  })
-
-  it("flush is one upsert: no canonical artists read (the guard holds by construction, #175 E4a)", async () => {
-    const fake = createFakeSupabase({ artists: [{ id: UUID_A, name: "Artist" }] })
-    const c = new PreviewStore(fake.client).collector()
-    c.onConfirmOutcome(positive(UUID_A))
-    c.onConfirmOutcome(negative(UUID_B))
-    await c.flush()
-    expect(fake.queries.map((q) => q.table)).toEqual(["artist_tracks_cache"])
-    expect(rows(fake)).toHaveLength(2)
-  })
-
-  it("poison guard (the warm-up's collector(true)): a name that disagrees with the artist's row is not written", async () => {
-    const fake = createFakeSupabase({ artists: [{ id: UUID_A, name: "Real Name" }, { id: UUID_B, name: "Artist" }] })
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    const c = new PreviewStore(fake.client).collector(true)
-    c.onConfirmOutcome(positive(UUID_A, "Imposter"))
-    c.onConfirmOutcome(positive(UUID_B))
-    await c.flush()
-    expect(rows(fake).map((r) => r.artist_id)).toEqual([UUID_B])
-  })
-})
-
-// The failure-never-writes-a-negative rule lives in confirmPlayableTracks (no
-// outcome is emitted on an iTunes failure); end-to-end it is covered by
-// playable-candidates.test.ts. This pins the store's half: only what is
-// recorded is written.
-describe("PreviewStore — failure never writes a negative", () => {
-  it("an artist with no recorded outcome gets no row", async () => {
-    const fake = createFakeSupabase()
-    const c = new PreviewStore(fake.client).collector()
-    c.onConfirmOutcome(positive(UUID_A))
-    await c.flush()
-    expect((fake.tables.artist_tracks_cache ?? []).find((r) => r.artist_id === UUID_B)).toBeUndefined()
   })
 })

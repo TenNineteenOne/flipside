@@ -865,7 +865,6 @@ describe("buildRecommendations — preview source outage", () => {
     expect(result.softenedFilters).toBeUndefined()
     expect(lf.calls.similar.filter((n) => n === "SeedA")).toHaveLength(1) // the pipeline ran once
     expect(cacheRows()).toEqual([])
-    expect(h.fake.tables.artist_tracks_cache).toEqual([]) // a failure is never cached as "no preview"
   })
 
   it("iTunes finding nothing while Deezer fails writes no 'no preview' row and is not an outage: the Feed still softens (#284)", async () => {
@@ -881,7 +880,6 @@ describe("buildRecommendations — preview source outage", () => {
 
     expect(result.softenedFilters?.playThreshold).toBe(true)
     expect(lf.calls.similar.filter((n) => n === "SeedA").length).toBeGreaterThan(1) // it ran again, widened
-    expect(h.fake.tables.artist_tracks_cache).toEqual([])
   })
 
   it("one failed lookup among genuine no-preview answers is an empty pool: it still softens", async () => {

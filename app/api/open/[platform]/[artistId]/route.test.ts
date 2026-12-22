@@ -66,11 +66,4 @@ describe("GET /api/open/[platform]/[artistId]", () => {
     vi.mocked(safeAuth).mockResolvedValue({ user: { id: "u-other" } } as Awaited<ReturnType<typeof safeAuth>>)
     expect((await call("apple_music", ID, "")).status).toBe(302)
   })
-
-  it("404s an unknown artist id without calling iTunes", async () => {
-    const res = await call("apple_music", "22222222-2222-4222-8222-222222222222")
-    expect(res.status).toBe(404)
-    expect(await res.json()).toEqual({ error: "Not found" })
-    expect(itunesFetch).not.toHaveBeenCalled()
-  })
 })

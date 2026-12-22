@@ -1,8 +1,7 @@
 /**
- * PlayableCandidates — the shared resolve → gate → rehydrate → confirm →
- * persist pipeline (#175 D2), tested once with fakes: in-memory Supabase (the
- * doorway mints into `artists`, the preview store reads/writes
- * `artist_tracks_cache`) and fake Last.fm / iTunes / Spotify ports.
+ * PlayableCandidates: the decisions of the resolve, gate, rehydrate and confirm steps. Tables are only input here (in-memory
+ * Supabase) and iTunes / Last.fm are fake ports; what it writes to `artists` and `artist_tracks_cache` is in
+ * playable-candidates.check.ts.
  */
 import { describe, it, expect } from "vitest"
 import { createFakeSupabase, type Row, type Tables } from "./__fixtures__/fake-supabase"
@@ -71,35 +70,6 @@ describe("PlayableCandidates resolve → confirm → flush", () => {
     expect(out.has("Boards of Canada")).toBe(false)
   })
 
-  it("mints fresh names, confirms via iTunes, and persists positives BEFORE returning", async () => {
-    const { pipeline, fake, calls } = setup()
-    const out = await playable(pipeline, ["New Artist"], 5)
-    const a = out.get("New Artist")!
-    expect(a.topTracks).toHaveLength(1)
-    expect(calls.itunes).toEqual(["New Artist"])
-    expect(fake.tables.artists.map((r) => r.name)).toEqual(["New Artist"])
-    // Read-after-write (#162): the row is there the moment flush() resolves.
-    expect(fake.tables.artist_tracks_cache).toEqual([
-      expect.objectContaining({ artist_id: a.id, source: "itunes" }),
-    ])
-  })
-
-  it("every confirmed artist's name matches its canonical row (why the collector skips the poison-guard read, #175 E4a)", async () => {
-    const MONO_A = "c0000000-0000-4000-8000-00000000000a"
-    const MONO_B = "c0000000-0000-4000-8000-00000000000b"
-    // name-cache hit (different casing), fresh mint, and an ambiguous name (two rows → lookup → ensure).
-    const { pipeline, fake } = setup({
-      artists: [artistsRow(BOC, "Boards of Canada"), artistsRow(MONO_A, "MONO"), artistsRow(MONO_B, "Mono")],
-    })
-    const out = await playable(pipeline, ["boards of canada", "Brand New Name", "mono"], 5)
-    expect(out.size).toBe(3)
-    for (const a of out.values()) {
-      const row = fake.tables.artists.find((r) => r.id === a.id)!
-      expect(a.name.toLowerCase().trim()).toBe(String(row.name).toLowerCase().trim())
-    }
-    expect(fake.tables.artist_tracks_cache).toHaveLength(3)
-  })
-
   it("a later confirm of the same artist reuses the first lookup", async () => {
     const { pipeline, calls } = setup()
     const { artists } = await pipeline.resolve(["A", "B"])
@@ -121,15 +91,6 @@ describe("PlayableCandidates resolve → confirm → flush", () => {
     expect(calls.itunes).toEqual([])
     expect(out.get("Warm")?.topTracks?.[0].id).toBe("it-cached")
     expect(out.has("Dead")).toBe(false)
-  })
-
-  it("persists a definitive negative; an iTunes failure writes nothing", async () => {
-    const { pipeline, fake } = setup({}, { Empty: [], Broken: null })
-    const out = await playable(pipeline, ["Empty", "Broken"], 5)
-    expect(out.size).toBe(0)
-    const rows = fake.tables.artist_tracks_cache
-    const idOf = (n: string) => fake.tables.artists.find((r) => r.name === n)!.id
-    expect(rows).toEqual([expect.objectContaining({ artist_id: idOf("Empty"), source: "none", tracks: [] })])
   })
 
   it("the keep gate runs before confirm: an excluded artist costs no iTunes call", async () => {
@@ -157,24 +118,6 @@ describe("PlayableCandidates resolve / confirm / flush (Feed tiers)", () => {
     expect(stats.resolved.size).toBe(2)
     expect([...artists.keys()]).toEqual(["Warm One"])
     expect(artists.get("Warm One")?.topTracks).toHaveLength(1)
-  })
-
-  it("confirm collects outcomes but nothing is written until flush()", async () => {
-    const { pipeline, fake } = setup()
-    const { artists } = await pipeline.resolve(["X", "Y"])
-    const { kept } = await pipeline.confirm([...artists.values()].map((artist) => ({ artist })), 5)
-    expect(kept).toHaveLength(2)
-    expect(fake.tables.artist_tracks_cache).toHaveLength(0)
-    await pipeline.flush()
-    expect(fake.tables.artist_tracks_cache).toHaveLength(2)
-  })
-
-  it("one doorway per pipeline: the same name across two resolves mints one row", async () => {
-    const { pipeline, fake } = setup()
-    const a = await pipeline.resolve(["Same"])
-    const b = await pipeline.resolve(["Same"])
-    expect(a.artists.get("Same")?.id).toBe(b.artists.get("Same")?.id)
-    expect(fake.tables.artists).toHaveLength(1)
   })
 
   it("#175 F-F: an ambiguous name landing on the Spotify row keeps its spotify_id and popularity", async () => {
