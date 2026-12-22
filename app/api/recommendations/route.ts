@@ -11,6 +11,19 @@ export const GET = withAuthedRoute(async ({ userId, supabase }): Promise<Respons
     return dbError(err as { message: string }, "recommendations/fetch")
   }
 
+  // builtAt: when the oldest unrated card on the list was written (a build stamps every row it writes, re-picked
+  // waiting rows included), null with none or when it can't be read. A Regenerate whose answer was lost compares it with
+  // the press (on this clock: `now`) to tell the new Feed from the old one (lib/client/regenerate.ts).
+  const ids = recommendations.map((c) => c.id)
+  // shortcut: reads the queue table outside FeedQueue (lib/feed-queue was being changed by another branch); move this
+  // read into FeedQueue.load (a `builtAt` on Feed) once that branch has landed.
+  const { data: stamps } = ids.length
+    // eslint-disable-next-line no-restricted-syntax -- a read-only stamp, see the shortcut above
+    ? await supabase.from("recommendation_cache").select("created_at").eq("user_id", userId).in("artist_id", ids)
+    : { data: [] }
+  const times = (stamps ?? []).map((r) => Date.parse(r.created_at as string))
+  const builtAt = times.length === ids.length && ids.length ? new Date(Math.min(...times)).toISOString() : null
+
   // Return empty — client will trigger POST /api/recommendations/generate via useEffect
-  return Response.json({ recommendations, generating: false })
+  return Response.json({ recommendations, generating: false, builtAt, now: new Date().toISOString() })
 })
