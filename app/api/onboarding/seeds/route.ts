@@ -34,13 +34,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }) => {
     .from("seed_artists")
     .upsert(rows, { onConflict: "user_id,artist_id" })
 
-  if (error) {
-    const capped = seedCapDbError(error)
-    if (capped) return capped
-    if (error.code === "23503") return dbError(error, "onboarding/seeds/upsert")
-    console.error("[onboarding/seeds] upsert error:", error.message)
-    return apiError("Failed to save seed artists", 500)
-  }
+  if (error) return seedCapDbError(error) ?? dbError(error, "onboarding/seeds/upsert")
 
   return Response.json({ success: true })
 })
