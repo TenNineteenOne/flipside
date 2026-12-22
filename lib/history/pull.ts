@@ -2,13 +2,20 @@
 import { claimCooldown } from "@/lib/cooldown"
 import { decryptUsername } from "@/lib/crypto/username"
 import { resolveListens, saveListens, type ListenSource } from "@/lib/history/ingest"
+import { fetchLastfmPlays } from "@/lib/history/lastfm"
 import { fetchStatsFmPlays } from "@/lib/history/statsfm"
-import { likedArtists, pickerTags, type StoredTaste } from "@/lib/history/taste"
+import { likedArtists, pickerTags, type SourcePlays, type StoredTaste } from "@/lib/history/taste"
 import { RecentPlaysError, SourceError, type SourceErrorCode, type SourceStatus } from "@/lib/history/source-status"
 import { lastfm } from "@/lib/lastfm"
 import type { createServiceClient } from "@/lib/supabase/server"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
+
+/** The seam: one adapter per source, each answering the user's artists with their plays. */
+const READERS: Record<ListenSource, (username: string) => Promise<SourcePlays[]>> = {
+  lastfm: (username) => fetchLastfmPlays(username),
+  statsfm: fetchStatsFmPlays,
+}
 
 /** Shortest wait between two pulls of one source. */
 export const PULL_COOLDOWN_MS = 15 * 60_000
@@ -48,7 +55,7 @@ export async function pullHistory(
 
   let tasteSaved = false
   try {
-    const plays = source === "lastfm" ? await lastfm.userArtistPlays(username) : await fetchStatsFmPlays(username)
+    const plays = await READERS[source](username)
     if (plays.length === 0) throw new SourceError("empty", "no plays")
     const taste: StoredTaste = { at: new Date().toISOString(), count: plays.length, liked: likedArtists(plays) }
     if (!(await save({ [column]: taste }))) {

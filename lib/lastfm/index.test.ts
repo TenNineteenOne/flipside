@@ -53,7 +53,7 @@ beforeEach(() => {
 })
 
 describe("key missing", () => {
-  it("every read op degrades without a request; user sync throws", async () => {
+  it("every read op degrades without a request", async () => {
     const { fn, calls } = fakeFetch()
     const cache = memStore()
     const lf = createLastfm({ apiKey: () => undefined, fetch: fn, cache })
@@ -64,7 +64,6 @@ describe("key missing", () => {
     expect(await lf.similarArtists(uniq("a"))).toEqual([])
     expect(await lf.tagTopArtists(uniq("t"), 10)).toEqual([])
     expect(await lf.searchArtists(uniq("q"))).toEqual([])
-    await expect(lf.userArtistPlays("u")).rejects.toThrow("Last.fm API key is not configured")
     expect(calls).toHaveLength(0)
     // getInfo short-circuits before the cache; tag/search negative-cache the empty (pre-#175 behavior).
     expect([...cache.rows.keys()].some((k) => k.startsWith("getInfo:"))).toBe(false)
@@ -114,19 +113,14 @@ describe("gate + counters", () => {
       json({ similarartists: { artist: [{ name: "S" }] } }),
       json({ artist: {} }),
       json({ results: { artistmatches: { artist: [{ name: "Q" }] } } }),
-      json({ topartists: { artist: [{ name: "U1" }] } }),
-      json({ recenttracks: { track: { artist: { "#text": "U2" } } } }),
-      json({}),
-      json({}),
     )
     const { lf } = make(fn, { limiter })
     await lf.tagTopArtists(uniq("t"), 10)
     await lf.similarArtists(uniq("s"))
     await lf.artistInfo(uniq("i"))
     await lf.searchArtists(uniq("q"))
-    expect(await lf.userArtistPlays("me")).toEqual([{ name: "U1", plays: 1 }, { name: "U2", plays: 1 }])
-    expect(gated).toBe(8)
-    expect(snapshotCalls().lastfm).toEqual({ similar: 1, getInfo: 1, tag: 1, search: 1, user: 4, total: 8 })
+    expect(gated).toBe(4)
+    expect(snapshotCalls().lastfm).toEqual({ similar: 1, getInfo: 1, tag: 1, search: 1, user: 0, total: 4 })
   })
 })
 
@@ -287,89 +281,6 @@ describe("tagTopArtists hyphen→space retry", () => {
     const { lf, cache } = make(fn)
     expect(await lf.tagTopArtists("flaky-genre", 30)).toEqual([])
     expect(cache.rows.get("tag_top:flaky-genre:30")?.payload).toEqual([])
-  })
-})
-
-describe("userArtistPlays", () => {
-  it("throws on a non-2xx or a Last.fm error body", async () => {
-    const a = make(fakeFetch(json({}, 500), json({})).fn)
-    await expect(a.lf.userArtistPlays("u")).rejects.toThrow("HTTP 500")
-    const b = make(fakeFetch(json({ error: 6, message: "User not found" }), json({})).fn)
-    await expect(b.lf.userArtistPlays("u")).rejects.toThrow("User not found")
-  })
-
-  it("accepts a single top artist as an object, and trims names", async () => {
-    const { fn } = fakeFetch(
-      json({ topartists: { artist: { name: "Radiohead " } } }),
-      json({ recenttracks: { track: [{ artist: { "#text": "Radiohead" } }, { artist: { "#text": "  " } }] } }),
-      json({}),
-      json({}),
-    )
-    expect(await make(fn).lf.userArtistPlays("u")).toEqual([{ name: "Radiohead", plays: 1 }])
-  })
-
-  it("carries real play counts: all-time playcount from top artists, scrobbles counted for recent-only artists (#215)", async () => {
-    const { fn } = fakeFetch(
-      json({ topartists: { artist: [{ name: "Radiohead", playcount: "500" }, { name: "Burial", playcount: "2" }] } }),
-      json({ recenttracks: { track: [
-        { artist: { "#text": "Burial" } }, { artist: { "#text": "Burial" } }, { artist: { "#text": "Burial" } },
-        { artist: { "#text": "New Band" } }, { artist: { "#text": "New Band" } },
-        { artist: { "#text": "Radiohead" } },
-      ] } }),
-      json({}),
-      json({}),
-    )
-    expect(await make(fn).lf.userArtistPlays("u")).toEqual([
-      { name: "Radiohead", plays: 500 },
-      { name: "Burial", plays: 3 }, // never below what the recent tracks prove
-      { name: "New Band", plays: 2 },
-    ])
-  })
-})
-
-describe("userArtistPlays: six months, hidden and unknown users (#242)", () => {
-  const top = () => json({ topartists: { artist: [{ name: "Old", playcount: "500" }] } })
-  it("a 200 that is not JSON fails the read; the six-month and one-year lists get a second try", async () => {
-    const html = () => new Response("<html>busy</html>", { status: 200 })
-    const recent = () => json({ recenttracks: { track: [] } })
-    const half = () => json({ topartists: { artist: [{ name: "New", playcount: "40" }] } })
-    await expect(make(fakeFetch(html(), recent(), half()).fn).lf.userArtistPlays("u")).rejects.toThrow()
-    const retried = fakeFetch(top(), recent(), html(), html(), half(), half())
-    expect(await make(retried.fn).lf.userArtistPlays("u")).toContainEqual({ name: "New", plays: 40, year: 40, recent: 40 })
-  })
-
-  it("reads the all-time list on past the first 500 while artists still count as known", async () => {
-    const full = { artist: Array.from({ length: 500 }, (_, i) => ({ name: `A${i}`, playcount: "20" })) }
-    const { fn, calls } = fakeFetch(json({ topartists: full }), json({ recenttracks: { track: [] } }), json({}), json({}), json({ topartists: { artist: [{ name: "Deep", playcount: "9" }] } }), json({}), json({}), json({}))
-    const plays = await make(fn).lf.userArtistPlays("u")
-    expect(plays).toHaveLength(501)
-    expect(plays).toContainEqual({ name: "Deep", plays: 9 })
-    expect(calls[0].url).toContain("page=1")
-    expect(calls[4].url).toContain("page=2")
-  })
-
-  it("one of the two recent lists is enough; without both it says so, with the all-time list", async () => {
-    const list = () => json({ topartists: { artist: [{ name: "New", playcount: "40" }] } })
-    const tracks = () => json({ recenttracks: { track: [] } })
-    const one = fakeFetch(top(), tracks(), json({}, 500), list(), json({}, 500))
-    expect(await make(one.fn).lf.userArtistPlays("u")).toContainEqual({ name: "New", plays: 40, year: 40 })
-    const none = fakeFetch(top(), tracks(), json({}, 500), json({}, 500), json({}, 500), json({}, 500))
-    await expect(make(none.fn).lf.userArtistPlays("u")).rejects.toMatchObject({ plays: [{ name: "Old", plays: 500 }] })
-    const emptyHalf = fakeFetch(top(), tracks(), json({ topartists: { artist: [] } }), json({}, 500), json({}, 500))
-    await expect(make(emptyHalf.fn).lf.userArtistPlays("u")).rejects.toMatchObject({ plays: [{ name: "Old", plays: 500 }] })
-  })
-
-  it("adds the six-month plays, also for an artist missing from the all-time list", async () => {
-    const { fn } = fakeFetch(top(), json({ recenttracks: { track: [] } }), json({ topartists: { artist: [{ name: "Old", playcount: "3" }, { name: "New", playcount: "40" }] } }), json({}))
-    expect(await make(fn).lf.userArtistPlays("u")).toEqual([{ name: "Old", plays: 500, recent: 3 }, { name: "New", plays: 40, recent: 40 }])
-  })
-  it("hidden recent tracks do not fail the pull", async () => {
-    const { fn } = fakeFetch(json({ topartists: { artist: [{ name: "Old", playcount: "500" }] } }), json({ error: 17, message: "Login required" }, 403), json({}), json({}))
-    expect(await make(fn).lf.userArtistPlays("u")).toEqual([{ name: "Old", plays: 500 }])
-  })
-  it.each([[6, 404, "not_found"], [17, 403, "private"]])("error %i (HTTP %i) → %s", async (error, status, code) => {
-    const { fn } = fakeFetch(json({ error, message: "x" }, status), json({}), json({}))
-    await expect(make(fn).lf.userArtistPlays("u")).rejects.toMatchObject({ code })
   })
 })
 

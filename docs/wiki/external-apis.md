@@ -21,7 +21,7 @@ adapter, `lib/lastfm` (`lastfm.*`): key, timeouts, the `runLastfm` gate (12 conc
 | `tag.gettopartists` | top artists per genre tag (seeds, bleed, far pool) | `tagTopArtists` → `engine.ts`, `far-picks.ts`, `taste-signals/start.ts` |
 | `artist.getInfo` | doorway name resolve + **genres / listener-count→popularity** | `artistInfo` → `artist-identity/lastfm-lookup.ts`, `history/id-resolver.ts` |
 | `artist.search` | onboarding typeahead | `searchArtists` → `app/api/onboarding/search` |
-| `user.getTopArtists` (all time, page by page down to 5 plays; `period=12month` and `period=6month`, 500 each), `user.getRecentTracks` (200) | listening history (opt-in) **with real play counts** (#215, #242). The all-time list and either the year or six-month list are required; error 6 = no such user, 17 = private | `userArtistPlays` → `history/pull.ts` |
+| `user.getTopArtists` (all time, page by page down to 5 plays; `period=12month` and `period=6month`, 500 each), `user.getRecentTracks` (200) | listening history (opt-in) **with real play counts** (#215, #242). The all-time list and either the year or six-month list are required; error 6 = no such user, 17 = private | `fetchLastfmPlays` (`history/lastfm.ts`) → `history/pull.ts` |
 
 **Play counts (#215).** `listened_artists.play_count` holds the source's real count, so the
 Feed's "played more than 5 times" filter works after one sync. Last.fm: the all-time

@@ -14,11 +14,10 @@ vi.mock("@/lib/crypto/username", () => ({
     return s.replace("enc:", "")
   },
 }))
-const userArtistPlays = vi.fn()
+const lastfmPlays = vi.fn()
 const artistInfo = vi.fn()
-vi.mock("@/lib/lastfm", () => ({
-  lastfm: { userArtistPlays: (u: string) => userArtistPlays(u), artistInfo: (n: string) => artistInfo(n) },
-}))
+vi.mock("@/lib/history/lastfm", () => ({ fetchLastfmPlays: (u: string) => lastfmPlays(u) }))
+vi.mock("@/lib/lastfm", () => ({ lastfm: { artistInfo: (n: string) => artistInfo(n) } }))
 
 import { pullHistory, refreshStaleHistories } from "./pull"
 
@@ -41,7 +40,7 @@ beforeEach(() => {
   db = createRouteFakeDb({ users: [{ id: "u1", lastfm_username: null, statsfm_username: "enc:me", lastfm_taste: null, statsfm_taste: null, last_accumulated_statsfm_at: null, last_accumulated_lastfm_at: null }] })
   saveListens.mockClear()
   resolveListens.mockClear()
-  userArtistPlays.mockReset()
+  lastfmPlays.mockReset()
   artistInfo.mockReset().mockResolvedValue({ genres: ["black metal"], popularity: 1 })
   vi.spyOn(console, "error").mockImplementation(() => {})
   vi.spyOn(console, "log").mockImplementation(() => {})
@@ -121,7 +120,7 @@ describe("pullHistory", () => {
 
   it("Last.fm gives no genres: finish() looks them up", async () => {
     Object.assign(user(), { lastfm_username: "enc:me" })
-    userArtistPlays.mockResolvedValue([{ name: "Fav", plays: 400 }])
+    lastfmPlays.mockResolvedValue([{ name: "Fav", plays: 400 }])
     const res = await pullHistory(db.client, "u1", "lastfm", "me", "enc:me")
     await res.finish()
     expect(user().lastfm_taste.liked[0].genres).toEqual(["black-metal"])
@@ -201,7 +200,7 @@ describe("refreshStaleHistories", () => {
   const u = (id: string, o: object) => ({ id, lastfm_username: null, statsfm_username: null, lastfm_taste: null, statsfm_taste: null, last_accumulated_lastfm_at: null, last_accumulated_statsfm_at: null, ...o })
   const run = (users: object[], stopAt = Date.now() + 60_000) => {
     db = createRouteFakeDb({ users: users as never })
-    userArtistPlays.mockImplementation(async (name: string) => {
+    lastfmPlays.mockImplementation(async (name: string) => {
       if (name === "gone") throw new SourceError("not_found", "x")
       return [{ name: "Fav", plays: 400 }]
     })
@@ -219,7 +218,7 @@ describe("refreshStaleHistories", () => {
       u("broken", { lastfm_username: "bad" }),
     ])
     expect(ran).toBe(3)
-    expect(userArtistPlays.mock.calls.flat()).toEqual(["never", "old", "unscored"])
+    expect(lastfmPlays.mock.calls.flat()).toEqual(["never", "old", "unscored"])
   })
 
   it("a source that keeps failing waits behind the rest, and one failure does not stop the run", async () => {
@@ -227,7 +226,7 @@ describe("refreshStaleHistories", () => {
       u("a", { lastfm_username: "enc:gone", lastfm_taste: { at: null, count: 0, liked: [], error: "not_found" } }),
       u("b", { lastfm_username: "enc:b", lastfm_taste: t(40 * DAY) }),
     ])
-    expect(userArtistPlays.mock.calls.flat()).toEqual(["b", "gone"])
+    expect(lastfmPlays.mock.calls.flat()).toEqual(["b", "gone"])
   })
 
   it("stops at ten a night, and at the deadline", async () => {

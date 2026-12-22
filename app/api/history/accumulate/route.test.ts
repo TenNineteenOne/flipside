@@ -8,8 +8,9 @@ vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" }
 vi.mock("@/lib/crypto/username", () => ({ decryptUsername: (s: string) => s }))
 vi.mock("next/server", async (orig) => ({ ...(await orig<object>()), after: (fn: () => unknown) => afters.push(fn) }))
 const afters: Array<() => unknown> = []
-const userArtistPlays = vi.fn()
-vi.mock("@/lib/lastfm", () => ({ lastfm: { userArtistPlays: (u: string) => userArtistPlays(u), artistInfo: async () => null } }))
+const lastfmPlays = vi.fn()
+vi.mock("@/lib/history/lastfm", () => ({ fetchLastfmPlays: (u: string) => lastfmPlays(u) }))
+vi.mock("@/lib/lastfm", () => ({ lastfm: { artistInfo: async () => null } }))
 const resolveListens = vi.fn(async () => {})
 vi.mock("@/lib/history/ingest", () => ({ saveListens: async () => {}, resolveListens: () => resolveListens() }))
 
@@ -27,7 +28,7 @@ beforeEach(() => {
   db = createRouteFakeDb({
     users: [{ id: "u1", lastfm_username: "nick", statsfm_username: null, last_accumulated_lastfm_at: OLD, last_accumulated_statsfm_at: null }],
   })
-  userArtistPlays.mockReset()
+  lastfmPlays.mockReset()
   resolveListens.mockClear()
   afters.length = 0
   vi.spyOn(console, "log").mockImplementation(() => {})
@@ -37,18 +38,18 @@ beforeEach(() => {
 describe("POST /api/history/accumulate cooldown", () => {
   it("two concurrent requests run ONE sync; the other gets the 429", async () => {
     let release!: (v: unknown) => void
-    userArtistPlays.mockReturnValue(new Promise((r) => { release = r }))
+    lastfmPlays.mockReturnValue(new Promise((r) => { release = r }))
     const a = call()
     const b = call()
     const second = await b
     release([{ name: "Fav", plays: 400 }])
     const first = await a
     expect([first.status, second.status].sort()).toEqual([200, 429])
-    expect(userArtistPlays).toHaveBeenCalledOnce()
+    expect(lastfmPlays).toHaveBeenCalledOnce()
   })
 
   it("a username changed mid-sync is not reported as a success", async () => {
-    userArtistPlays.mockImplementation(async () => {
+    lastfmPlays.mockImplementation(async () => {
       db.tables.users[0].lastfm_username = "other"
       return [{ name: "Fav", plays: 400 }]
     })
@@ -57,7 +58,7 @@ describe("POST /api/history/accumulate cooldown", () => {
   })
 
   it("a failed sync leaves a 1-minute wait, not a free retry", async () => {
-    userArtistPlays.mockRejectedValue(new Error("boom"))
+    lastfmPlays.mockRejectedValue(new Error("boom"))
     const res = await call()
     expect(res.status).toBe(502)
     expect(await res.json()).toMatchObject({ error: "Last.fm isn't answering. Try again in a few minutes.", history: { error: "unavailable" } })
@@ -65,11 +66,11 @@ describe("POST /api/history/accumulate cooldown", () => {
     expect(waitMs).toBeGreaterThan(50_000)
     expect(waitMs).toBeLessThanOrEqual(60_000)
     expect((await call()).status).toBe(429)
-    expect(userArtistPlays).toHaveBeenCalledOnce()
+    expect(lastfmPlays).toHaveBeenCalledOnce()
   })
 
   it("answers with the new status and leaves the slow half for after the response", async () => {
-    userArtistPlays.mockResolvedValue([{ name: "Fav", plays: 400 }])
+    lastfmPlays.mockResolvedValue([{ name: "Fav", plays: 400 }])
     const body = await (await call()).json()
     expect(body.history).toEqual({ at: expect.any(String), count: 1 })
     expect(resolveListens).not.toHaveBeenCalled()
