@@ -301,6 +301,16 @@ export class FeedQueue {
     return full
   }
 
+  /**
+   * Regenerate whose first part wrote nothing (no `replaceNow`), once the rest is in: if the rest wrote something,
+   * set the old queue aside and settle as `replaceNow` does, so a reload does not bring the old cards back. Not if
+   * another build began since: it set the old queue aside, and the person may be looking at its list.
+   */
+  async replaceLate(since: number): Promise<void> {
+    if (!(await this.isFullBuild(since, 1)) || (await this.builtSince(since))) return
+    await (await this.replaceNow(since)).settle()
+  }
+
   /** Did a build stamp the user after `since`? A failed read says no, as the job did before. */
   private async builtSince(since: number): Promise<boolean> {
     const { data } = await this.supabase.from("users").select("last_generated_at").eq("id", this.userId).maybeSingle()
@@ -407,8 +417,8 @@ export class FeedQueue {
     if (error) console.error(`[feed-list] reset failed err="${error.message}"`)
   }
 
-  /** Did the build that began at `since` leave enough unseen artists to stand as a Feed? Unknown counts as no. */
-  private async isFullBuild(since: number): Promise<boolean> {
+  /** Did the build that began at `since` leave `min` unseen artists (enough to stand as a Feed)? Unknown counts as no. */
+  private async isFullBuild(since: number, min = MIN_FRESH_CARDS): Promise<boolean> {
     const { count, error } = await this.supabase
       .from("recommendation_cache")
       .select("id", { count: "exact", head: true })
@@ -416,7 +426,7 @@ export class FeedQueue {
       .is("seen_at", null)
       .gte("created_at", new Date(since).toISOString())
     if (error) console.error(`[generate] build count failed err="${error.message}"`)
-    return (count ?? 0) >= MIN_FRESH_CARDS
+    return (count ?? 0) >= min
   }
 
   /** Bring back the rows set aside with `stamp`. The nightly job still expires them by age. */

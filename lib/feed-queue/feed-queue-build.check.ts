@@ -194,6 +194,23 @@ describe("Regenerate (the Feed's replace mode)", () => {
     })
   })
 
+  it.each([
+    ["the background part wrote a full Feed: the old queue is set aside then", 6, "set aside"],
+    ["the background part wrote too few: the old queue comes back, as after a thin build", 3, "restored"],
+  ] as const)("tier 1 wrote nothing, so nothing was set aside; %s", async (_name, n, expected) => {
+    const u = await world(0) // nothing for tier 1: with a queue to keep, that answers as an outage (#349), and the background part still runs
+    kit.finishHook = async (_signal, real) => {
+      await seedRows(u, Array.from({ length: n }, (_, i) => ({ key: `late${i}`, created: 0 })), { mirror: false })
+      await real()
+    }
+    const answer = await post("?replace=true")
+    expect(answer.status).toBe(503)
+    expect((await rowsOf(u)).o1).toContain("e:+30d") // not set aside yet
+    await kit.runBackground()
+    const rows = await rowsOf(u)
+    expect({ o1: rows.o1.includes("e:+30d") ? "restored" : "set aside", late: Object.keys(rows).filter((k) => k.startsWith("late")).length, list: await listOf(u) }).toEqual({ o1: expected, late: n, list: null })
+  })
+
   // Last.fm offers 4 artists and none has a preview; the build softens down to the cold start, whose empty answer reads as an outage
   it("empty build (nothing playable): 503, nothing is dropped, the old queue is untouched", async () => {
     const u = await world(4, { playable: false })

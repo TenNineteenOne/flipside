@@ -75,6 +75,8 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
       if (failed && mode === "replace if full") return { failed, fresh: false, cut }
       // An outage can cut the rest of the build short: a few cards must not cost the user a full queue.
       await replaced?.settle()
+      // Tier 1 wrote nothing, so the old queue stayed: once the rest wrote something, it goes as tier 1's would have.
+      if (mode === "replace now" && !replaced) await queue.replaceLate(genStart)
       const fresh = mode === "replace if full" ? await queue.replaceIfFull(genStart) : false
       // `colours: false` for a caller on a clock (the weekly playlist): the nightly job paints what is left.
       if (colours) await runColorPass(supabase, user.id)

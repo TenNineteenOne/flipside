@@ -230,7 +230,9 @@ build wrote or re-queued something (`count > 0` or `requeued > 0`). It expires (
 deletes, so a card still open on a screen can be rated) the user's rows with no `seen_at`, no
 `skip_at` and a `created_at` before the build started; every row the build wrote carries a later
 `created_at`. A failed or empty build leaves the queue intact, and a build that ends with under
-`MIN_FRESH_CARDS` (5) puts the old queue back (`settle`). See `FeedQueue.replaceNow` in `lib/feed-queue`.
+`MIN_FRESH_CARDS` (5) puts the old queue back (`settle`). When the first part wrote nothing but the background tiers
+did, `finish()` sets the old queue aside then and settles the same way (`FeedQueue.replaceLate`), so a reload does
+not bring the old cards back; not if another build began meanwhile. See `FeedQueue.replaceNow` in `lib/feed-queue`.
 
 ## Key modules (`lib/recommendation/`)
 
