@@ -51,15 +51,17 @@ export function createRegenerate<A extends { id: string }>(d: RegenerateDeps<A>)
     const list = await d.fetchList()
     if (!d.alive()) return
     const fresh = list ?? []
-    const dropped = r.status === 0
     const known = new Set(before)
-    // A dropped request's list with nothing new in it is the old queue (or none at all): wait for the real one.
-    if (fresh.length === 0 || (dropped && fresh.every((a) => known.has(a.id)))) {
-      const seen = dropped ? [...new Set([...before, ...fresh.map((a) => a.id)])] : d.ratedIds()
+    // In flight (nothing written yet, the build still running): the server has not set the old queue aside, so its
+    // list is the old one, as a dropped request's may be. Provisional: wait for ids the poller hasn't seen.
+    const provisional = r.kind === "in-flight" || (r.status === 0 && fresh.every((a) => known.has(a.id)))
+    if (fresh.length === 0 || provisional) {
+      const seen = provisional ? [...new Set([...before, ...fresh.map((a) => a.id)])] : d.ratedIds()
       d.wait(seen, seen.length + FEED_SIZE)
     } else d.swap(fresh)
     // Not when the request was lost and the list can't be read either: offline, a refresh reloads the whole page to a blank one.
     if (r.ok || list) d.refresh()
-    if (requestChoice === "both" && r.ok) d.sendPlaylist([...fresh.map((a) => a.id), ...d.ratedIds()])
+    // A provisional list is not the new Feed: the server's Feed (the route waits while it fills) is.
+    if (requestChoice === "both" && r.ok) d.sendPlaylist(provisional ? undefined : [...fresh.map((a) => a.id), ...d.ratedIds()])
   }
 }
