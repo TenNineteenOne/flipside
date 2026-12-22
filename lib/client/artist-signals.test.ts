@@ -205,6 +205,34 @@ describe("feedback: restore (feed undo)", () => {
     expect(await p).toBe(true)
   })
 
+  it("Like, Dismiss, Like, Undo: the first Like was never removed, so the server is left holding it", async () => {
+    const { c, calls, sig } = feedback()
+    c.setSignal("a", "thumbs_up")
+    c.setSignal("a", "skip") // POST skip leaves the feedback row alone
+    c.setSignal("a", "thumbs_up")
+    const p = c.restore("a", "skip")
+    expect(sig()).toBe("skip")
+    expect((await drain(calls)).slice(3)).toEqual([]) // no DELETE: that would soft-delete the first Like
+    expect(await p).toBe(true)
+  })
+
+  it("Pass, Dismiss, Like, Undo puts the Pass row back", async () => {
+    const { c, calls } = feedback()
+    c.setSignal("a", "thumbs_down")
+    c.setSignal("a", "skip")
+    c.setSignal("a", "thumbs_up")
+    c.restore("a", "skip")
+    expect((await drain(calls)).slice(3)).toEqual(["POST /api/feedback thumbs_down"])
+  })
+
+  it("Dismiss, Like, Undo (no verdict under the Dismiss) still deletes the Like", async () => {
+    const { c, calls } = feedback()
+    c.setSignal("a", "skip")
+    c.setSignal("a", "thumbs_up")
+    c.restore("a", "skip")
+    expect((await drain(calls)).slice(2)).toEqual(["DELETE /api/feedback/a"])
+  })
+
   it("saved artist (markSeen): undo of a Like only removes the feedback, seen stays as the save left it", async () => {
     const { c, calls, sig } = feedback()
     c.markSeen("a")

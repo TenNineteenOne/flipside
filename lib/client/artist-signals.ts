@@ -189,7 +189,9 @@ export interface ArtistFeedback {
    *                             the undo has succeeded, and a failed POST is
    *                             swallowed, so client and server agree on the
    *                             verdict)
-   *   thumbs → skip             DELETE feedback (skip_at is still set)
+   *   thumbs → skip             DELETE feedback (skip_at is still set); but a feedback row
+   *                             that was already there under the Dismiss (Like, Dismiss, Like,
+   *                             Undo) is put back as it was: same verdict, no request; else POST it
    *   anything else             POST previous; same value: no request
    */
   restore(artistId: string, previous: Signal | undefined): Promise<boolean>
@@ -205,6 +207,8 @@ export function createArtistFeedback({
   // (markSeen) or un-liked (DELETE feedback leaves seen_at). Kept per request
   // answer, read when Undo is tapped.
   const seenBefore = new Set<string>()
+  // The feedback row a Dismiss left under it: a skip tapped while a thumbs showed (POST skip leaves the row).
+  const underSkip = new Map<string, Signal>()
   const undoFailed = messages?.undoFailed ?? DEFAULT_FEEDBACK_MESSAGES.undoFailed
   const saveFailed = messages?.saveFailed ?? DEFAULT_FEEDBACK_MESSAGES.saveFailed
 
@@ -239,6 +243,11 @@ export function createArtistFeedback({
         if (!ok) toast.error(undoFailed)
         return ok
       }
+      if (signal === "skip") {
+        const shown = store.get(artistId)
+        if (shown && shown !== "skip") underSkip.set(artistId, shown)
+        else if (!shown) underSkip.delete(artistId)
+      }
       const ok = await store.optimistic(artistId, signal, () => post(artistId, signal))
       if (!ok) toast.error(saveFailed)
       return ok
@@ -257,7 +266,9 @@ export function createArtistFeedback({
           : current === "skip"
             ? [() => undismiss(artistId), () => post(artistId, previous).catch(() => {})]
             : previous === "skip" && current !== undefined
-              ? [() => del(buildFeedbackDeleteUrl(artistId))]
+              ? underSkip.has(artistId)
+                ? underSkip.get(artistId) === current ? [] : [() => post(artistId, underSkip.get(artistId)!)]
+                : [() => del(buildFeedbackDeleteUrl(artistId))]
               : [() => post(artistId, previous)]
       const ok = await store.optimistic(artistId, previous, async () => {
         for (const s of steps) await s()
