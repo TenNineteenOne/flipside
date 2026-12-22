@@ -561,7 +561,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   if (uniqueNames.length === 0) {
     console.error(`[engine] FAIL no_unique seeds=${capSeedNames.length} lfm=${lfmTotal} similarFailed=${similarFailed} source=${source}`)
     // The curated cold-start seeds always have similar artists, so none at all means Last.fm is down or refusing us.
-    const sourceDown = lfmTotal === 0 && (source.endsWith('cold_start') || (similarFailed > 0 && similarFailed === capSeedNames.length))
+    // A run whose own seeds all failed (similarFailed) still softens to cold start first: those lists are usually cached.
+    const sourceDown = lfmTotal === 0 && source.endsWith('cold_start')
     return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false, similarMs } }
   }
 

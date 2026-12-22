@@ -63,8 +63,9 @@ far pool (step 10; always on).
 3. **First-hop similarity** (`runPipeline`) — each seed →
    `lastfm.similarArtists` → **Last.fm `artist.getSimilar`** (7-day cached; one batched
    `lastfm_cache` read for all seeds, and one for the 2nd-hop names, via `lastfm.prefetch`).
-   A seed whose lookup fails is asked once more; if every seed fails, the build reports
-   `sourceDown` instead of falling back to cold start (#349).
+   A seed whose lookup fails is asked once more, then counts as failed (logged with
+   `similarFailed`); a run whose seeds all fail softens to cold start as an empty one does,
+   and reports `sourceDown` only when the cold-start seeds answer nothing too (#349).
    2nd hop (`runDeepHop`) always: Wander farther is always on, with no flag (the
    `deepDiscovery` / `adventurous` inputs are gone from `RecommendationInput`; the route does
    not read `users.adventurous`, and `deep_discovery` is retired).
