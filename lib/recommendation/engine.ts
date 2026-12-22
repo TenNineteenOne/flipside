@@ -32,8 +32,8 @@ const RESOLVE_CONCURRENCY = 6
  * resolves but is needed only in `runSecondary`. Two workers with no pause
  * keep it about as gentle as the old 4 workers with a 200 ms pause, so it
  * takes 2 of the gate's 12 slots, not 4, and the bleed keeps its budget.
- * Once the pick no longer waits on them and both have settled it widens to
- * RESOLVE_CONCURRENCY, so the background tiers finish sooner.
+ * Once the pick no longer waits on them it widens to RESOLVE_CONCURRENCY, so
+ * the background tiers finish sooner.
  */
 const SECONDARY_CONCURRENCY = 2
 
@@ -494,9 +494,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     : candidates.resolve(secondaryNames, {
         keep: (a) => feedKeeps(a, 'similar'),
         concurrency: short ? RESOLVE_CONCURRENCY : SECONDARY_CONCURRENCY,
-        // Not while an outside pool still resolves: `late()` takes only pools that settled, so a faster secondary would
-        // leave it fewer replacements.
-        widen: short ? undefined : { to: RESOLVE_CONCURRENCY, when: Promise.all([picked, outsidePicks.settled]) },
+        widen: short ? undefined : { to: RESOLVE_CONCURRENCY, when: picked },
         signal,
       }).catch((err): Awaited<ReturnType<typeof candidates.resolve>> => {
         // A failed secondary resolve must neither go unhandled (a zero-top run never awaits it) nor
