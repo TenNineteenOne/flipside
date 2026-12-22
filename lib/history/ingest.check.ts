@@ -108,6 +108,40 @@ describe("listens in, listened_artists rows out", () => {
   })
 })
 
+describe("names the request URL has to quote (#352)", () => {
+  // postgrest-js quotes a value holding , ( ) but does not escape a " or \ inside it, so these broke the read-back.
+  const odd = ["Earth, Wind & Fire (live)", 'Say "Hi", (Now)', "Back\\slash, (x)", 'Quote"Only', "Plain Name"]
+
+  it("a pull whose names hold , ( ) quotes and backslashes reads its rows back, on every pull", async () => {
+    unknown(...odd)
+    const listens = odd.map((x) => listen(x, 5))
+    await ingest("lastfm", listens)
+    kit.clearCounts()
+    await ingest("lastfm", listens.map((l) => ({ ...l, plays: 9 })))
+    // Found by the read-back, not re-inserted and rescued by the unique-violation retry.
+    expect(kit.counts("listened_artists")["listened_artists POST"]).toBeUndefined()
+    const got = await rows()
+    expect(got).toHaveLength(odd.length)
+    expect(got.every((r) => r.play_count === 9)).toBe(true)
+  })
+})
+
+describe("the resolve pass merging into a row that holds no name (#352)", () => {
+  it("names the surviving row, so the next pull finds it by name instead of re-resolving", async () => {
+    const id = crypto.randomUUID()
+    await admin.from("artists").insert({ id, name: n("Radiohead"), name_lower: n("radiohead"), genres: ["indie"], popularity: 30 })
+    // The survivor: an artist_id row from an old stats.fm sync, with no name.
+    await seed("Survivor", "statsfm", 10, { artist_id: id, lastfm_artist_name: null })
+    await ingest("lastfm", [listen("Radiohead", 40)])
+    expect((await rows()).map(shape)).toEqual([["Radiohead", "statsfm", 40, id]])
+    // Second pull: the name is on the survivor now, so nothing new is inserted or looked up.
+    kit.lastfm.reset()
+    await ingest("lastfm", [listen("Radiohead", 40)])
+    expect((await rows()).map(shape)).toEqual([["Radiohead", "statsfm", 40, id]])
+    expect(kit.lastfm.calls.enrich).toEqual([])
+  })
+})
+
 describe("real play counts (#215)", () => {
   it("an artist played 500 times is stored as 500 by the first sync that sees them", async () => {
     unknown("Radiohead", "Once", "Burial")

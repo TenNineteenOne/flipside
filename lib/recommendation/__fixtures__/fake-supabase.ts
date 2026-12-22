@@ -215,6 +215,12 @@ export function createFakeSupabase(
         filters.push((r) => s.has(r[col]))
         return q
       },
+      /** Only `in` with a quoted list, as `lib/supabase/in-text.ts` writes it. */
+      filter(col: string, op: string, list: string) {
+        if (op !== "in") throw new Error(`fake supabase: filter op "${op}" is not supported`)
+        const vals = (list.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((v) => v.slice(1, -1).replace(/\\(.)/g, "$1"))
+        return q.in(col, vals)
+      },
       // PostgREST `or` filter — supports `col.is.null`, `col.not.is.null` and `col.{eq,lt,gt}.value` terms.
       or(expr: string) {
         const terms = expr.split(",").map((term) => {

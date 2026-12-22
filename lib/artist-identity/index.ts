@@ -31,6 +31,7 @@ import type { Artist } from "@/lib/music-provider/types"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import { artistNameDbKey } from "./name-key"
 import { IN_CHUNK } from "@/lib/supabase/in-chunk"
+import { inText } from "@/lib/supabase/in-text"
 
 export { artistNameKey, leadArtistName, artistNameDbKey, stringSimilarity, SIMILARITY_THRESHOLD } from "./name-key"
 
@@ -127,7 +128,7 @@ export class ArtistIdentity {
     for (let i = 0; i < keys.length; i += CHUNK) {
       const chunk = keys.slice(i, i + CHUNK)
       try {
-        const { data, error } = await this.client.from(TABLE).select(ROW_COLS).in("name_lower", chunk)
+        const { data, error } = await this.client.from(TABLE).select(ROW_COLS).filter("name_lower", "in", inText(chunk))
         if (error) {
           console.log(`[cache-search] read-fail err="${error.message}" chunk=${i}-${i + chunk.length} total=${names.length}`)
           return out
@@ -293,7 +294,8 @@ export class ArtistIdentity {
    * Full doorway for callers without their own retry machinery: names → Map
    * keyed by the ORIGINAL input name. Unambiguous names resolve from the table;
    * everything else goes through `lookup` (null = not found → absent) and is
-   * `ensure()`d. Sequential — callers' lookups are rate-limited anyway.
+   * `ensure()`d. The lookups of one call run side by side (the caller's own gate, e.g. lib/lastfm/limit.ts, paces them:
+   * a heavy first import was one round trip at a time, #352); the writes follow one at a time.
    */
   async resolve(
     names: string[],
@@ -301,18 +303,22 @@ export class ArtistIdentity {
   ): Promise<Map<string, Artist>> {
     const out = new Map<string, Artist>()
     const hits = await this.batchRead(names)
+    const misses: string[] = []
     for (const name of names) {
       const hit = hits.get(artistNameDbKey(name))
-      if (hit) {
-        out.set(name, hit)
-        continue
-      }
-      let seed: ArtistSeed | null = null
+      if (hit) out.set(name, hit)
+      else misses.push(name)
+    }
+    const seeds = await Promise.all(misses.map(async (name) => {
       try {
-        seed = await lookup(name)
+        return await lookup(name)
       } catch (err) {
         console.log(`[artists-resolve] lookup-throw name="${name}" err="${errMsg(err)}"`)
+        return null
       }
+    }))
+    for (const [i, name] of misses.entries()) {
+      const seed = seeds[i]
       if (!seed) continue
       const id = await this.ensure(seed)
       if (!id) continue

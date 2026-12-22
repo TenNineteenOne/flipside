@@ -1,5 +1,6 @@
 import type { createServiceClient } from "@/lib/supabase/server"
 import { resolveUnresolvedArtistIds } from "@/lib/history/id-resolver"
+import { inText } from "@/lib/supabase/in-text"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
 
@@ -76,7 +77,7 @@ async function upsertListened(
   const now = new Date().toISOString()
 
   const readExisting = (chunk: string[]) =>
-    supabase.from("listened_artists").select("id, lastfm_artist_name, play_count").eq("user_id", userId).in("lastfm_artist_name", chunk)
+    supabase.from("listened_artists").select("id, lastfm_artist_name, play_count").eq("user_id", userId).filter("lastfm_artist_name", "in", inText(chunk))
   const chunkResults: Array<Awaited<ReturnType<typeof readExisting>>> = []
   for (const group of chunked(chunked(keys, NAME_CHUNK), WRITE_CONCURRENCY)) {
     chunkResults.push(...(await Promise.all(group.map(readExisting))))

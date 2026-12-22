@@ -162,6 +162,21 @@ describe("resolve — names in, Map<inputName, Artist> out", () => {
     expect(lookup).not.toHaveBeenCalled()
   })
 
+  it("the lookups of one call run side by side, not one name at a time (#352)", async () => {
+    const { identity } = setup([])
+    let inFlight = 0
+    let peak = 0
+    const lookup = async (name: string) => {
+      peak = Math.max(peak, ++inFlight)
+      await new Promise((r) => setTimeout(r, 5))
+      inFlight--
+      return { name }
+    }
+    const out = await identity.resolve(["A One", "B Two", "C Three", "D Four"], lookup)
+    expect(peak).toBe(4)
+    expect([...out.keys()]).toEqual(["A One", "B Two", "C Three", "D Four"])
+  })
+
   it("ambiguous name without evidence → the lookup runs, then the deterministic pick", async () => {
     const { identity, tables } = setup([row(U(1), "Phoenix"), row(U(2), "Phoenix", { spotify_id: "spX" })])
     const lookup = vi.fn(async (name: string) => ({ name }))

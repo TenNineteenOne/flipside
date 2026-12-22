@@ -179,6 +179,17 @@ describe("batchRead", () => {
 })
 
 describe("resolve", () => {
+  it("#352: reads back names holding , ( ) quotes and backslashes, so they are not looked up and minted again", async () => {
+    const w = await world()
+    const odd = ['Say "Hi", (Now)', "Back\\slash, (x)", 'Quote"Only']
+    for (const [i, key] of odd.entries()) await w.put(key, { genres: [`g${i}`] })
+    await w.put("Plain")
+    const lookup = vi.fn(async (name: string) => ({ name }))
+    const out = await doorway().resolve([...odd, "Plain"].map(w.name), lookup)
+    expect(lookup).not.toHaveBeenCalled()
+    expect(out.size).toBe(4)
+  })
+
   it("mints on a miss when the lookup confirms the artist", async () => {
     const w = await world()
     const out = await doorway().resolve([w.name("New Band")], async (name) => ({ name, genres: ["rock"], popularity: 12 }))
