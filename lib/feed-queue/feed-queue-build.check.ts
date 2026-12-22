@@ -137,7 +137,7 @@ describe("Regenerate (the Feed's replace mode)", () => {
       await vi.advanceTimersByTimeAsync(60_000)
       vi.setSystemTime(start + 260_000)
       expect(kit.counts("recommendation_cache")["recommendation_cache HEAD"]).toBeUndefined() // still leaves the build its time
-      await vi.advanceTimersByTimeAsync(15_000)
+      await vi.advanceTimersByTimeAsync(25_000) // the 70 s budget, then the 10 s a build gets to stop
       vi.useRealTimers()
       expect(await Promise.race([done, new Promise((r) => setTimeout(() => r("never"), 5000))])).toBe("done")
       expect(await waiting()).toBe(expected)

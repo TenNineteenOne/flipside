@@ -59,15 +59,18 @@ far pool (step 10; always on).
    answers still softens); logged as `[engine] preview_source_down`): softening
    would rerun the whole pipeline into the same outage. A zero-top run aborts its own far and bleed
    resolves (an `AbortSignal` the resolver checks between names) so they stop competing
-   with the next run for the Last.fm gate and the DB. Every run of one build shares one
+   with the next run for the Last.fm gate and the DB; a run softening drops (zero tier-1 cards) is
+   aborted the same way, secondary resolve included (`PipelineRun.discard`, #352). Every run of one build shares one
    `ArtistIdentity`, so a discarded run's still-running secondary resolve can't race the next
    run into duplicate mints (#175 F-E).
 3. **First-hop similarity** (`runPipeline`) — each seed →
    `lastfm.similarArtists` → **Last.fm `artist.getSimilar`** (7-day cached; one batched
    `lastfm_cache` read for all seeds, and one for the 2nd-hop names, via `lastfm.prefetch`).
    A seed whose lookup fails is asked once more, then counts as failed (logged with
-   `similarFailed`); a run whose seeds all fail softens to cold start as an empty one does,
-   and reports `sourceDown` only when the cold-start seeds answer nothing too (#349).
+   `similarFailed`); a run whose seeds all fail goes straight to the cold-start seeds (no
+   play-threshold rerun of the same lookups; `PipelineRun.seedsFailed`), and reports `sourceDown`
+   only when the cold-start seeds answer nothing too (#349, #352). The same when every getInfo
+   of a run fails: the user's own run never reports an outage, only the cold-start run does.
    2nd hop (`runDeepHop`) always: Wander farther is always on, with no flag (the
    `deepDiscovery` / `adventurous` inputs are gone from `RecommendationInput`; the route does
    not read `users.adventurous`, and `deep_discovery` is retired).

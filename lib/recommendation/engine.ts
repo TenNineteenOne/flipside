@@ -230,8 +230,15 @@ export interface RunPipelineOpts {
 export interface PipelineRun {
   count: number
   metrics: BuildResult['metrics']
-  /** Tier-2 + secondary confirm/write; null when the run failed early. */
-  runSecondary: (() => Promise<number>) | null
+  /** Tier-2 + secondary confirm/write; null when the run failed early. `stop`: abort ends it before its next write. */
+  runSecondary: ((stop?: AbortSignal) => Promise<number>) | null
+  /** Stop the run's own background lookups (far, adjacent, secondary): another run took its place. */
+  discard?: () => void
+  /**
+   * Re-running the same seeds can only fail the same way: every seed's similar-artists lookup failed, or the
+   * names they gave could not be looked up at all. Softening goes straight to the cold-start seeds.
+   */
+  seedsFailed?: boolean
   /** Persist this run's confirm outcomes. Never throws. */
   flush: () => Promise<void>
   /**
@@ -349,7 +356,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     // The curated cold-start seeds always have similar artists, so none at all means Last.fm is down or refusing us.
     // A run whose own seeds all failed (similarFailed) still softens to cold start first: those lists are usually cached.
     const sourceDown = lfmTotal === 0 && source.endsWith('cold_start')
-    return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs } }
+    const seedsFailed = capSeedNames.length > 0 && similarFailed === capSeedNames.length
+    return { count: 0, sourceDown, seedsFailed, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs } }
   }
 
   const gate = await gatePromise
@@ -463,8 +471,10 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     )
     discard.abort()
     // Names came back (perhaps from the cache) but not one could be looked up: Last.fm is failing.
-    const sourceDown = resolved.resolved.size === 0 && resolved.searchFail > 0 && resolved.searchOk === 0
-    return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, similarMs, exclusionsMs } }
+    const lookupsDown = resolved.resolved.size === 0 && resolved.searchFail > 0 && resolved.searchOk === 0
+    // Only the cold-start seeds (often in the name cache) can still work: the user's own run goes on to them.
+    const sourceDown = lookupsDown && source.endsWith('cold_start')
+    return { count: 0, sourceDown, seedsFailed: lookupsDown && !sourceDown, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, similarMs, exclusionsMs } }
   }
 
   // The secondary resolve starts once the run has a pick (a zero-top run never
@@ -480,6 +490,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     : candidates.resolve(secondaryNames, {
         keep: (a) => feedKeeps(a, 'similar'),
         concurrency: short ? RESOLVE_CONCURRENCY : SECONDARY_CONCURRENCY,
+        signal,
       }).catch((err): Awaited<ReturnType<typeof candidates.resolve>> => {
         // A failed secondary resolve must neither go unhandled (a zero-top run never awaits it) nor
         // take the cards already confirmed down with it (#284).
@@ -550,14 +561,15 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // Steps 1-3 are `confirmPools`.
   const confirmPools = async (): Promise<number> => {
     let backgroundWritten = 0
+    if (signal.aborted) return 0
 
     // ── Tier 2: finish primary to TARGET ──
     const tier2Need = TARGET - firstBatch.length
     const shown = new Set(firstBatch.map((s) => s.artist.id))
     const rest = ordered.filter((s) => !shown.has(s.artist.id))
     if (tier2Need > 0 && rest.length > 0) {
-      const { kept: tier2Batch } = await candidates.confirm(rest, tier2Need)
-      if (tier2Batch.length > 0) {
+      const { kept: tier2Batch } = await candidates.confirm(rest, tier2Need, tier2Need, signal)
+      if (tier2Batch.length > 0 && !signal.aborted) {
         attempted.push(...tier2Batch)
         const written = await queue.write(tier2Batch)
         backgroundWritten += written
@@ -572,6 +584,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 
     // Already fetched in parallel with primary — just await the result.
     const secondaryResolved = await secondaryResolvePromise
+    if (signal.aborted) return backgroundWritten
 
     const secondaryCandidates: Array<{ artist: Artist; seedArtists: string[] }> = []
     for (const [name, artist] of secondaryResolved.artists) {
@@ -592,8 +605,9 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     secondaryScored.sort((a, b) => b.score - a.score)
 
     // Confirm only up to TARGET secondary candidates before writing.
-    const { kept: secConfirmed } = await candidates.confirm(secondaryScored, TARGET)
+    const { kept: secConfirmed } = await candidates.confirm(secondaryScored, TARGET, TARGET, signal)
 
+    if (signal.aborted) return backgroundWritten
     if (secConfirmed.length > 0) {
       attempted.push(...secConfirmed)
       const secWritten = await queue.write(secConfirmed)
@@ -610,7 +624,10 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   }
 
   // Only when every tier left the Feed short: outside picks that found no preview are replaced (#302).
-  const runSecondary = async (): Promise<number> => {
+  const runSecondary = async (stop?: AbortSignal): Promise<number> => {
+    // The caller's stop also ends this run's own lookups; a run discarded by softening is aborted the same way.
+    if (stop?.aborted) discard.abort()
+    else stop?.addEventListener('abort', () => discard.abort(), { once: true })
     const written = await confirmPools()
     const { need, tried } = await outsidePicks.late({
       ordered,
@@ -620,7 +637,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
       written: (id) => queue.has(id),
     })
     if (need <= 0 || tried.length === 0) return written
-    const { kept } = await candidates.confirm(tried, need)
+    const { kept } = await candidates.confirm(tried, need, need, signal)
+    if (signal.aborted) return written
     const reserveWritten = await queue.write(kept)
     console.log(`[engine] reserve source=${source} need=${need} tried=${tried.length} confirmed=${kept.length} written=${reserveWritten}`)
     return written + reserveWritten
@@ -632,6 +650,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     requeued: queue.requeued, // tier-1 only, likewise
     sourceDown,
     runSecondary,
+    discard: () => discard.abort(),
     flush,
     metrics: {
       primaryMs,
@@ -680,9 +699,9 @@ function composeResult(final: PipelineRun, runs: PipelineRun[], softenedFilters?
     metrics: final.metrics,
     pending: final.runSecondary != null,
     ...(softenedFilters ? { softenedFilters } : {}),
-    finish: async () => {
+    finish: async (signal) => {
       try {
-        await final.runSecondary?.()
+        await final.runSecondary?.(signal)
       } finally {
         await Promise.all(runs.map((r) => r.flush()))
       }
@@ -708,19 +727,23 @@ export async function runWithSoftening(
 
   const primary = await run(baseOpts)
   if (done(primary)) return composeResult(primary, runs)
+  primary.discard?.()
 
   const softened: SoftenedFilters = { playThreshold: false, coldStart: false }
   const originalPlayThreshold = baseOpts.playThreshold
 
-  // Soften 1: bump play threshold.
-  console.log(`[engine] soften_play_threshold userId=${baseOpts.userId} from=${originalPlayThreshold} to=${originalPlayThreshold + 5}`)
-  softened.playThreshold = true
-  const r1 = await run({
-    ...baseOpts,
-    playThreshold: originalPlayThreshold + 5,
-    source: 'soften_play_threshold',
-  })
-  if (done(r1)) return composeResult(r1, runs, softened)
+  // Soften 1: bump play threshold. Not when the seeds themselves failed: the same lookups would fail again.
+  if (!primary.seedsFailed) {
+    console.log(`[engine] soften_play_threshold userId=${baseOpts.userId} from=${originalPlayThreshold} to=${originalPlayThreshold + 5}`)
+    softened.playThreshold = true
+    const r1 = await run({
+      ...baseOpts,
+      playThreshold: originalPlayThreshold + 5,
+      source: 'soften_play_threshold',
+    })
+    if (done(r1)) return composeResult(r1, runs, softened)
+    r1.discard?.()
+  }
 
   // Soften 2: cold-start fallback (curated seeds).
   console.log(`[engine] soften_cold_start userId=${baseOpts.userId}`)

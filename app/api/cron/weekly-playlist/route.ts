@@ -11,14 +11,16 @@ export const maxDuration = 300
 
 /** No new user is started after this; one user's generation plus songs must fit in what is left of maxDuration. */
 const START_BUDGET_MS = 150_000
+/** A user's Feed top-up is stopped here (counted from the run's start), leaving 30 s of maxDuration for the playlist. */
+const FINISH_BY_MS = 270_000
 const CLAIM_MS = 10 * 60_000
 /** The last of Thursday's hourly runs in vercel.json: 2 am Eastern in winter, 3 am in summer. */
 const LAST_HOUR = 7
 
 /** Someone whose Feed is short (a failed or cut-short build) gets a fresh batch first. */
-async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: number): Promise<void> {
+async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: number, budgetMs: number): Promise<void> {
   if (!(await new FeedQueue(supabase, userId).load()).filling) return
-  await (await buildFeed(supabase, { id: userId, fame_level: fameLevel }, "append")).finish()
+  await (await buildFeed(supabase, { id: userId, fame_level: fameLevel }, "append")).finish(budgetMs)
 }
 
 /**
@@ -67,7 +69,7 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
     if (Date.now() - started > START_BUDGET_MS) break
     if ((await claimCooldown(supabase, user.id, "playlist_requested_at", CLAIM_MS)) === "cooling") continue
     try {
-      await topUpFeed(supabase, user.id, user.fame_level)
+      await topUpFeed(supabase, user.id, user.fame_level, Math.max(0, started + FINISH_BY_MS - Date.now()))
     } catch (err) {
       console.error(`[weekly-playlist] top-up failed err="${err instanceof Error ? err.message : err}"`) // use the cards there are
     }
