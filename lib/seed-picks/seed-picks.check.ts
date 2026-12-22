@@ -1,11 +1,11 @@
 /**
  * Seed picks on the real schema, through both routes that add them (onboarding and Settings): the 200 cap
  * (migration 0043's trigger, also when two tabs add at once), the roster's name rather than the browser's, and one
- * error mapping for both routes.
+ * error mapping for both routes, and what a change leaves alone.
  */
 import { randomUUID } from "node:crypto"
 import { afterEach, describe, expect, it } from "vitest"
-import { admin, call, cleanup, countingClient, kit, newUser, type U } from "@/lib/feed-queue/check-kit"
+import { admin, call, cleanup, countingClient, kit, newUser, seedRows, type U } from "@/lib/feed-queue/check-kit"
 import { POST as onboard } from "@/app/api/onboarding/seeds/route"
 import { GET as list, POST as add, DELETE as remove } from "@/app/api/settings/seed-artists/route"
 import { readStart } from "@/lib/taste-signals/start"
@@ -97,4 +97,30 @@ describe("errors", () => {
     expect((await call(remove, "DELETE", `/api/settings/seed-artists?id=${ids.one}`)).status).toBe(200)
     expect((await stored(u)).map((r) => r.artist_id)).toEqual([ids.two])
   })
+})
+
+it("onboarding 400s a JSON null body instead of throwing (#175 S8)", async () => {
+  await newUser()
+  expect(await routes.onboarding(null as never)).toEqual({ status: 400, body: { error: "artists must be an array of 3–200 entries" } })
+})
+
+it("onboarding: the same id twice is stored once", async () => {
+  const u = await newUser()
+  const ids = Object.values(await roster(u, ["one", "two", "three"]))
+  expect((await call(onboard, "POST", "/api/onboarding/seeds", { artists: [...ids, ids[0]].map((id) => pick(id)) })).status).toBe(200)
+  expect(await stored(u)).toHaveLength(3)
+})
+
+it("a seed change leaves the Feed queue and the list alone", async () => {
+  const u = await newUser()
+  await seedRows(u, [{ key: "waiting" }])
+  await admin.from("users").update({ feed_artist_ids: [u.ids.waiting] }).eq("id", u.id)
+  const ids = await roster(u, ["seed"])
+  const before = JSON.stringify((await admin.from("recommendation_cache").select("*").eq("user_id", u.id)).data)
+  const unchanged = async () => [(await admin.from("users").select("feed_artist_ids").eq("id", u.id).single()).data!.feed_artist_ids, JSON.stringify((await admin.from("recommendation_cache").select("*").eq("user_id", u.id)).data)]
+  expect((await routes.settings([pick(ids.seed)])).status).toBe(200)
+  expect((await stored(u)).map((r) => r.artist_id)).toEqual([ids.seed])
+  expect((await call(remove, "DELETE", `/api/settings/seed-artists?id=${ids.seed}`)).status).toBe(200)
+  expect(await stored(u)).toEqual([])
+  expect(await unchanged()).toEqual([[u.ids.waiting], before])
 })

@@ -1,4 +1,4 @@
-/** #175: /stats reads artist metadata from `artists`, and Discovered never shrinks. */
+/** #175: /stats reads artist metadata from `artists`, and Discovered never shrinks. Chunking and failed reads: stats-data.check.ts. */
 import { describe, it, expect } from "vitest"
 import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
 import { loadStats } from "./stats-data"
@@ -39,30 +39,5 @@ describe("loadStats", () => {
       saves: [{ id: "s1", user_id: "u1", artist_id: "a5" }],
     })
     expect((await loadStats(db.client, "u1")).totalDiscovered).toBe(5) // a1, a3, a4, a5, a6
-  })
-
-  it("chunks the artists read at ≤200 ids (IN_CHUNK)", async () => {
-    const n = 1200
-    const ids = Array.from({ length: n }, (_, i) => `a${i}`)
-    const db = createRouteFakeDb({
-      artists: ids.map((id) => art(id, id, ["g"])),
-      feedback: ids.map((id) => fb(id, "thumbs_up")),
-      saves: [],
-      recommendation_cache: [],
-    })
-    const s = await loadStats(db.client, "u1")
-    expect(s.likedArtists).toHaveLength(n)
-    expect(s.topGenres).toEqual([{ genre: "g", count: n }])
-    expect(db.log.filter((l) => l.table === "artists")).toHaveLength(6)
-  })
-})
-
-describe("loadStats errors", () => {
-  it.each(["feedback", "saves", "artists", "recommendation_cache"])("throws when the %s read fails instead of undercounting", async (table) => {
-    const db = createRouteFakeDb(
-      { artists: [art("a1", "Alpha", ["indie"])], feedback: [fb("a1", "thumbs_up")], saves: [{ id: "s1", user_id: "u1", artist_id: "a1" }], recommendation_cache: [] },
-      { [table]: "*" },
-    )
-    await expect(loadStats(db.client, "u1")).rejects.toThrow(/read failed/)
   })
 })
