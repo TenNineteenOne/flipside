@@ -19,7 +19,8 @@ import { localDay, readRegenSkip, RegenerateDialog, regenPlan, writeRegenSkip, t
 import { useFeedGeneration } from "@/lib/hooks/use-feed-generation"
 import { useFeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
-import { NO_NEW_ARTISTS, type GenerateResult } from "@/lib/client/feed-generation"
+import type { GenerateResult } from "@/lib/client/feed-generation"
+import { createRegenerate } from "@/lib/client/regenerate"
 import type { FeedLayout } from "@/lib/feed/layout-guess"
 import { FEED_LOW, FEED_SIZE } from "@/lib/feed/list"
 
@@ -216,44 +217,40 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
    * until the poller brings the new ones, which then take the unrated cards' place (#327).
    * "both" then updates the playlist; the server waits until the new Feed is complete.
    */
-  async function regenerate(choice: RegenChoice) {
-    // "both" can't update the playlist after a dropped request (the new Feed may not exist): the toast says so.
-    const lost = choice === "both" ? "Lost the connection. Looking for your new Feed. Your playlist wasn't updated." : undefined
-    const r = await generation.requestMore({ replace: true, lost })
-    // Left the Feed meanwhile: the playlist part of the choice still holds.
-    if (choice === "both" && r?.ok && !aliveRef.current) void playlistControls.send()
-    if (r === null || !aliveRef.current) return
-    if (r.kind === "unauthorized") {
-      window.location.href = "/sign-in" // eslint-disable-line react-hooks/immutability -- full reload to sign-in
-      return
-    }
-    // Nothing new: the server kept the old queue, so keep what is on screen too, rated cards included.
-    if (r.kind === "empty") {
-      toast(NO_NEW_ARTISTS)
-      return
-    }
-    // A dropped request (status 0) is not a failed one: the server usually finished, so look for its Feed.
-    if (!r.ok && r.status !== 0) return
-    const res = await fetch("/api/recommendations").catch(() => null)
-    const data = res?.ok ? ((await res.json().catch(() => ({}))) as { recommendations?: CardArtist[] }) : {}
-    if (!aliveRef.current) return
-    const fresh = (data.recommendations ?? []).filter(isPlayable)
-    const { signals, select } = triageRef.current
-    replacingRef.current = fresh.length === 0
-    if (fresh.length > 0) setRecs(fresh)
-    // Start the fresh batch at its top, not wherever the old selection lands in it.
-    if (fresh.length > 0) {
-      select(firstUndecided(fresh.map((a) => a.id), signals))
-      // A fresh layout mount (keyed below): a clean swap instead of the old rows animating out (desktop)
-      // or the snap scroller anchoring to the old card's new spot (phone). Keyboard focus comes back after.
-      refocusRegen.current = document.activeElement instanceof HTMLElement && document.activeElement.matches(".ev-regen")
-      setBatch((b) => b + 1)
-    }
-    if (fresh.length > 0) restartFeedFill(fresh.map((a) => a.id))
-    else restartFeedFill([...signals.keys()], signals.size + FEED_SIZE) // the rated cards stay on screen
-    // Not when the request was lost and the list can't be read either: offline, a refresh reloads the whole page to a blank one.
-    if (r.ok || res?.ok) router.refresh()
-    if (choice === "both" && r.ok) void playlistControls.send([...fresh.map((a) => a.id), ...signals.keys()])
+  function regenerate(choice: RegenChoice) {
+    return createRegenerate<CardArtist>({
+      requestMore: (opts) => generation.requestMore(opts),
+      alive: () => aliveRef.current,
+      fetchList: async () => {
+        const res = await fetch("/api/recommendations").catch(() => null)
+        if (!res?.ok) return null
+        const data = (await res.json().catch(() => ({}))) as { recommendations?: CardArtist[] }
+        return (data.recommendations ?? []).filter(isPlayable)
+      },
+      shownIds: () => recs.map((a) => a.id),
+      ratedIds: () => [...triageRef.current.signals.keys()],
+      toast: (message) => void toast(message),
+      signIn: () => {
+        window.location.href = "/sign-in" // eslint-disable-line react-hooks/immutability -- full reload to sign-in
+      },
+      swap: (fresh) => {
+        replacingRef.current = false
+        setRecs(fresh)
+        // Start the fresh batch at its top, not wherever the old selection lands in it.
+        triageRef.current.select(firstUndecided(fresh.map((a) => a.id), triageRef.current.signals))
+        // A fresh layout mount (keyed below): a clean swap instead of the old rows animating out (desktop)
+        // or the snap scroller anchoring to the old card's new spot (phone). Keyboard focus comes back after.
+        refocusRegen.current = document.activeElement instanceof HTMLElement && document.activeElement.matches(".ev-regen")
+        setBatch((b) => b + 1)
+        restartFeedFill(fresh.map((a) => a.id))
+      },
+      wait: (seen, target) => {
+        replacingRef.current = true
+        restartFeedFill(seen, target) // the cards stay on screen
+      },
+      refresh: () => router.refresh(),
+      sendPlaylist: (ids) => void playlistControls.send(ids),
+    })(choice)
   }
 
   const [confirmOpen, setConfirmOpen] = useState(false)
