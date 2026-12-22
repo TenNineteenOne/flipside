@@ -145,47 +145,6 @@ describe("resolveArtistsByName", () => {
     expect(maxActive).toBeLessThanOrEqual(4)
   })
 
-  it("grows to widen.to workers once widen.when settles, and not before", async () => {
-    let active = 0
-    let maxBefore = 0
-    let maxAfter = 0
-    let opened = false
-    let open!: () => void
-    const when = new Promise<void>((r) => (open = r))
-    const search = vi.fn(async (name: string): Promise<Artist[]> => {
-      active++
-      if (opened) maxAfter = Math.max(maxAfter, active)
-      else maxBefore = Math.max(maxBefore, active)
-      await new Promise((r) => setTimeout(r, 5))
-      active--
-      return [artist(`id-${name}`, name)]
-    })
-    const names = Array.from({ length: 30 }, (_, i) => `n${i}`)
-    const done = resolveArtistsByName(names, { ...makeDeps({ search }), concurrency: 2, widen: { to: 6, when } })
-    await new Promise((r) => setTimeout(r, 20))
-    opened = true
-    open()
-    const r = await done
-    expect(r.searchOk).toBe(30)
-    expect(maxBefore).toBe(2)
-    expect(maxAfter).toBe(6)
-  })
-
-  it("a widen that never settles leaves the pool as it was, and the resolve still ends", async () => {
-    let active = 0
-    let max = 0
-    const search = vi.fn(async (name: string): Promise<Artist[]> => {
-      active++
-      max = Math.max(max, active)
-      await new Promise((r) => setTimeout(r, 1))
-      active--
-      return [artist(`id-${name}`, name)]
-    })
-    const r = await resolveArtistsByName(["a", "b", "c", "d", "e"], { ...makeDeps({ search }), concurrency: 2, widen: { to: 6, when: new Promise(() => {}) } })
-    expect(r.searchOk).toBe(5)
-    expect(max).toBe(2)
-  })
-
   it("serializes to concurrency=1 when configured", async () => {
     let active = 0
     let maxActive = 0

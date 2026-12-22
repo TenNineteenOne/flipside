@@ -50,8 +50,6 @@ export interface ResolveOpts {
   keep?: (artist: Artist) => boolean
   /** Resolver workers (default: resolve-candidates' own). */
   concurrency?: number
-  /** More workers once `when` settles (resolve-candidates' `widen`). */
-  widen?: { to: number; when: Promise<unknown> }
   /** Abort = stop resolving further names (the run was discarded). */
   signal?: AbortSignal
 }
@@ -90,7 +88,6 @@ export class PlayableCandidates {
       searchArtists: this.ports.searchArtists,
       mintArtist: (artist) => this.identity.ensure(artist),
       concurrency: opts.concurrency,
-      widen: opts.widen,
       prefetch: this.ports.prefetch,
       signal: opts.signal,
     })
