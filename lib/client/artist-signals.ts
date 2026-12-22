@@ -44,13 +44,17 @@ export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): O
   const listeners = new Set<() => void>()
 
   // Where each key first appeared: a key put back after a rollback returns to its place, not the end of the map.
-  // Forgotten once the server confirms a removal: a re-add then goes to the end, as on the server.
+  // Forgotten once it is gone both from the server and from the screen: a re-add then goes to the end, as on the
+  // server. Not while it is still shown (put back before the removal answered): it would jump to the end.
   const rank = new Map<string, number>()
   let nextRank = 0
   const rankOf = (k: string) => rank.get(k) ?? (rank.set(k, nextRank), nextRank++)
+  const forget = (key: string) => {
+    if (!visible.has(key) && !confirmed.has(key)) rank.delete(key)
+  }
   const confirm = (key: string, v: V | undefined) => {
     confirmed = withKey(confirmed, key, v)
-    if (v === undefined) rank.delete(key)
+    forget(key)
   }
   for (const k of visible.keys()) rankOf(k)
   function withKey(m: ReadonlyMap<string, V>, key: string, v: V | undefined): ReadonlyMap<string, V> {
@@ -68,6 +72,7 @@ export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): O
     const next = withKey(visible, key, v)
     if (next === visible) return
     visible = next
+    forget(key)
     for (const l of listeners) l()
   }
 

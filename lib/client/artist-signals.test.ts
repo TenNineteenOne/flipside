@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { createArtistFeedback, createArtistSaves } from "./artist-signals"
+import { createArtistFeedback, createArtistSaves, createOptimisticStore } from "./artist-signals"
 import type { Signal } from "@/lib/signal"
 
 /** A fetch whose calls resolve only when the test says so, in any order. */
@@ -425,6 +425,41 @@ describe("feedback: interleavings (sweep 4)", () => {
       for (let i = 0; i < 4; i++) { await flush(); calls.forEach((x) => x.resolve(true)) }
       expect(calls.map((x) => x.url)).toEqual(saved ? ["/api/feedback/a?signal=thumbs_up"] : ["/api/feedback/a?signal=thumbs_up", "/api/dismiss/a"])
     }
+  })
+})
+
+describe("optimistic store order", () => {
+  /** A send that settles when the test says so. */
+  const gate = () => {
+    let settle!: (ok: boolean) => void
+    const send = () => new Promise<void>((res, rej) => (settle = (ok) => (ok ? res() : rej(new Error("x")))))
+    return { send: () => send(), settle: (ok: boolean) => settle(ok) }
+  }
+
+  it("a key removed and put back before the removal answers keeps its place while it is shown", async () => {
+    const store = createOptimisticStore<true>([["a", true], ["b", true], ["c", true]])
+    const remove = gate()
+    const putBack = gate()
+    const other = gate()
+    store.optimistic("b", undefined, remove.send)
+    store.optimistic("b", true, putBack.send)
+    store.optimistic("c", undefined, other.send)
+    await flush()
+    remove.settle(true) // the server forgot b; b is still on screen (put back, pending)
+    await flush()
+    other.settle(false) // c comes back: the map is re-sorted
+    await flush()
+    expect([...store.snapshot().keys()]).toEqual(["a", "b", "c"])
+    putBack.settle(true)
+    await flush()
+    expect([...store.snapshot().keys()]).toEqual(["a", "b", "c"])
+  })
+  it("a key whose add failed is forgotten: added again later, it goes to the end", async () => {
+    const store = createOptimisticStore<true>([["a", true]])
+    await store.optimistic("d", true, async () => { throw new Error("x") })
+    await store.optimistic("e", true, async () => {})
+    await store.optimistic("d", true, async () => {})
+    expect([...store.snapshot().keys()]).toEqual(["a", "e", "d"])
   })
 })
 
