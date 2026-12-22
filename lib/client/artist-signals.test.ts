@@ -257,7 +257,7 @@ describe("feedback: restore (feed undo)", () => {
 
   it("saved artist (markSeen): undo of a Like only removes the feedback, seen stays as the save left it", async () => {
     const { c, calls, sig } = feedback()
-    c.markSeen("a", Promise.resolve(true))
+    c.markSeen("a", () => Promise.resolve(true))
     c.setSignal("a", "thumbs_up")
     c.restore("a", undefined)
     expect(sig()).toBeUndefined()
@@ -298,7 +298,7 @@ describe("feedback: restore (feed undo)", () => {
 
   it("a failed un-like does not count as seen-before; neither does a card whose dismissal was undone", async () => {
     const { c, calls } = feedback()
-    c.markSeen("a", Promise.resolve(true))
+    c.markSeen("a", () => Promise.resolve(true))
     await seed({ c, calls }, "skip")
     c.restore("a", undefined) // DELETE dismiss clears seen
     await drain(calls)
@@ -416,7 +416,7 @@ describe("feedback: interleavings (sweep 4)", () => {
       const { c, calls } = feedback()
       let answer!: (ok: boolean) => void
       await seed({ c, calls }, "thumbs_up")
-      c.markSeen("a", new Promise<boolean>((r) => (answer = r)))
+      c.markSeen("a", () => new Promise<boolean>((r) => (answer = r)))
       c.restore("a", undefined)
       await flush()
       expect(calls).toHaveLength(0) // not decided yet
@@ -424,6 +424,19 @@ describe("feedback: interleavings (sweep 4)", () => {
       for (let i = 0; i < 4; i++) { await flush(); calls.forEach((x) => x.resolve(true)) }
       expect(calls.map((x) => x.url)).toEqual(saved ? ["/api/feedback/a?signal=thumbs_up"] : ["/api/feedback/a?signal=thumbs_up", "/api/dismiss/a"])
     }
+  })
+  it("a save tapped while an Undo runs is sent after it: the Undo's DELETE dismiss can't clear the save's seen_at", async () => {
+    const f = feedback()
+    const saves = createArtistSaves({ fetchImpl: f.fetchImpl, toast: { error: vi.fn() } })
+    await seed(f, "thumbs_up")
+    const undone = f.c.restore("a", undefined)
+    await flush() // DELETE feedback sent; the plan has a DELETE dismiss next (nothing else stamped seen_at)
+    const saved = f.c.markSeen("a", (after) => saves.toggleSave("a", after))
+    expect(saves.store.get("a")).toBe(true) // the heart fills at once
+    for (let i = 0; i < 4; i++) { await flush(); f.calls.forEach((x) => x.resolve(true)) }
+    expect(await undone).toBe(true)
+    expect(await saved).toBe(true)
+    expect(f.calls.map((x) => `${x.init?.method} ${x.url}`)).toEqual(["DELETE /api/feedback/a?signal=thumbs_up", "DELETE /api/dismiss/a", "POST /api/saves"])
   })
 })
 
@@ -602,7 +615,7 @@ describe("feedback: random taps, answers, failures and Undo against a fake serve
           undo = null
         } else if (r < 0.55 && saves.store.get("a") !== true) {
           log.push("save")
-          c.markSeen("a", saves.toggleSave("a"))
+          void c.markSeen("a", (after) => saves.toggleSave("a", after))
         } else if (server.waiting()) answer()
         await settle()
       }

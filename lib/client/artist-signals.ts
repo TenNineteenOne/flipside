@@ -34,6 +34,8 @@ export interface OptimisticStore<V> {
   confirmedOp(key: string, target: V | undefined, send: () => Promise<void>): Promise<boolean>
   /** From inside a running `send`: the server is known to hold `v` now (a step answered, or a refusal said so). */
   settle(key: string, v: V | undefined): void
+  /** Resolves once every job queued for `key` so far has run. */
+  after(key: string): Promise<void>
 }
 
 export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): OptimisticStore<V> {
@@ -106,6 +108,8 @@ export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): O
 
     settle: confirm,
 
+    after: (key) => queue(key, async () => {}),
+
     confirmedOp(key, target, send) {
       return queue(key, async () => {
         try {
@@ -168,10 +172,12 @@ export interface ArtistFeedback {
    */
   setSignal(artistId: string, signal: Signal): Promise<boolean>
   /**
-   * A save of the artist (POST /api/saves) stamps seen_at outside this controller: `saved` is its outcome. An Undo
-   * then leaves seen_at stamped. Undo waits for the save's answer before it decides, so a failed save marks nothing.
+   * A save of the artist (POST /api/saves) stamps seen_at outside this controller. `save` sends it once `after`
+   * resolves (every feedback job queued so far has run: an Undo's DELETE dismiss can't clear the save's seen_at), and
+   * resolves to its outcome. An Undo then leaves seen_at stamped; it waits for the save's answer before it decides,
+   * so a failed save marks nothing. Resolves to the save's outcome.
    */
-  markSeen(artistId: string, saved: Promise<boolean>): void
+  markSeen(artistId: string, save: (after: Promise<void>) => Promise<boolean>): Promise<boolean>
   /**
    * Unconditionally DELETE the artist's feedback. Not optimistic: the signal
    * clears only once the server confirms (History keeps the row until then).
@@ -359,9 +365,11 @@ export function createArtistFeedback({
 
   return {
     store,
-    markSeen(artistId, saved) {
+    markSeen(artistId, save) {
+      const saved = save(store.after(artistId))
       const answered = saved.then((ok) => { if (ok) heldFor(artistId).kept = true }, () => {})
       saving.set(artistId, Promise.all([saving.get(artistId), answered]).then(() => {}))
+      return saved
     },
 
     async setSignal(artistId, signal) {
@@ -376,8 +384,10 @@ export function createArtistFeedback({
     },
 
     async restore(artistId, previous) {
+      // Only saves tapped before: a later one waits for this job (`markSeen`).
+      const saved = saving.get(artistId)
       const ok = await store.optimistic(artistId, previous, async () => {
-        await saving.get(artistId)
+        await saved
         await run(artistId, previous, plan(artistId, previous, false))
       })
       if (!ok) toast.error(undoFailed)
@@ -429,8 +439,8 @@ export interface ArtistSavesDeps {
 
 export interface ArtistSaves {
   store: OptimisticStore<true>
-  /** Optimistically flip saved state, then POST/DELETE /api/saves (serialized per artist). */
-  toggleSave(artistId: string): Promise<boolean>
+  /** Optimistically flip saved state, then POST/DELETE /api/saves (serialized per artist), once `after` resolves. */
+  toggleSave(artistId: string, after?: Promise<unknown>): Promise<boolean>
 }
 
 export function createArtistSaves({ fetchImpl = fetch, toast, initialSavedIds = [], messages }: ArtistSavesDeps): ArtistSaves {
@@ -440,9 +450,10 @@ export function createArtistSaves({ fetchImpl = fetch, toast, initialSavedIds = 
 
   return {
     store,
-    async toggleSave(artistId) {
+    async toggleSave(artistId, after) {
       const willUnsave = store.get(artistId) === true
       const ok = await store.optimistic(artistId, willUnsave ? undefined : true, async () => {
+        await after
         const res = await fetchImpl("/api/saves", buildSaveFetchInit(artistId, willUnsave))
         if (!res.ok) throw new Error("Server error")
       })

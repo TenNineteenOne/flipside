@@ -46,10 +46,10 @@ export interface FeedTriageDeps {
     /** Optimistic; resolves false when the request failed and the verdict rolled back. */
     setSignal(artistId: string, signal: Signal): Promise<boolean>
     restore(artistId: string, previous: Signal | undefined): Promise<boolean>
-    /** A save of the artist (its outcome): seen_at stamped by it stays through an Undo. */
-    markSeen(artistId: string, saved: Promise<boolean>): void
+    /** A save of the artist, sent by `save` once the feedback requests queued before it ran: seen_at stamped by it stays through an Undo. */
+    markSeen(artistId: string, save: (after: Promise<void>) => Promise<boolean>): Promise<boolean>
   }
-  saves: { toggleSave(artistId: string): Promise<boolean> }
+  saves: { toggleSave(artistId: string, after?: Promise<unknown>): Promise<boolean> }
   audio: { play(track: Track, artist: PlayingArtist): void; pause(): void; resume(): void }
   toast: TriageToast
   /** Milliseconds, monotonic (performance.now). */
@@ -219,10 +219,10 @@ export function createFeedTriage({ feedback, saves, audio, toast, now, initial }
       if (repeated(`save:${a.id}`)) return
       const was = input.savedIds.has(a.id)
       const shown = notify(was ? `Removed ${a.name} from Saved` : `Saved ${a.name}`)
-      const saved = saves.toggleSave(a.id)
-      // A save stamps seen_at: an Undo of a Like/Pass on this card leaves it stamped (the feedback controller waits
-      // for this answer before it decides, so a failed save marks nothing).
-      if (!was) feedback.markSeen(a.id, saved)
+      // A save stamps seen_at: it goes after this artist's feedback requests already queued, and an Undo of a
+      // Like/Pass on this card leaves it stamped (the feedback controller waits for this answer before it decides,
+      // so a failed save marks nothing).
+      const saved = was ? saves.toggleSave(a.id) : feedback.markSeen(a.id, (after) => saves.toggleSave(a.id, after))
       // Failed and rolled back (the saves adapter toasts the error): the "Saved …" toast goes, as judge's does.
       void saved.then((ok) => {
         if (!ok && toastId === shown) dismissToast()
