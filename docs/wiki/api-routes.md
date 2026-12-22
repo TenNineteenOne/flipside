@@ -1,6 +1,6 @@
 ---
 title: API Routes
-updated: 2026-12-21
+updated: 2026-12-22
 related: [[generation-engine]], [[music-providers]], [[auth-and-session]], [[data-model]]
 ---
 
@@ -56,7 +56,7 @@ The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205
 | `/api/feedback` | POST | thumbs-up first ensures this week's `user_challenges` row (`ensureCurrentChallenge`) so the RPC can credit it; `rpc_record_feedback_v2`. A `railKey` from an old Explore client is ignored |
 | `/api/feedback/[artistId]` | DELETE | `rpc_delete_feedback_v2` (undo thumbs), 204 |
 | `/api/dismiss/[artistId]` | DELETE | stamps the row's `created_at` = now and `expires_at` = now + 30 days (as the engine's re-queue does, so the returned card outlives the nightly cron; 500 and nothing changed if that fails), then `rpc_clear_dismiss_v2`, 204 |
-| `/api/saves` | POST/DELETE | upsert/delete `saves`; POST first ensures this week's challenge row (`ensureCurrentChallenge`) and credits a `save_*` challenge via `rpc_increment_challenge_progress(p_signal 'save')` only when the save row didn't exist before (a failed read of that row answers 500 and writes nothing, #313); response keeps `playlistId: null` (the Spotify-playlist branch was removed in #175) |
+| `/api/saves` | POST/DELETE | upsert/delete `saves`; POST first ensures this week's challenge row (`ensureCurrentChallenge`) and credits a `save_*` challenge via `rpc_increment_challenge_progress(p_signal 'save')` only when this request made the save row: the write is one insert-or-nothing (`ignoreDuplicates`) that answers with the row it made, so two tabs saving at once credit once and a re-save changes nothing (#349); a failed write answers 500 and credits nothing (#313); response keeps `playlistId: null` (the Spotify-playlist branch was removed in #175) |
 | `/api/history` | GET | paginated seen recs + feedback/saves join |
 | `/api/history/accumulate` | POST | "Sync now". 15-min cooldown, claimed before the pull; `pullHistory` (`lib/history/pull.ts`) stores the favourites in `users.<source>_taste` and answers `{ history: { at, count } }`; the `listened_artists` rows are saved with it; missing genres and artist ids follow in `after()`. A failed pull returns 502 with the reason (no such profile, private, empty, not answering), keeps the last good favourites and leaves a 1-minute wait |
 

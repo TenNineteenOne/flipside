@@ -2,7 +2,7 @@
  * Minimal evaluating PostgREST fake for route tests (test-only).
  *
  * ponytail: covers exactly the chains the X1 routes issue — select (incl.
- * `{ count: "exact", head: true }`), update/delete/insert/upsert with an
+ * `{ count: "exact", head: true }`), update/delete/insert/upsert (`ignoreDuplicates` honoured) with an
  * optional trailing `.select()`, filters eq/is/lt/lte/gt/in/or (or terms:
  * `col.is.null`, `col.{eq,lt,lte,gt}.value`, value quotes stripped), and
  * maybeSingle/single/limit. Timestamps compare as ISO strings, which sort
@@ -23,6 +23,7 @@ export function createRouteFakeDb(initial: Record<string, Row[]> = {}, fail: Rec
     const filters: Array<(r: Row) => boolean> = []
     let op = "select"
     let payload: Row | Row[] | null = null
+    let ignoreOn: string[] | null = null
     let countMode = false
     let headMode = false
     let one: "single" | "maybe" | null = null
@@ -53,6 +54,8 @@ export function createRouteFakeDb(initial: Record<string, Row[]> = {}, fail: Rec
       else if (op === "delete") tables[table] = t.filter((r) => !rows.includes(r))
       else if (op === "insert" || op === "upsert") {
         out = (Array.isArray(payload) ? payload : [payload!]).map((p) => ({ id: p.id ?? randomUUID(), ...p }))
+        // ON CONFLICT DO NOTHING: a row that clashes is neither written nor returned.
+        if (ignoreOn) out = out.filter((p) => !t.some((r) => ignoreOn!.every((c) => r[c] === p[c])))
         t.push(...out)
       }
       const data = out.map((r) => ({ ...r }))
@@ -68,7 +71,12 @@ export function createRouteFakeDb(initial: Record<string, Row[]> = {}, fail: Rec
         return q
       },
       insert(p: Row | Row[]) { op = "insert"; payload = p; return q },
-      upsert(p: Row | Row[]) { op = "upsert"; payload = p; return q },
+      upsert(p: Row | Row[], o?: { onConflict?: string; ignoreDuplicates?: boolean }) {
+        op = "upsert"
+        payload = p
+        if (o?.ignoreDuplicates && o.onConflict) ignoreOn = o.onConflict.split(",")
+        return q
+      },
       update(p: Row) { op = "update"; payload = p; return q },
       delete() { op = "delete"; return q },
       eq(c: string, v: unknown) { filters.push((r) => cmp("eq", r[c], v)); return q },
