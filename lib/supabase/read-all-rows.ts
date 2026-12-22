@@ -20,6 +20,8 @@ interface KeysetQuery<T> {
  */
 export async function readAllRows<T extends { id: string }>(
   query: () => KeysetQuery<T>,
+  /** The log prefix of a failed page (most callers read exclusions). */
+  label = "exclusions",
 ): Promise<{ data: T[]; error: { message: string } | null }> {
   const rows: T[] = []
   let last: string | null = null
@@ -28,7 +30,7 @@ export async function readAllRows<T extends { id: string }>(
     if (last !== null) q = q.gt("id", last)
     const { data, error } = await q.limit(PAGE_SIZE)
     if (error) {
-      console.error(`[exclusions] page read failed after ${rows.length} rows: ${error.message}`)
+      console.error(`[${label}] page read failed after ${rows.length} rows: ${error.message}`)
       return { data: rows, error }
     }
     const page = data ?? []
