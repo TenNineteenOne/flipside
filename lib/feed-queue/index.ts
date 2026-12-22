@@ -153,13 +153,14 @@ export class FeedQueue {
 
   /** Does the queue hold any card to show? Unknown (a failed read) counts as yes: it is not a reason to swap it. */
   async hasLive(): Promise<boolean> {
-    const { count, error } = await this.supabase
+    const { data, error } = await this.supabase
       .from("recommendation_cache")
-      .select("id", { count: "exact", head: true })
+      .select("id")
       .eq("user_id", this.userId)
       .is("seen_at", null)
       .gt("expires_at", new Date().toISOString())
-    return error ? true : (count ?? 0) > 0
+      .limit(1)
+    return error ? true : (data?.length ?? 0) > 0
   }
 
   /** Every artist the person rated, saved or dismissed, since `since` when given. */
