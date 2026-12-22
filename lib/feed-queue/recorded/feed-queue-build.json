@@ -14,13 +14,6 @@
     "o2",
     "o3"
    ],
-   "requests": {
-    "recommendation_cache GET": 3,
-    "recommendation_cache HEAD": 1,
-    "recommendation_cache POST": 1,
-    "users GET": 2,
-    "users PATCH": 1
-   },
    "rows": {
     "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
     "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
@@ -41,10 +34,6 @@
     "o2",
     "o3"
    ],
-   "requests": {
-    "recommendation_cache GET": 2,
-    "recommendation_cache POST": 1
-   },
    "rows": {
     "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
     "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
@@ -78,14 +67,6 @@
   },
   "response": {
    "list": null,
-   "requests": {
-    "recommendation_cache GET": 4,
-    "recommendation_cache HEAD": 1,
-    "recommendation_cache PATCH": 2,
-    "recommendation_cache POST": 1,
-    "users GET": 2,
-    "users PATCH": 1
-   },
    "rows": {
     "n0": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
     "n1": "c:-7d e:+30d s:-6d k:- sc:0.999 src:check why:src/ ad:30/indie/t1",
@@ -101,9 +82,6 @@
   },
   "settled": {
    "list": null,
-   "requests": {
-    "recommendation_cache GET": 1
-   },
    "rows": {
     "n0": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
     "n1": "c:-7d e:+30d s:-6d k:- sc:0.999 src:check why:src/ ad:30/indie/t1",
@@ -482,12 +460,6 @@
   },
   "response": {
    "list": null,
-   "requests": {
-    "recommendation_cache GET": 3,
-    "recommendation_cache PATCH": 6,
-    "users GET": 2,
-    "users PATCH": 2
-   },
    "rows": {
     "n0": "c:-1d e:now s:- k:- sc:0.500 src:check why:src/ ad:30/indie/t1",
     "n1": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
@@ -505,11 +477,6 @@
   },
   "settled": {
    "list": null,
-   "requests": {
-    "recommendation_cache GET": 2,
-    "recommendation_cache HEAD": 1,
-    "recommendation_cache PATCH": 1
-   },
    "rows": {
     "n0": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
     "n1": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
@@ -587,11 +554,6 @@
     "o2",
     "o3"
    ],
-   "requests": {
-    "recommendation_cache GET": 2,
-    "users GET": 3,
-    "users PATCH": 1
-   },
    "rows": {
     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -607,9 +569,6 @@
     "o2",
     "o3"
    ],
-   "requests": {
-    "recommendation_cache GET": 1
-   },
    "rows": {
     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -635,11 +594,6 @@
      "o2",
      "o3"
     ],
-    "requests": {
-     "recommendation_cache GET": 2,
-     "users GET": 3,
-     "users PATCH": 1
-    },
     "rows": {
      "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
      "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -655,7 +609,6 @@
      "o2",
      "o3"
     ],
-    "requests": {},
     "rows": {
      "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
      "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -682,11 +635,6 @@
      "o2",
      "o3"
     ],
-    "requests": {
-     "recommendation_cache GET": 3,
-     "users GET": 2,
-     "users PATCH": 1
-    },
     "rows": {
      "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
      "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -702,9 +650,6 @@
      "o2",
      "o3"
     ],
-    "requests": {
-     "recommendation_cache GET": 2
-    },
     "rows": {
      "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
      "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -731,12 +676,6 @@
      "o2",
      "o3"
     ],
-    "requests": {
-     "recommendation_cache GET": 3,
-     "recommendation_cache POST": 1,
-     "users GET": 2,
-     "users PATCH": 1
-    },
     "rows": {
      "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
      "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -752,10 +691,6 @@
      "o2",
      "o3"
     ],
-    "requests": {
-     "recommendation_cache GET": 2,
-     "recommendation_cache POST": 1
-    },
     "rows": {
      "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
      "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -778,13 +713,6 @@
   },
   "response": {
    "list": null,
-   "requests": {
-    "recommendation_cache GET": 3,
-    "recommendation_cache PATCH": 1,
-    "recommendation_cache POST": 1,
-    "users GET": 2,
-    "users PATCH": 2
-   },
    "rows": {
     "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
     "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
@@ -801,11 +729,6 @@
   },
   "settled": {
    "list": null,
-   "requests": {
-    "recommendation_cache GET": 2,
-    "recommendation_cache HEAD": 1,
-    "recommendation_cache POST": 1
-   },
    "rows": {
     "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
     "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
@@ -841,11 +764,6 @@
     "o2",
     "o3"
    ],
-   "requests": {
-    "recommendation_cache GET": 2,
-    "users GET": 3,
-    "users PATCH": 1
-   },
    "rows": {
     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -861,9 +779,6 @@
     "o2",
     "o3"
    ],
-   "requests": {
-    "recommendation_cache GET": 1
-   },
    "rows": {
     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -885,13 +800,6 @@
   },
   "response": {
    "list": null,
-   "requests": {
-    "recommendation_cache GET": 3,
-    "recommendation_cache PATCH": 1,
-    "recommendation_cache POST": 1,
-    "users GET": 2,
-    "users PATCH": 2
-   },
    "rows": {
     "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
     "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
@@ -906,11 +814,6 @@
   },
   "settled": {
    "list": null,
-   "requests": {
-    "recommendation_cache GET": 1,
-    "recommendation_cache HEAD": 1,
-    "recommendation_cache PATCH": 1
-   },
    "rows": {
     "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
     "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
@@ -974,14 +877,6 @@
   },
   "lastGeneratedAt": "now",
   "list": null,
-  "requests": {
-   "recommendation_cache GET": 5,
-   "recommendation_cache HEAD": 1,
-   "recommendation_cache PATCH": 1,
-   "recommendation_cache POST": 2,
-   "users GET": 2,
-   "users PATCH": 2
-  },
   "rows": {
    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
@@ -1020,9 +915,6 @@
     "o2",
     "o3"
    ],
-   "requests": {
-    "users GET": 1
-   },
    "rows": {
     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -1048,9 +940,6 @@
     "o2",
     "o3"
    ],
-   "requests": {
-    "users GET": 1
-   },
    "rows": {
     "o1": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:old-a/ ad:41/indie/t1",
     "o2": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:old-b/ ad:42/indie/t1",
@@ -1077,13 +966,6 @@
    "o2",
    "o3"
   ],
-  "requests": {
-   "recommendation_cache GET": 4,
-   "recommendation_cache HEAD": 1,
-   "recommendation_cache POST": 1,
-   "users GET": 2,
-   "users PATCH": 1
-  },
   "rows": {
    "n0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
    "n1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",

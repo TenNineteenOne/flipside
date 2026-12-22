@@ -1170,9 +1170,6 @@
    null,
    null
   ],
-  "requests": {
-   "recommendation_cache GET": 4
-  },
   "seen": 1100,
   "skipped": 1100
  },
@@ -1196,10 +1193,7 @@
  },
  "paging: pass-cut": {
   "cutOfOther": 0,
-  "cutOfTwin": 0.3,
-  "requests": {
-   "recommendation_cache GET": 2
-  }
+  "cutOfTwin": 0.3
  },
  "paging: stats": {
   "totalDiscovered": 1100

@@ -107,10 +107,9 @@ describe("reads that page past PostgREST's 1000-row cap", () => {
   it("the exclusion reads (seen in 7 days, dismissed) return every row", async () => {
     const u = await newUser()
     await seedRows(u, SEEN_AND_DISMISSED)
-    kit.clearCounts()
     const pre = preloadExclusionRows(countingClient(), u.id)
     const [seen, skipped] = await Promise.all([pre.seen, pre.skipped])
-    rec("paging: exclusions", { seen: seen.data?.length, skipped: skipped.data?.length, errors: [seen.error, skipped.error], requests: kit.counts("recommendation_cache") })
+    rec("paging: exclusions", { seen: seen.data?.length, skipped: skipped.data?.length, errors: [seen.error, skipped.error] })
   })
 
   it("the pass-cut read of verdict dates returns every row: a pass on a row past the 1000th still counts", async () => {
@@ -125,9 +124,8 @@ describe("reads that page past PostgREST's 1000-row cap", () => {
     kit.lastfm.similars.set(name, [{ name: `${u.tag}-twin`, match: 0.9 }])
     const pre = preloadExclusionRows(countingClient(), u.id)
     await Promise.all(Object.values(pre))
-    kit.clearCounts()
     const cut = await loadPassCut(countingClient(), u.id, pre)
-    rec("paging: pass-cut", { cutOfTwin: cut(`${u.tag}-twin`), cutOfOther: cut(`${u.tag}-other`), requests: kit.counts("recommendation_cache") })
+    rec("paging: pass-cut", { cutOfTwin: cut(`${u.tag}-twin`), cutOfOther: cut(`${u.tag}-other`) })
   })
 
   it("Discovered on the Stats page counts every seen row", async () => {

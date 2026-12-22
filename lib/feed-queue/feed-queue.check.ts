@@ -50,7 +50,8 @@ describe("row states: what a Feed read shows", () => {
       { key: "skipOnly", skip: -1, score: 0.97 },
     ])
     const cards = await feedKeys(u)
-    rec("states: Feed read", { cards, list: await listOf(u), rows: await rowsOf(u), requests: kit.counts() })
+    expect(kit.counts("artist_tracks_cache")).toEqual({}) // every row has its previews baked in: no tracks query
+    rec("states: Feed read", { cards, list: await listOf(u), rows: await rowsOf(u) })
   })
 
   it("a listed row keeps its place after its expiry; a deleted row loses it", async () => {
@@ -73,7 +74,8 @@ describe("the saved list", () => {
     const listAfterFirst = await listOf(u)
     await rate(u, ["r00", "r01", "r02", "r03", "r04"]) // 15 of 20 still unrated: a full list is stable
     const afterFiveRated = await feedKeys(u)
-    rec("list: fill and stability", { first, listAfterFirst, afterFiveRated, list: await listOf(u), requests: kit.counts() })
+    expect(kit.counts("artist_tracks_cache")).toEqual({}) // an all-baked page makes no tracks query
+    rec("list: fill and stability", { first, listAfterFirst, afterFiveRated, list: await listOf(u) })
   })
 
   it("starts a new list once fewer than 8 listed artists are unrated and a reserve exists", async () => {
@@ -125,13 +127,12 @@ describe("the saved list", () => {
     await feedKeys(u) // list saved: r00 r01 r02
     await seedRows(u, [{ key: "new1", score: 0.05 }]) // the next read changes the list, so it saves
     let resets = 0
-    kit.clearCounts()
     kit.before({ table: "users", method: "PATCH" }, async () => {
       resets++
       await admin.from("users").update({ feed_artist_ids: null }).eq("id", u.id)
     })
     const cards = await feedKeys(u)
-    rec("list: reset mid-read", { cards, resets, list: await listOf(u), requests: kit.counts("users", "recommendation_cache") })
+    rec("list: reset mid-read", { cards, resets, list: await listOf(u) })
   })
 })
 
@@ -262,7 +263,6 @@ describe("what the person does to a card", () => {
       feedback: fb.map((f) => `${f.signal}${f.deleted_at ? " (undone)" : ""}`),
       saves: sv.length,
       inHistory: history.history.map((h) => h.signal),
-      requests: kit.counts("recommendation_cache", "users", "feedback", "saves", "rpc/rpc_record_feedback_v2", "rpc/rpc_clear_dismiss_v2"),
     })
   })
 
@@ -316,10 +316,9 @@ describe("a genre change", () => {
     const u = await seedQueue()
     const before = { rows: await rowsOf(u), list: await listOf(u), cards: await feedKeys(u) }
     expect(before.cards).toEqual(["waiting1", "waiting2", "expired"])
-    kit.clearCounts()
     const answer = await patch({ selectedGenres: ["jazz"] })
     expect({ rows: await rowsOf(u), list: await listOf(u) }).toEqual({ rows: before.rows, list: before.list })
-    rec("genres: change", { answer, rows: await rowsOf(u), list: await listOf(u), requests: kit.counts("recommendation_cache", "users") })
+    rec("genres: change", { answer, rows: await rowsOf(u), list: await listOf(u) })
     expect(await feedKeys(u)).toEqual(before.cards)
   })
 

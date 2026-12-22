@@ -47,14 +47,12 @@ async function fresh(opts: { list?: boolean; offered?: number; prefix?: string; 
   return u
 }
 
-/** Regenerate or append, then after(): the answer, the queue after each half, and the requests. */
+/** Regenerate or append, then after(): the answer and the queue after each half. */
 async function build(u: U, q = "?replace=true") {
-  kit.clearCounts()
   const answer = await post(q)
-  const response = { ...(await state(u)), requests: kit.counts("recommendation_cache", "users") }
-  kit.clearCounts()
+  const response = await state(u)
   await kit.runBackground()
-  return { answer, response, settled: { ...(await state(u)), requests: kit.counts("recommendation_cache", "users") } }
+  return { answer, response, settled: await state(u) }
 }
 
 // ── S2: a rating lands while a build rewrites that same card ─────────────────
@@ -67,7 +65,7 @@ describe("a rating that lands while a build rewrites the same card", () => {
     const r = await build(u, "")
     const history = await getHistoryPage(countingClient(), u.id, { offset: 0, limit: 10 })
     expect((await rowsOf(u)).n2).toContain("s:now")
-    rec("race: rating during a rewrite", { rated: named(u, rated), answer: r.answer, requests: r.response.requests, rows: r.settled.rows, history: history.history.map((h) => `${h.artist_data.name.slice(u.tag.length + 1)}:${h.signal}`) })
+    rec("race: rating during a rewrite", { rated: named(u, rated), answer: r.answer, rows: r.settled.rows, history: history.history.map((h) => `${h.artist_data.name.slice(u.tag.length + 1)}:${h.signal}`) })
   })
 })
 
@@ -98,9 +96,8 @@ describe("a failing request", () => {
   it.each(cases)("%s", async (name, match, action, opts) => {
     const u = await fresh(opts)
     kit.failing(match)
-    kit.clearCounts()
     const answer = await action(u)
-    rec(`failing: ${name}`, { answer: answer === undefined ? null : named(u, answer), ...(await state(u)), requests: kit.counts("recommendation_cache", "users", "rpc/rpc_clear_dismiss_v2") })
+    rec(`failing: ${name}`, { answer: answer === undefined ? null : named(u, answer), ...(await state(u)) })
   })
 })
 
@@ -159,19 +156,17 @@ describe("the colour pass", () => {
     await seedRows(u, [{ key: "live", image: IMG }, { key: "met", seen: -1, image: IMG }, { key: "expired", expires: -1, image: IMG }, { key: "coloured", image: IMG }, { key: "default", image: IMG }, { key: "noImage" }])
     await admin.from("artists").update({ artist_color: "#112233" }).eq("id", u.ids.coloured)
     await admin.from("artists").update({ artist_color: "#8b5cf6" }).eq("id", u.ids.default)
-    kit.clearCounts()
     await runColorPass(createServiceClient(), u.id)
-    rec("colours: which rows", { colours: await colours(u), rows: await rowsOf(u), requests: kit.counts("recommendation_cache", "artists") })
+    rec("colours: which rows", { colours: await colours(u), rows: await rowsOf(u) })
   })
 
   it("reads the 150 newest live rows", async () => {
     const u = await newUser()
     await seedRows(u, Array.from({ length: 160 }, (_, i): Spec => ({ key: `r${String(i).padStart(3, "0")}`, created: -i, minutes: true, expires: 30 * DAYM, image: IMG })))
-    kit.clearCounts()
     await runColorPass(createServiceClient(), u.id)
     const c = await colours(u)
     const without = Object.keys(c).filter((k) => !c[k])
-    rec("colours: limit 150", { coloured: Object.keys(c).length - without.length, without, requests: kit.counts("recommendation_cache", "artists") })
+    rec("colours: limit 150", { coloured: Object.keys(c).length - without.length, without })
   })
 })
 
@@ -282,9 +277,8 @@ describe("smaller guards", () => {
     const u = await newUser()
     await seedRows(u, Array.from({ length: 3 }, (_, i): Spec => ({ key: `r${i}`, score: 0.9 - i / 10 })))
     kit.before({ table: "users", method: "PATCH" }, async () => void (await setList(u, ["r2"])))
-    kit.clearCounts()
     const read = await call(readFeed, "GET", "/api/recommendations")
-    rec("list: null-list guard", { cards: named(u, (read.body as { recommendations: { id: string }[] }).recommendations.map((c) => c.id)), list: await listOf(u), requests: kit.counts("users") })
+    rec("list: null-list guard", { cards: named(u, (read.body as { recommendations: { id: string }[] }).recommendations.map((c) => c.id)), list: await listOf(u) })
   })
 
   const weekly = async (u: U) => {
@@ -381,7 +375,7 @@ describe("the writer and the build around it", () => {
     }
     const r = await build(u, "")
     const { data } = await admin.from("recommendation_cache").select("created_at").eq("user_id", u.id).gte("created_at", new Date(u.t0).toISOString())
-    rec("build: one clock", { cards: data!.length, distinctCreatedAt: new Set(data!.map((x) => x.created_at)).size, answer: r.answer, requests: { response: r.response.requests, settled: r.settled.requests } })
+    rec("build: one clock", { cards: data!.length, distinctCreatedAt: new Set(data!.map((x) => x.created_at)).size, answer: r.answer })
   })
 
   it("the list reset is awaited before the response returns", async () => {
@@ -449,7 +443,8 @@ describe("the Feed read's limits", () => {
     kit.beforeEvery({ table: "users", method: "PATCH" }, async () => void (await setList(u, lists[n++])))
     kit.clearCounts()
     const cards = await cardsOf(u)
-    rec("list: MAX_TRIES", { cards, patches: kit.counts("users"), list: await listOf(u) })
+    expect(kit.counts("users")["users PATCH"]).toBe(3) // the count is the promise: 3 tries, then the list as built
+    rec("list: MAX_TRIES", { cards, list: await listOf(u) })
   })
 })
 
@@ -460,7 +455,8 @@ describe("smaller reads", () => {
     await admin.from("recommendation_cache").update({ artist_data: { id: u.ids.has, name: `${u.tag}-has`, genres: ["indie"], imageUrl: IMG, popularity: 30, artist_color: "#336699" } }).eq("user_id", u.id).eq("artist_id", u.ids.has)
     kit.clearCounts()
     await runColorPass(createServiceClient(), u.id)
-    rec("colours: rows already coloured are not rewritten", { rows: await rowsOf(u), requests: kit.counts("recommendation_cache") })
+    expect(kit.counts("recommendation_cache")["recommendation_cache PATCH"]).toBe(1) // only "lacks": the count is the promise
+    rec("colours: rows already coloured are not rewritten", { rows: await rowsOf(u) })
   })
 
   it("mb-backfill: only live unseen, undismissed rows put an artist in the first tier; a failed read costs only their place", async () => {

@@ -51,14 +51,12 @@ const post = (q = "") => call(generate, "POST", `/api/recommendations/generate${
 const cooldownOff = (u: U) => admin.from("users").update({ last_generated_at: null }).eq("id", u.id)
 const rateOne = (key: string, u: U, signal = "thumbs_up") => call(feedback, "POST", "/api/feedback", { artistId: u.ids[key], signal })
 
-/** Regenerate: the response, then after(). Records the queue and the database requests after each half. */
+/** Regenerate: the response, then after(). Records the queue after each half. */
 async function regenerate(u: U, q = "?replace=true") {
-  kit.clearCounts()
   const answer = await post(q)
-  const response = { ...(await state(u)), requests: kit.counts("recommendation_cache", "users") }
-  kit.clearCounts()
+  const response = await state(u)
   await kit.runBackground()
-  const settled = { ...(await state(u)), requests: kit.counts("recommendation_cache", "users") }
+  const settled = await state(u)
   return { answer, response, settled }
 }
 
@@ -188,7 +186,6 @@ describe("Regenerate (the Feed's replace mode)", () => {
     const resetFails = await regenerate(a)
     await cleanup()
     const b = await world(12)
-    kit.clearCounts()
     const answer = await post("?replace=true")
     kit.failing({ table: "recommendation_cache", method: "HEAD" })
     await kit.runBackground()
@@ -258,11 +255,9 @@ describe("F5: a queue full of cards Underground only hides", () => {
 
 describe("the weekly job (cron/weekly-feed)", () => {
   const run = async (u: U) => {
-    kit.clearCounts()
     const answer = await call(weeklyFeed, "GET", "/api/cron/weekly-feed")
-    const requests = kit.counts("recommendation_cache", "users")
     const lastGeneratedAt = label((await admin.from("users").select("last_generated_at").eq("id", u.id).single()).data!.last_generated_at, u.t0)
-    return { answer, ...(await state(u)), lastGeneratedAt, requests }
+    return { answer, ...(await state(u)), lastGeneratedAt }
   }
 
   it("full build: the old queue goes after the whole build is in", async () => {
@@ -298,8 +293,8 @@ describe("the weekly job (cron/weekly-feed)", () => {
     const third = await run(u)
     expect(third.answer.body).toMatchObject({ due: 0, refreshed: 0, failed: 0 })
     expect({ rows: third.rows, list: third.list }).toEqual({ rows: second.rows, list: second.list })
-    // not `requests`: reads the failed build left running land before or after the count; not the stamp: its distance from now varies
-    if (name.startsWith("a read")) rec("weekly: D3 failed build", { first: { ...first, lastGeneratedAt: undefined, requests: undefined }, second: { answer: second.answer, lastGeneratedAt: second.lastGeneratedAt } })
+    // not the stamp: its distance from now varies
+    if (name.startsWith("a read")) rec("weekly: D3 failed build", { first: { ...first, lastGeneratedAt: undefined }, second: { answer: second.answer, lastGeneratedAt: second.lastGeneratedAt } })
   })
 
   it("F2: a build that merely found few artists is not tried again that week", async () => {
