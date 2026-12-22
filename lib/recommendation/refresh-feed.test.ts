@@ -5,10 +5,12 @@ const events: string[] = []
 /** What the faked engine's background part does when it is told to stop. */
 const engine = vi.hoisted(() => ({
   finish: null as null | ((signal?: AbortSignal) => Promise<void>),
+  /** Fake time the blocking part (tier 1, soften runs) takes inside buildFeed. */
+  blockingMs: 0,
 }))
 
 vi.mock("@/lib/recommendation/engine", () => ({
-  buildRecommendations: async () => ({ count: 5, pending: true, metrics: {}, finish: (signal?: AbortSignal) => engine.finish!(signal) }),
+  buildRecommendations: async () => (vi.advanceTimersByTime(engine.blockingMs), { count: 5, pending: true, metrics: {}, finish: (signal?: AbortSignal) => engine.finish!(signal) }),
 }))
 vi.mock("@/lib/feed-queue", () => ({
   FeedQueue: class {
@@ -26,6 +28,7 @@ const db = {} as never
 
 beforeEach(() => {
   events.length = 0
+  engine.blockingMs = 0
   vi.useFakeTimers()
   vi.spyOn(console, "error").mockImplementation(() => {})
 })
@@ -46,7 +49,7 @@ describe("FeedBuild.finish with a budget", () => {
   it("stops the background part at the budget and settles only after it has stopped", async () => {
     slowBackground()
     const build = await buildFeed(db, user, "replace now")
-    const done = build.finish(50_000)
+    const done = build.finish(Date.now() + 60_000)
     await vi.advanceTimersByTimeAsync(80_000)
     await done
     // Two writes before 50 s; the one at 60 s sees the abort. Settle and colours come after "stopped", never between writes.
@@ -56,8 +59,8 @@ describe("FeedBuild.finish with a budget", () => {
   it("does not wait forever for a background part that ignores the abort", async () => {
     engine.finish = () => new Promise<void>(() => {})
     const build = await buildFeed(db, user, "replace now")
-    const done = build.finish(50_000).then(() => "done")
-    await vi.advanceTimersByTimeAsync(50_000 + 10_000)
+    const done = build.finish(Date.now() + 60_000).then(() => "done")
+    await vi.advanceTimersByTimeAsync(60_000)
     expect(await done).toBe("done")
     expect(events).toEqual(["settle", "paint"])
   })
@@ -66,7 +69,7 @@ describe("FeedBuild.finish with a budget", () => {
     let sawAbort = false
     engine.finish = async (signal) => { await new Promise((r) => setTimeout(r, 1_000)); sawAbort = !!signal?.aborted }
     const build = await buildFeed(db, user, "replace now")
-    const done = build.finish(50_000)
+    const done = build.finish(Date.now() + 60_000)
     await vi.advanceTimersByTimeAsync(60_000)
     await done
     expect(sawAbort).toBe(false)
@@ -74,10 +77,26 @@ describe("FeedBuild.finish with a budget", () => {
   })
 })
 
+describe("FeedBuild.finish with a deadline", () => {
+  it("counts the blocking part against the deadline: a build that spent 80 s in buildFeed is still stopped by the deadline", async () => {
+    engine.finish = () => new Promise<void>(() => {}) // ignores the abort: the worst case
+    const t0 = Date.now()
+    const by = t0 + 270_000
+    engine.blockingMs = 80_000
+    const build = await buildFeed(db, user, "replace now")
+    let endedAt = 0
+    const done = build.finish(by).then(() => void (endedAt = Date.now()))
+    await vi.advanceTimersByTimeAsync(300_000)
+    await done
+    expect(endedAt).toBeLessThanOrEqual(by) // abort at by - 10 s, grace up to by: settle and colours start by the deadline
+    expect(endedAt).toBeGreaterThanOrEqual(by - 10_000)
+  })
+})
+
 describe("regenerateFeed (the weekly Feed job)", () => {
   it("gives the build the budget it was given, and still replaces a full Feed after the cut", async () => {
     slowBackground()
-    const result = regenerateFeed(db, "u1", 2, 50_000)
+    const result = regenerateFeed(db, "u1", 2, Date.now() + 60_000)
     await vi.advanceTimersByTimeAsync(80_000)
     expect(await result).toBe("fresh")
     expect(events.indexOf("stopped")).toBeLessThan(events.indexOf("replaceIfFull"))

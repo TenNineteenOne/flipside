@@ -101,7 +101,7 @@ search URL. The `open/[platform]` route 400s on anything but `apple_music`. See
 - `history/accumulate` passes `""` as the Spotify token when client-creds is null → silent
   401s during a throttle.
 - `after()` background work (secondary pool + color extraction) is bounded by the function's
-  max duration (300 s from the request). A Regenerate aborts it at 270 s (an `AbortSignal` into `BuildResult.finish`:
-  no further lookup or write starts) and waits up to 10 s for it to stop, so the step that brings the old
+  max duration (300 s from the request). A Regenerate has it stopped by 270 s from the request (`FeedBuild.finish(by)`, an absolute time, so the blocking part counts): an `AbortSignal` into `BuildResult.finish`
+  at 260 s (no further lookup or write starts), then up to 10 s for it to stop, so the step that brings the old
   queue back after a thin build always runs, and runs after the writes (#285, #352). The weekly Feed job and the weekly
   playlist's Feed top-up give each user's build the same 270 s counted from the run's start.

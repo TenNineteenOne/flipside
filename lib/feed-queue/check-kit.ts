@@ -106,6 +106,8 @@ export const kit = {
   finishFails: false,
   /** While set, it never ends. */
   finishHangs: false,
+  /** While set, it runs instead of the build's `finish()`: gets the abort signal the build passed and the real `finish(signal)`. */
+  finishHook: null as null | ((signal: AbortSignal | undefined, real: () => Promise<void>) => Promise<void>),
   /** Playlists the weekly-playlist job was asked to assemble: how many cards the Feed had each time. */
   assembled: [] as number[],
   /** Artist names the mb-backfill job looked up, in order. */
@@ -133,6 +135,7 @@ export const kit = {
     kit.hooks = []
     kit.finishFails = false
     kit.finishHangs = false
+    kit.finishHook = null
     kit.assembled = []
     kit.mbLookups = []
     kit.lastfm.reset()

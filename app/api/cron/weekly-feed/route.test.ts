@@ -23,11 +23,12 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe("GET /api/cron/weekly-feed", () => {
-  it("gives each build what is left of the run, so the last cannot pass maxDuration", async () => {
+  it("gives every build the one deadline, 270 s from the run's start, whatever the earlier users took", async () => {
+    const start = Date.now()
     regenerate.mockImplementation(async () => { vi.advanceTimersByTime(60_000); return "fresh" })
     await call()
-    // 270 s from the run's start, less what the earlier users took (the 4th starts at 180 s, past the 150 s start budget: never reached).
-    expect(regenerate.mock.calls.map((c) => c[3])).toEqual([270_000, 210_000, 150_000])
+    // The 4th would start at 180 s, past the 150 s start budget: never reached.
+    expect(regenerate.mock.calls.map((c) => c[3])).toEqual([start + 270_000, start + 270_000, start + 270_000])
   })
 
   it("says how many it did not reach", async () => {

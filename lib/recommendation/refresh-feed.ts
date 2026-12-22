@@ -25,12 +25,12 @@ export type FeedBuildMode = "append" | "replace now" | "replace if full"
 
 export interface FeedBuild extends Omit<BuildResult, "finish"> {
   /**
-   * The rest, in the one order: the background tiers (aborted after `budgetMs`, if given, and waited for), then the replacement
+   * The rest, in the one order: the background tiers (aborted `STOP_GRACE_MS` before the absolute deadline `by`, if given, and waited for), then the replacement
    * settles, then the colour pass. A throw from the background tiers is caught and answers `failed`; the replacement
    * settling, "replace if full" and the colour pass can still throw. `failed`: the background tiers threw ("replace if full" then stops
    * there: no replacement, no colour pass). `fresh`: "replace if full" replaced the queue.
    */
-  finish(budgetMs?: number): Promise<{ failed: boolean; fresh: boolean }>
+  finish(by?: number): Promise<{ failed: boolean; fresh: boolean }>
 }
 
 /** How long an aborted build gets to stop its lookups and writes before the replacement settles. */
@@ -47,7 +47,7 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
   const replaced = mode === "replace now" && (build.count > 0 || (build.requeued ?? 0) > 0) ? await queue.replaceNow(genStart) : null
   return {
     ...build,
-    async finish(budgetMs) {
+    async finish(by) {
       // One continuation: tier 2 and the secondary pool (a no-op when the pipeline failed early), then every confirmed
       // preview of every soften run is persisted (#162). The flush runs even when the secondary pass throws.
       // Past the budget the background tiers get an abort and are waited for (they stop at their next lookup or write),
@@ -56,12 +56,13 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
       const stop = new AbortController()
       try {
         const done = build.finish(stop.signal).then(() => true)
-        if (budgetMs === undefined) await done
-        else if (!(await withinBudget(done, budgetMs))) {
-          console.error(`[feed-build] background-cut userId=${user.id} budget=${budgetMs}ms`)
+        // `by` is epoch ms, so the time the blocking part already took is not given twice: abort at by - grace, stopped by `by`.
+        if (by === undefined) await done
+        else if (!(await withinBudget(done, Math.max(0, by - STOP_GRACE_MS - Date.now())))) {
+          console.error(`[feed-build] background-cut userId=${user.id} by=${by}`)
           stop.abort()
           // shortcut: a lookup already sent can outlast the grace, and its write is then not waited for; a build-finished stamp would need a migration.
-          await withinBudget(done, STOP_GRACE_MS)
+          await withinBudget(done, Math.max(0, by - Date.now()))
         }
       } catch (err) {
         failed = true
@@ -81,7 +82,7 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
  * What the Feed's Regenerate does, start to finish, for a scheduled job. "thin": too little came back, and the old
  * queue stays. "down": the same, because the build failed or a music service did not answer.
  */
-export async function regenerateFeed(supabase: ServiceClient, userId: string, fameLevel: number, budgetMs?: number): Promise<"fresh" | "thin" | "down"> {
+export async function regenerateFeed(supabase: ServiceClient, userId: string, fameLevel: number, by?: number): Promise<"fresh" | "thin" | "down"> {
   let build: FeedBuild
   try {
     build = await buildFeed(supabase, { id: userId, fame_level: fameLevel }, "replace if full")
@@ -89,6 +90,6 @@ export async function regenerateFeed(supabase: ServiceClient, userId: string, fa
     console.error(`[weekly-feed] build failed err="${err instanceof Error ? err.message : err}"`)
     return "down"
   }
-  const { failed, fresh } = await build.finish(budgetMs)
+  const { failed, fresh } = await build.finish(by)
   return fresh ? "fresh" : failed || build.sourceDown ? "down" : "thin"
 }

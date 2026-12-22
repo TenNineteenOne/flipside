@@ -12,7 +12,7 @@ import { after, type NextRequest } from "next/server"
 // finish()/color-extraction work can run long; give it the full
 // Hobby/Fluid function budget (F-hardening).
 export const maxDuration = 300
-/** The background part gets until this long after the request began; the rest is for the restore below (#285). */
+/** The background part is stopped by this long after the request began (its abort comes 10 s earlier); the rest is for the restore below (#285). */
 const FINISH_BY_MS = 270_000
 
 export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
@@ -122,7 +122,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // deterministic name-hash hue.
     after(() => withCallCounts(calls, async () => {
       // The rest of the build, its replacement settling, then colours (the order is buildFeed's).
-      await build.finish(Math.max(0, started + FINISH_BY_MS - Date.now()))
+      await build.finish(started + FINISH_BY_MS)
 
       // Full-generation call counts (blocking + background). The [gen-timing]
       // log above snapshots only the blocking window; this exposes the true

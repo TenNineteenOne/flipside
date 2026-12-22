@@ -32,7 +32,7 @@ vi.mock("@/lib/feed/artist-pictures", async (orig) => ({
 vi.mock("@/lib/colour-extraction", () => ({ extractArtistColor: async () => "#336699" }))
 vi.mock("@/lib/history/pull", () => ({ refreshStaleHistories: async () => 0, pullHistory: async () => ({ at: null, count: 0, error: null, finish: async () => {} }) }))
 
-// A `finish()` that rejects or never ends, on demand (kit.finishFails, kit.finishHangs): the engine itself is the real one.
+// A `finish()` that rejects or never ends, on demand (kit.finishFails, kit.finishHangs, kit.finishHook): the engine itself is the real one.
 vi.mock("@/lib/recommendation/engine", async (orig) => {
   const real = await orig<typeof import("@/lib/recommendation/engine")>()
   const { kit } = await import("./check-kit")
@@ -40,7 +40,7 @@ vi.mock("@/lib/recommendation/engine", async (orig) => {
     ...real,
     buildRecommendations: async (...args: Parameters<typeof real.buildRecommendations>) => {
       const built = await real.buildRecommendations(...args)
-      return { ...built, finish: async () => { if (kit.finishFails) throw new Error("finish failed (injected)"); if (kit.finishHangs) return new Promise<void>(() => {}); return built.finish() } }
+      return { ...built, finish: async (signal?: AbortSignal) => { if (kit.finishFails) throw new Error("finish failed (injected)"); if (kit.finishHangs) return new Promise<void>(() => {}); if (kit.finishHook) return kit.finishHook(signal, () => built.finish(signal)); return built.finish(signal) } }
     },
   }
 })

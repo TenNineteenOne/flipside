@@ -755,7 +755,10 @@ export async function runWithSoftening(
     source: 'soften_cold_start',
     userGenres: [],
   })
-  return composeResult(r3, runs, softened)
+  const result = composeResult(r3, runs, softened)
+  // The user's own lookups failed, so an empty cold start says nothing about their taste: an outage, not "nothing fits" (#352).
+  if (primary.seedsFailed && !done(r3)) result.sourceDown = true
+  return result
 }
 
 /**

@@ -8,7 +8,7 @@ export const maxDuration = 300
 
 /** No new user is started after this; one regeneration must fit in what is left of maxDuration. */
 const START_BUDGET_MS = 150_000
-/** A user's background build is stopped here (counted from the run's start), leaving 30 s of maxDuration for the stamp and colours. */
+/** A user's background build is stopped by here (counted from the run's start; its abort comes 10 s earlier), leaving 30 s of maxDuration for the replacement, colours and stamp. */
 const FINISH_BY_MS = 270_000
 /** The last of Wednesday's hourly runs in vercel.json. */
 const LAST_HOUR = 23
@@ -46,7 +46,7 @@ export const GET = withCronRoute("weekly-feed", async ({ supabase }) => {
     const claim = await new FeedQueue(supabase, user.id).claimBuild(stamp - dayStart.getTime(), stamp)
     if (!claim) continue
     try {
-      const result = await regenerateFeed(supabase, user.id, user.fame_level, Math.max(0, started + FINISH_BY_MS - Date.now()))
+      const result = await regenerateFeed(supabase, user.id, user.fame_level, started + FINISH_BY_MS)
       if (result === "fresh") refreshed++
       else failed++
       if (result === "down") {

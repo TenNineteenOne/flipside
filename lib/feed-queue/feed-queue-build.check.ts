@@ -137,13 +137,61 @@ describe("Regenerate (the Feed's replace mode)", () => {
       await vi.advanceTimersByTimeAsync(60_000)
       vi.setSystemTime(start + 260_000)
       expect(kit.counts("recommendation_cache")["recommendation_cache HEAD"]).toBeUndefined() // still leaves the build its time
-      await vi.advanceTimersByTimeAsync(25_000) // the 70 s budget, then the 10 s a build gets to stop
+      await vi.advanceTimersByTimeAsync(25_000) // the abort at 260 s, then the 10 s a build gets to stop
       vi.useRealTimers()
       expect(await Promise.race([done, new Promise((r) => setTimeout(() => r("never"), 5000))])).toBe("done")
       expect(await waiting()).toBe(expected)
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe("#352: the background part is stopped by the 270 s deadline, with the real abort wired through", () => {
+    /** Generate with Regenerate: tier 1 at 200 s; the background part starts then and gets `finishHook`. Returns the Feed's rows after it settled. */
+    async function cut(u: U, hook: NonNullable<typeof kit.finishHook>, duringGrace?: () => Promise<void>) {
+      const start = Date.now()
+      kit.finishHook = hook
+      vi.useFakeTimers({ toFake: ["Date"], now: start })
+      kit.before({ table: "recommendation_cache", method: "POST" }, async () => void vi.setSystemTime(start + 200_000))
+      try {
+        expect((await post("?replace=true")).status).toBe(200)
+        vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: start + 200_000 })
+        const [background] = kit.takeBackground()
+        const done = background().then(() => "done")
+        await vi.advanceTimersByTimeAsync(60_000) // the abort at 260 s
+        await duringGrace?.() // real database time, which the fake clock cannot wait for
+        await vi.advanceTimersByTimeAsync(10_000) // stopped, or given up on, by 270 s
+        vi.useRealTimers()
+        expect(await Promise.race([done, new Promise((r) => setTimeout(() => r("never"), 5000))])).toBe("done")
+        const { data } = await admin.from("recommendation_cache").select("expires_at").eq("user_id", u.id).eq("artist_id", u.ids.o1).single()
+        const newRows = Object.keys(await rowsOf(u)).filter((k) => k.startsWith("n")).length
+        return { oldQueue: Date.parse(data!.expires_at) > start + 86_400_000 ? "restored" : "set aside", newRows }
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+    const untilAborted = (signal: AbortSignal | undefined) => new Promise<void>((r) => signal?.addEventListener("abort", () => r()))
+
+    it("a build that starts its tiers after the abort writes nothing more: tier 1's 5 cards are all there is", async () => {
+      const u = await world(12) // without the signal reaching the engine, tier 2 would add 15 more
+      const r = await cut(u, async (signal, real) => { await untilAborted(signal); await real() })
+      expect(r).toEqual({ oldQueue: "set aside", newRows: 5 })
+    })
+
+    it("a write that lands during the grace is counted by the settle", async () => {
+      const u = await world(3) // tier 1 wrote 3: thin, so the old queue would come back
+      let wrote: Promise<void> = Promise.resolve()
+      const r = await cut(
+        u,
+        async (signal) => {
+          await untilAborted(signal)
+          wrote = seedRows(u, [{ key: "n3x", created: 0 }, { key: "n4x", created: 0 }, { key: "n5x", created: 0 }], { mirror: false })
+          await wrote
+        },
+        () => wrote,
+      )
+      expect(r).toEqual({ oldQueue: "set aside", newRows: 6 })
+    })
   })
 
   // Last.fm offers 4 artists and none has a preview; the build softens down to the cold start, whose empty answer reads as an outage

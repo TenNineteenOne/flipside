@@ -531,6 +531,23 @@ describe("runWithSoftening cascade order", () => {
     expect(result.softenedFilters).toBeUndefined()
   })
 
+  it("an empty cold start after the user's own lookups failed is an outage, not 'nothing fits' (#352)", async () => {
+    const runs: PipelineRun[] = [
+      { count: 0, seedsFailed: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
+      { count: 0, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
+    ]
+    const sources: string[] = []
+    const run = async (o: RunPipelineOpts) => (sources.push(o.source), runs.shift()!)
+    const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
+    expect(sources).toEqual(["multi_source", "soften_cold_start"])
+    expect(result.sourceDown).toBe(true)
+  })
+
+  it("an empty cold start after an ordinary empty primary is not an outage", async () => {
+    const { run } = makeRunner([0, 0, 0])
+    expect((await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })).sourceDown).toBe(false)
+  })
+
   it("returns zero from cold-start with flags still set when nothing works", async () => {
     const { run, calls } = makeRunner([0, 0, 0])
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })

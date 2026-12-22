@@ -44,7 +44,7 @@ Five jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
   service was down (`sourceDown`), the stamp is moved to just before that Wednesday (`BuildClaim.release`), so a later hourly run tries again,
   after everyone not reached yet (#285). A build that merely found few artists is not tried again. The old queue is dropped only once at least
   `MIN_FRESH_CARDS` new artists are in, so an outage cannot empty a Feed.
-  No new user starts after 150 s, and each build's background tiers are stopped at 270 s from the run's start (#352); the log's
+  No new user starts after 150 s, and each build's background tiers are stopped by 270 s from the run's start, an absolute time that includes the blocking part (#352); the log's
   `deferred=` counts the users of the run's share it did not reach. If a Regenerate began after this build, its list is left alone.
 - `GET /api/cron/weekly-playlist`, hourly 05:00 to 07:00 UTC on Thursdays (midnight to 3 am Eastern in winter,
   1 to 4 am in summer) plus 05:00 UTC daily for leftovers ([[spotify-playlist]]).

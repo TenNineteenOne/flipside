@@ -33,11 +33,12 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe("GET /api/cron/weekly-playlist", () => {
-  it("stops the Feed top-up inside maxDuration: it gets the run's remaining time, not forever", async () => {
+  it("stops the Feed top-up by a deadline inside maxDuration, not never", async () => {
+    const t0 = Date.now()
     await call()
     expect(finish).toHaveBeenCalledTimes(1)
-    const budget = (finish.mock.calls[0] as unknown as [number])[0]
-    expect(budget).toBeGreaterThan(260_000)
-    expect(budget).toBeLessThanOrEqual(270_000)
+    const by = (finish.mock.calls[0] as unknown as [number])[0]
+    expect(by - t0).toBeGreaterThanOrEqual(270_000) // an absolute time: whatever the run spent before the top-up counts
+    expect(by - t0).toBeLessThanOrEqual(270_500)
   })
 })
