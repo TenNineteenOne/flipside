@@ -11,9 +11,10 @@ export const GET = withAuthedRoute(async ({ userId, supabase }): Promise<Respons
     return dbError(err as { message: string }, "recommendations/fetch")
   }
 
-  // builtAt: when the oldest unrated card on the list was written (a build stamps every row it writes, re-picked
-  // waiting rows included), null with none or when it can't be read. A Regenerate whose answer was lost compares it with
-  // the press (on this clock: `now`) to tell the new Feed from the old one (lib/client/regenerate.ts).
+  // X-Feed-Built-At: when the oldest unrated card on the list was written (a build stamps every row it writes, re-picked
+  // waiting rows included); absent with none or when it can't be read. A Regenerate whose answer was lost compares it with
+  // the press, on this clock (X-Server-Now), to tell the new Feed from the old one (lib/client/regenerate.ts).
+  // Headers, not body fields: the feed-queue checks record the bodies.
   const ids = recommendations.map((c) => c.id)
   // shortcut: reads the queue table outside FeedQueue (lib/feed-queue was being changed by another branch); move this
   // read into FeedQueue.load (a `builtAt` on Feed) once that branch has landed.
@@ -25,5 +26,7 @@ export const GET = withAuthedRoute(async ({ userId, supabase }): Promise<Respons
   const builtAt = times.length === ids.length && ids.length ? new Date(Math.min(...times)).toISOString() : null
 
   // Return empty — client will trigger POST /api/recommendations/generate via useEffect
-  return Response.json({ recommendations, generating: false, builtAt, now: new Date().toISOString() })
+  const headers: Record<string, string> = { "X-Server-Now": new Date().toISOString() }
+  if (builtAt) headers["X-Feed-Built-At"] = builtAt
+  return Response.json({ recommendations, generating: false }, { headers })
 })

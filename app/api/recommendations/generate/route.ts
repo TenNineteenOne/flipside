@@ -134,10 +134,11 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     if (sourceDown && recCount === 0 && !requeued) {
       return apiError("Our music source isn't answering right now. Try again in a few minutes.", 503)
     }
-    // `replaced`: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of
+    // X-Feed-Replaced: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of
     // re-picked waiting rows: requeued). The same test buildFeed makes before replaceNow (lib/recommendation/refresh-feed.ts).
+    // A header, not a body field: the feed-queue checks record the bodies.
     const replaced = replace && (recCount > 0 || (requeued ?? 0) > 0)
-    return Response.json({ success: true, count: recCount, softenedFilters, pending, replaced })
+    return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(replaced) } })
   } catch (err) {
     console.error(`[generate] fail err=${err instanceof Error ? err.message : err}`)
     return apiError("Recommendation generation failed", 500)

@@ -43,14 +43,14 @@ describe("POST /api/recommendations/generate", () => {
     expect(line).not.toContain("bleed=")
   })
 
-  it("says whether a Regenerate set the old queue aside: also for a build of only re-picked waiting rows (count 0)", async () => {
+  it("says whether a Regenerate set the old queue aside (X-Feed-Replaced): also for a build of only re-picked waiting rows (count 0)", async () => {
     const answer = async (over: Record<string, unknown>, query = "?replace=true") => {
       buildFeed.mockResolvedValue(built(over))
-      return (await call(query)).json()
+      return (await call(query)).headers.get("X-Feed-Replaced")
     }
-    expect(await answer({ count: 0, requeued: 3, pending: true })).toMatchObject({ count: 0, pending: true, replaced: true })
-    expect(await answer({ count: 0, requeued: 0, pending: true })).toMatchObject({ count: 0, pending: true, replaced: false })
-    expect(await answer({ count: 5 })).toMatchObject({ replaced: true })
-    expect(await answer({ count: 5 }, "")).toMatchObject({ replaced: false }) // append: nothing is set aside
+    expect(await answer({ count: 0, requeued: 3, pending: true })).toBe("true")
+    expect(await answer({ count: 0, requeued: 0, pending: true })).toBe("false")
+    expect(await answer({ count: 5 })).toBe("true")
+    expect(await answer({ count: 5 }, "")).toBe("false") // append: nothing is set aside
   })
 })

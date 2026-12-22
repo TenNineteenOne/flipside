@@ -5,6 +5,7 @@ import {
   loaderAction,
   pollRecsUntilReady,
   postGenerate,
+  readGenerateResponse,
   type ToastLike,
 } from "./feed-generation"
 
@@ -41,6 +42,16 @@ describe("classifyGenerate", () => {
   it("postGenerate turns a network failure into status 0", async () => {
     const r = await postGenerate(vi.fn().mockRejectedValue(new TypeError("Failed to fetch")))
     expect(r).toMatchObject({ kind: "error", status: 0, ok: false, error: "Failed to fetch" })
+  })
+})
+
+describe("readGenerateResponse", () => {
+  it("reads X-Feed-Replaced into replaced; absent stays undefined", async () => {
+    const withHeader = (v: string | null) => ({ ...res(200, { count: 0, pending: true }), headers: new Headers(v === null ? {} : { "X-Feed-Replaced": v }) }) as Response
+    expect((await readGenerateResponse(withHeader("true"))).replaced).toBe(true)
+    expect((await readGenerateResponse(withHeader("false"))).replaced).toBe(false)
+    expect((await readGenerateResponse(withHeader(null))).replaced).toBeUndefined()
+    expect((await readGenerateResponse(res(200))).replaced).toBeUndefined() // no headers at all
   })
 })
 

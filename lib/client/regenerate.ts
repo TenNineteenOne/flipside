@@ -9,8 +9,8 @@ export interface RegenerateDeps<A extends { id: string }> {
   /** The Feed is still mounted. */
   alive(): boolean
   /**
-   * GET /api/recommendations: its playable artists, `builtAt` (when the oldest unrated one was written, null if
-   * unknown) and the server's `now`; null when it can't be read.
+   * GET /api/recommendations: its playable artists, `builtAt` (X-Feed-Built-At: when the oldest unrated one was
+   * written, null if unknown) and the server's `now` (X-Server-Now); null when it can't be read.
    */
   fetchList(): Promise<{ list: A[]; builtAt?: string | null; now?: string } | null>
   /** Milliseconds (Date.now). */
@@ -70,7 +70,7 @@ export function createRegenerate<A extends { id: string }>(d: RegenerateDeps<A>)
     const dropped = r.status === 0
     const known = new Set(before)
     const old = r.ok
-      ? r.body.replaced === false // in flight with nothing set aside (count 0, no re-picked rows)
+      ? r.replaced === false // in flight with nothing set aside (count 0, no re-picked rows)
       : read?.builtAt && read.now
         ? Date.parse(read.builtAt) < pressed + (Date.parse(read.now) - clock()) - STAMP_SLACK_MS
         : fresh.every((a) => known.has(a.id))

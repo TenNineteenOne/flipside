@@ -120,13 +120,13 @@ describe("regenerate", () => {
   })
 
   it("an in-flight answer (count 0) whose build set nothing aside keeps the old queue: provisional, and \"both\" sends the server's Feed", async () => {
-    const f = feed({ ...result("in-flight", 200), body: { count: 0, pending: true, replaced: false } }, [art("o1"), art("o2"), art("o3")])
+    const f = feed({ ...result("in-flight", 200), body: { count: 0, pending: true }, replaced: false }, [art("o1"), art("o2"), art("o3")])
     await f.run("both")
     expect(f.calls).toEqual([`wait r1,o1,o2,o3 ${4 + FEED_SIZE}`, "refresh", "playlist server"])
   })
 
   it("an in-flight answer (count 0) whose build set the old queue aside is the new Feed, though it re-picked cards on screen", async () => {
-    const f = feed({ ...result("in-flight", 200), body: { count: 0, pending: true, replaced: true } }, [art("o1"), art("o2")])
+    const f = feed({ ...result("in-flight", 200), body: { count: 0, pending: true }, replaced: true }, [art("o1"), art("o2")])
     await f.run("both")
     expect(f.calls).toEqual(["swap o1,o2", "refresh", "playlist o1,o2,r1"])
   })

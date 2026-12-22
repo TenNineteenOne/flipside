@@ -36,8 +36,6 @@ export interface GenerateBody {
   error?: string
   /** True when background work (tier-2 / secondary pool) is still running via after(). */
   pending?: boolean
-  /** Replace mode: the old unrated queue was set aside, so the list read next is the new Feed (also with count 0). */
-  replaced?: boolean
   softenedFilters?: { playThreshold?: boolean; coldStart?: boolean }
 }
 
@@ -50,6 +48,8 @@ export interface GenerateResult {
   body: GenerateBody
   /** Server error text, or the network error's message when status is 0. */
   error?: string
+  /** Replace mode (X-Feed-Replaced): the old unrated queue was set aside, so the list read next is the new Feed (also with count 0). */
+  replaced?: boolean
 }
 
 /**
@@ -70,7 +70,8 @@ export function classifyGenerate(status: number, body: GenerateBody): GenerateKi
 /** Read + classify a generate Response. Never throws. */
 export async function readGenerateResponse(res: Response): Promise<GenerateResult> {
   const body = (await res.json().catch(() => ({}))) as GenerateBody
-  return { kind: classifyGenerate(res.status, body), status: res.status, ok: res.ok, body, error: body.error }
+  const replaced = res.headers?.get("X-Feed-Replaced")
+  return { kind: classifyGenerate(res.status, body), status: res.status, ok: res.ok, body, error: body.error, ...(replaced && { replaced: replaced === "true" }) }
 }
 
 /** POST generate and classify. Never throws: a network failure is `{kind:"error", status:0}`. */
