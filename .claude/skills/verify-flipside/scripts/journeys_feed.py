@@ -89,6 +89,7 @@ class F(P):
                 continue
             d = json.loads(body) if body.startswith("{") else {}
             path = re.sub(r"[0-9a-f-]{36}", lambda m: self.names.get(m[0], m[0]), path)
+            path = re.sub(r"\?signal=\w+$", "", path)    # a feedback DELETE names the verdict the device showed; the journeys list who was undone
             out.append(" ".join(x for x in (method, path, self.names.get(d.get("artistId"), ""), d.get("signal", "")) if x))
         return out
 
