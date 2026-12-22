@@ -36,12 +36,20 @@ export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): O
   const queue = createKeyedSerializer()
   const listeners = new Set<() => void>()
 
+  // Where each key first appeared: a key put back after a rollback returns to its place, not the end of the map.
+  const rank = new Map<string, number>()
+  const rankOf = (k: string) => rank.get(k) ?? (rank.set(k, rank.size), rank.size - 1)
+  for (const k of visible.keys()) rankOf(k)
   function withKey(m: ReadonlyMap<string, V>, key: string, v: V | undefined): ReadonlyMap<string, V> {
     if (m.get(key) === v && (v !== undefined || !m.has(key))) return m
     const n = new Map(m)
-    if (v === undefined) n.delete(key)
-    else n.set(key, v)
-    return n
+    if (v === undefined) {
+      n.delete(key)
+      return n
+    }
+    n.set(key, v)
+    const r = rankOf(key)
+    return m.has(key) || ![...m.keys()].some((k) => rankOf(k) > r) ? n : new Map([...n].sort((x, y) => rankOf(x[0]) - rankOf(y[0])))
   }
   function show(key: string, v: V | undefined) {
     const next = withKey(visible, key, v)
