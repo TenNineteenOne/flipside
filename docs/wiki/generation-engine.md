@@ -129,8 +129,9 @@ far pool (step 10; always on).
    queued cards keep their score. Dismiss (`skip`) has no such effect.
 9. **Greedy diversity** (`greedyPickTop`) — top 40 → pick 20 with soft per-genre (10%) and
    per-seed (8%) penalties.
-10. **Exploration budget** (`augmentWithAdjacent`) — replace the lowest-scored picks past the
-    top few:
+10. **Exploration budget** (`lib/recommendation/outside-picks.ts`: `startOutsidePicks` owns both pools, their budgets
+    and timings, the slots, the 25% cap and the late leftovers; `pick` merges, `late` gives step 15 its tries) — replace
+    the lowest-scored picks past the top few:
     - **Always on, one mode:** 10 slots (5 for a user with history favourites, #242) from position 3, filled from the **far pool** first,
       adjacent bleed covering any shortfall. A base of 6 has places for 3 only (the merge replaces items past the first three);
       the artists with no place are replacements for planned cards that have no preview (step 15), as are those past the slots and those the 25% cap swaps out. The far pool (`lib/recommendation/far-picks.ts`)
@@ -161,7 +162,7 @@ far pool (step 10; always on).
     their own order): the feed lists unseen rows by score, so the merge positions must
     survive that sort — an uncapped bleed pick (fixed relevance + bonus) would display
     above the top relevance picks, and one shared cap would stack every pick in one block.
-11. **Hard cluster cap** (`applyClusterCap`, `cluster-cap.ts`) — no genre > **25%** of the
+11. **Hard cluster cap** (`applyClusterCap`, `cluster-cap.ts`, called by `OutsidePicks.pick`) — no genre > **25%** of the
     20-item feed. Runs **after** the bleed merge, since bleed picks often share an adjacent
     tag. See [[genre-system]].
 12. **Confirm previews — Tier 1** (`PlayableCandidates.confirm` → `confirmToTarget` /
@@ -225,6 +226,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157), 429 backoff |
 | `resolve-pools.ts` | blocking (36) / secondary (54) split; latency knobs |
 | `confirm-previews.ts` | iTunes playability confirm |
+| `outside-picks.ts` | `startOutsidePicks`: the far and adjacent pools as one module (fetch, gate via the caller's resolve, score, merge, 25% cap, wait budgets, timings, the #242 10/5 rule); `pick(base, pool, passCut)` for tier 1, `late(...)` for the reserve (#302) |
 | `cluster-cap.ts` | 25% per-genre diversity cap |
 | `score.ts` | the pure scoring: `tierMultiplier` (`k^popularity`), `makeScorer` (one build's scorer: tier + relevance, underground, pass cut, `played` label), `bleedScore` (far and adjacent picks) |
 | `window.ts` | weekly-stable seeds: `cacheWindowSeed`, `seededShuffle`, `sampleLikes`; and the plain `shuffle` |
