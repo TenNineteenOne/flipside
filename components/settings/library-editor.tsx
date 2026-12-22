@@ -28,33 +28,38 @@ export function buildTagLookup(nodes: GenreNode[], acc = new Map<string, GenreNo
   return acc
 }
 
+/** Sends a request that outlives the page (Settings left mid-save). */
+const keepaliveFetch: typeof fetch = (url, init) => fetch(url, { ...init, keepalive: true })
+
 /**
- * Writer for the genre selection (users.selected_genres). Each save carries the whole list, so a newer
- * save aborts the one in flight. A failed save rolls the picker back to the last list the server
- * confirmed, unless a newer change is waiting (`supersede()`) or in flight: that one re-sends the
- * whole list, failed pick included, and its own outcome decides.
+ * Writer for the genre selection (users.selected_genres). Each save carries the whole list. Saves run
+ * one at a time in call order: aborting an older PATCH in the browser doesn't stop a server that
+ * already has it, so it could land after a newer one (#349). A failed save rolls the picker back to
+ * the last list the server confirmed, unless a newer change is waiting (`supersede()`) or queued:
+ * that one re-sends the whole list, failed pick included, and its own outcome decides.
+ * `keepalive`: the page is being left, so the request must survive the navigation.
  */
 export function createGenreWriter(
   initial: GenreNode[],
   rollback: (saved: GenreNode[]) => void,
-): ((next: GenreNode[]) => Promise<void>) & { supersede: () => void; abort: () => void } {
+): ((next: GenreNode[], opts?: { keepalive?: boolean }) => Promise<void>) & { supersede: () => void } {
   let saved = initial
   let latest = 0
-  let aborter: AbortController | null = null
-  const write = async (next: GenreNode[]) => {
+  let chain: Promise<void> = Promise.resolve()
+  const write = (next: GenreNode[], { keepalive = false } = {}) => {
     const id = ++latest
-    aborter?.abort()
-    const mine = (aborter = new AbortController())
-    try {
-      await patchSettings({ selectedGenres: next.map((g) => g.lastfmTag) }, { signal: mine.signal })
-      saved = next
-    } catch (err) {
-      if ((err as { name?: string } | null)?.name === "AbortError") return
-      if (id === latest) rollback(saved)
-      toast.error("Couldn't save genres")
-    }
+    chain = chain
+      .then(() => patchSettings({ selectedGenres: next.map((g) => g.lastfmTag) }, keepalive ? { fetchImpl: keepaliveFetch } : {}))
+      .then(
+        () => { saved = next },
+        () => {
+          if (id === latest) rollback(saved)
+          toast.error("Couldn't save genres")
+        },
+      )
+    return chain
   }
-  return Object.assign(write, { supersede: () => { latest++ }, abort: () => aborter?.abort() })
+  return Object.assign(write, { supersede: () => { latest++ } })
 }
 
 export interface LibraryEditorProps {
@@ -80,8 +85,8 @@ export function LibraryEditor({ initialGenreTags, initialSeedArtists }: LibraryE
   const [writeGenres] = useState(() => createGenreWriter(initialGenreNodes, setGenres))
   const [inTapOrder] = useState(createKeyedSerializer)
 
-  // Leaving Settings inside the debounce window sends the pending save now (keepalive, so the
-  // navigation doesn't cancel it) instead of dropping it. A save already in flight is left to land.
+  // Leaving Settings inside the debounce window sends the pending save instead of dropping it,
+  // after any save in flight (keepalive, so the navigation doesn't cancel it).
   const pendingGenres = useRef<GenreNode[] | null>(null)
   useEffect(() => {
     return () => {
@@ -89,11 +94,7 @@ export function LibraryEditor({ initialGenreTags, initialSeedArtists }: LibraryE
       const next = pendingGenres.current
       if (!next) return
       pendingGenres.current = null
-      writeGenres.abort()
-      void patchSettings(
-        { selectedGenres: next.map((g) => g.lastfmTag) },
-        { fetchImpl: (url, init) => fetch(url, { ...init, keepalive: true }) },
-      ).catch(() => toast.error("Couldn't save genres"))
+      void writeGenres(next, { keepalive: true })
     }
   }, [writeGenres])
 

@@ -86,15 +86,35 @@ describe("createGenreWriter", () => {
     expect(rollback).toHaveBeenCalledExactlyOnceWith(abc) // the second save became the confirmed list
   })
 
-  it("a newer save aborts the one in flight, and the abort is not treated as a failure", async () => {
-    const rollback = vi.fn()
-    const write = createGenreWriter(a, rollback)
-    patchSettings.mockImplementationOnce((_p, o) => new Promise((_, reject) => {
-      o!.signal!.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })))
-    }))
-    const first = write(ab)
-    await write(abc)
-    await first
-    expect(rollback).not.toHaveBeenCalled()
+  it("saves run in call order: a slow older PATCH ends before the newer one starts (#349)", async () => {
+    const order: string[] = []
+    let release!: () => void
+    patchSettings.mockImplementationOnce(async (p) => { order.push(`start ${JSON.stringify(p)}`); await new Promise<void>((r) => { release = r }); order.push("end 1") })
+    patchSettings.mockImplementation(async (p) => { order.push(`start ${JSON.stringify(p)}`) })
+    const write = createGenreWriter(a, vi.fn())
+    void write(ab)
+    const last = write(abc)
+    await Promise.resolve()
+    release()
+    await last
+    expect(order).toEqual(['start {"selectedGenres":["a","b"]}', "end 1", 'start {"selectedGenres":["a","b","c"]}'])
+  })
+
+  it("the leave-page save waits for the one in flight and is sent with keepalive (#349)", async () => {
+    let release!: () => void
+    patchSettings.mockImplementationOnce(() => new Promise<void>((r) => { release = r }))
+    const write = createGenreWriter(a, vi.fn())
+    void write(ab)
+    const leave = write(abc, { keepalive: true })
+    await Promise.resolve()
+    expect(patchSettings).toHaveBeenCalledTimes(1)
+    release()
+    await leave
+    expect(patchSettings).toHaveBeenCalledTimes(2)
+    const fetchImpl = vi.fn(async () => new Response("{}"))
+    vi.stubGlobal("fetch", fetchImpl)
+    await (patchSettings.mock.calls[1][1] as { fetchImpl: typeof fetch }).fetchImpl("/api/settings", { method: "PATCH" })
+    vi.unstubAllGlobals()
+    expect(fetchImpl).toHaveBeenCalledWith("/api/settings", { method: "PATCH", keepalive: true })
   })
 })
