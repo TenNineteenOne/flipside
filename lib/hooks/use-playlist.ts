@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { easternDay } from "@/lib/playlist/limit"
 import type { PlaylistState } from "@/lib/playlist/state"
 import { patchSettings } from "@/lib/settings/patch-settings"
+import { useSetting, useSettingsWriter } from "@/lib/hooks/use-settings-writer"
 
 export interface PlaylistControls extends PlaylistState {
   setWeekly: (next: boolean) => void
@@ -23,24 +24,15 @@ const NONE: PlaylistState = { url: null, weekly: false, updatedAt: null, changed
  * The two are independent: neither one's request ever blocks the other.
  */
 export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
-  const [weekly, showWeekly] = useState(initial?.weekly ?? false)
-  // Saves run one at a time in tap order, as in platform-panel; only the newest failure rolls back.
-  const saves = useRef({ chain: Promise.resolve(), latest: 0, confirmed: weekly })
+  const writer = useSettingsWriter()
+  const weekly = useSetting(writer, "weeklyPlaylist", initial?.weekly ?? false)
   function setWeekly(next: boolean) {
-    showWeekly(next)
-    const s = saves.current
-    const id = ++s.latest
-    s.chain = s.chain.then(() => patchSettings({ weeklyPlaylist: next })).then(
-      () => {
-        s.confirmed = next
-        if (id === s.latest) toast.success(next ? "Your playlist will update every Thursday" : "Thursday updates are off")
-      },
-      () => {
-        if (id !== s.latest) return
-        showWeekly(s.confirmed)
-        toast.error("Couldn't save the Thursday update. Try again.")
-      },
-    )
+    // Only the newest toggle's outcome is told: an older one's is out of date.
+    void writer.set("weeklyPlaylist", next, () => patchSettings({ weeklyPlaylist: next })).then((r) => {
+      if (!r?.newest) return
+      if (r.ok) toast.success(next ? "Your playlist will update every Thursday" : "Thursday updates are off")
+      else toast.error("Couldn't save the Thursday update. Try again.")
+    })
   }
 
   const [made, setMade] = useState(initial ?? NONE)

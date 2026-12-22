@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { ChevronDown, ChevronUp } from "lucide-react"
 import type { GenreNode } from "@/lib/types"
@@ -8,7 +8,8 @@ import { GenrePicker, ALL_GENRES } from "@/components/onboarding/genre-picker"
 import { ArtistSearch, type SpotifyArtist } from "@/components/onboarding/artist-search"
 import { normalizeGenre } from "@/lib/genre/normalize"
 import { MAX_SELECTED_GENRES, patchSettings } from "@/lib/settings/patch-settings"
-import { createKeyedSerializer } from "@/lib/keyed-serializer"
+import { useSetting, useSettingsWriter } from "@/lib/hooks/use-settings-writer"
+import { SEED_KEY } from "@/lib/client/settings-writer"
 
 const GENRE_CAP = MAX_SELECTED_GENRES
 const ARTIST_CAP = 200
@@ -28,129 +29,61 @@ export function buildTagLookup(nodes: GenreNode[], acc = new Map<string, GenreNo
   return acc
 }
 
-/** Sends a request that outlives the page (Settings left mid-save). */
-const keepaliveFetch: typeof fetch = (url, init) => fetch(url, { ...init, keepalive: true })
-
-/**
- * Writer for the genre selection (users.selected_genres). Each save carries the whole list. Saves run
- * one at a time in call order: aborting an older PATCH in the browser doesn't stop a server that
- * already has it, so it could land after a newer one (#349). A failed save rolls the picker back to
- * the last list the server confirmed, unless a newer change is waiting (`supersede()`) or queued:
- * that one re-sends the whole list, failed pick included, and its own outcome decides.
- * `keepalive`: the page is being left, so the request must survive the navigation.
- */
-export function createGenreWriter(
-  initial: GenreNode[],
-  rollback: (saved: GenreNode[]) => void,
-): ((next: GenreNode[], opts?: { keepalive?: boolean }) => Promise<void>) & { supersede: () => void } {
-  let saved = initial
-  let latest = 0
-  let chain: Promise<void> = Promise.resolve()
-  const write = (next: GenreNode[], { keepalive = false } = {}) => {
-    const id = ++latest
-    chain = chain
-      .then(() => patchSettings({ selectedGenres: next.map((g) => g.lastfmTag) }, keepalive ? { fetchImpl: keepaliveFetch } : {}))
-      .then(
-        () => { saved = next },
-        () => {
-          if (id === latest) rollback(saved)
-          toast.error("Couldn't save genres")
-        },
-      )
-    return chain
-  }
-  return Object.assign(write, { supersede: () => { latest++ } })
-}
-
 export interface LibraryEditorProps {
   initialGenreTags: string[]
-  initialSeedArtists: SpotifyArtist[]
 }
 
-export function LibraryEditor({ initialGenreTags, initialSeedArtists }: LibraryEditorProps) {
+/** Genres and seed artists. The saved seed artists come from the page's writer (SettingsForm). */
+export function LibraryEditor({ initialGenreTags }: LibraryEditorProps) {
   const tagLookup = useMemo(() => buildTagLookup(ALL_GENRES), [])
-
+  const writer = useSettingsWriter()
+  const genreTags = useSetting(writer, "selectedGenres", initialGenreTags)
   // A tag the genre tree no longer has is left out here, and goes from the account with the next genre change (#285).
-  const initialGenreNodes = useMemo(
-    () => initialGenreTags.flatMap((tag) => tagLookup.get(normalizeGenre(tag)) ?? []),
-    [initialGenreTags, tagLookup],
+  const genres = useMemo(() => genreTags.flatMap((tag) => tagLookup.get(normalizeGenre(tag)) ?? []), [genreTags, tagLookup])
+  // Seed artists are the writer's keys `seed:<id>`, in add order.
+  const snapshot = useSyncExternalStore(writer.store.subscribe, writer.store.snapshot, writer.store.snapshot)
+  const artists = useMemo(
+    () => [...snapshot].flatMap(([k, v]) => (k.startsWith(SEED_KEY) && v ? [v as SpotifyArtist] : [])),
+    [snapshot],
   )
-
-  const [genres, setGenres] = useState<GenreNode[]>(initialGenreNodes)
-  const [artists, setArtists] = useState<SpotifyArtist[]>(initialSeedArtists)
   const [genresOpen, setGenresOpen] = useState(false)
   const [artistsOpen, setArtistsOpen] = useState(false)
-
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [writeGenres] = useState(() => createGenreWriter(initialGenreNodes, setGenres))
-  const [inTapOrder] = useState(createKeyedSerializer)
-
-  // Leaving Settings inside the debounce window sends the pending save instead of dropping it,
-  // after any save in flight (keepalive, so the navigation doesn't cancel it).
-  const pendingGenres = useRef<GenreNode[] | null>(null)
-  useEffect(() => {
-    return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      const next = pendingGenres.current
-      if (!next) return
-      pendingGenres.current = null
-      void writeGenres(next, { keepalive: true })
-    }
-  }, [writeGenres])
-
-  function scheduleGenreSave(next: GenreNode[]) {
-    if (saveTimer.current) clearTimeout(saveTimer.current)
-    pendingGenres.current = next
-    writeGenres.supersede()
-    saveTimer.current = setTimeout(() => {
-      saveTimer.current = null
-      pendingGenres.current = null
-      void writeGenres(next)
-    }, GENRE_SAVE_DEBOUNCE_MS)
-  }
 
   function toggleGenre(node: GenreNode) {
     const has = genres.some((g) => g.id === node.id)
     const next = has ? genres.filter((g) => g.id !== node.id) : genres.length < GENRE_CAP ? [...genres, node] : genres
     if (next === genres) return
-    setGenres(next)
-    scheduleGenreSave(next)
+    // Each save carries the whole list; one that fails while a newer one waits is carried by it.
+    const tags = next.map((g) => g.lastfmTag)
+    void writer.set("selectedGenres", tags, (keepalive) => patchSettings({ selectedGenres: tags }, { keepalive }), GENRE_SAVE_DEBOUNCE_MS)
+      .then((r) => { if (r && !r.ok) toast.error("Couldn't save genres") })
   }
 
-  async function addArtist(artist: SpotifyArtist) {
+  async function seed(id: string, artist: SpotifyArtist | undefined, req: () => Promise<Response>, failed: string) {
+    // Per artist, in tap order: a quick add-then-remove must not let the DELETE reach the server first.
+    // A failure puts back only this artist: a snapshot of the whole list would drop adds made meanwhile.
+    const r = await writer.set(SEED_KEY + id, artist, async () => {
+      if (!(await req()).ok) throw new Error(failed)
+    })
+    if (r && !r.ok) toast.error(failed)
+  }
+
+  function addArtist(artist: SpotifyArtist) {
     if (artists.some((a) => a.id === artist.id) || artists.length >= ARTIST_CAP) return
-    // Functional: `artists` here can be stale (a remove may have landed since this render).
-    setArtists((cur) => (cur.some((a) => a.id === artist.id) || cur.length >= ARTIST_CAP ? cur : [...cur, artist]))
-    try {
-      // Per artist, in tap order: a quick add-then-remove must not let the DELETE reach the server first.
-      const res = await inTapOrder(artist.id, () => fetch("/api/settings/seed-artists", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          artists: [{ id: artist.id, name: artist.name, imageUrl: artist.imageUrl }],
-        }),
-      }))
-      if (!res.ok) throw new Error("add failed")
-    } catch {
-      setArtists((prev) => prev.filter((a) => a.id !== artist.id))
-      toast.error("Couldn't add artist")
-    }
+    void seed(artist.id, artist, () => fetch("/api/settings/seed-artists", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        artists: [{ id: artist.id, name: artist.name, imageUrl: artist.imageUrl }],
+      }),
+    }), "Couldn't add artist")
   }
 
-  async function removeArtist(id: string) {
-    const removed = artists.find((a) => a.id === id)
-    if (!removed) return
-    setArtists((cur) => cur.filter((a) => a.id !== id))
-    try {
-      const res = await inTapOrder(id, () => fetch(`/api/settings/seed-artists?id=${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      }))
-      if (!res.ok) throw new Error("remove failed")
-    } catch {
-      // Put back only this artist: a snapshot of the whole list would drop adds made meanwhile.
-      setArtists((cur) => (cur.some((a) => a.id === id) ? cur : [...cur, removed]))
-      toast.error("Couldn't remove artist")
-    }
+  function removeArtist(id: string) {
+    if (!artists.some((a) => a.id === id)) return
+    void seed(id, undefined, () => fetch(`/api/settings/seed-artists?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }), "Couldn't remove artist")
   }
 
   return (

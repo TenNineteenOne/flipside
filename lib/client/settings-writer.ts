@@ -1,0 +1,72 @@
+import { createOptimisticStore, type OptimisticStore } from "@/lib/client/artist-signals"
+
+/** Key prefix of a seed artist: `seed:<artist id>`, value the artist (absent once removed). */
+export const SEED_KEY = "seed:"
+
+/** How one save went. `newest`: no newer value was set for its key while it ran. `error`: what `send` threw. */
+export interface SaveOutcome {
+  ok: boolean
+  newest: boolean
+  error?: unknown
+}
+
+/**
+ * The one writer for Settings: every setting (fame, genres, platform, weekly playlist, each seed
+ * artist, source usernames) is a key in one optimistic store (lib/client/artist-signals).
+ *
+ *  - Optimistic: `set` shows the value at once; read it with `store.get(key) ?? <initial>`.
+ *  - Ordered: saves of one key reach the server one at a time, in call order. Aborting a request
+ *    doesn't stop a server that already has it, so an older save could otherwise land last (#349).
+ *  - Debounced (`debounceMs`): the save waits for that much quiet. A newer value for the key in the
+ *    meantime replaces it: nothing is sent for it and it resolves `undefined`.
+ *  - Rollback: a failed save puts the key back to the last value the server confirmed (no value =
+ *    the caller's initial one), unless a newer value for the key is waiting or queued: that one's
+ *    own outcome decides.
+ *  - `flush` sends waiting values now; on leaving the page with `keepalive`, so navigation can't cancel them.
+ */
+export interface SettingsWriter {
+  store: OptimisticStore<unknown>
+  set(key: string, value: unknown, send: (keepalive: boolean) => Promise<unknown>, debounceMs?: number): Promise<SaveOutcome | undefined>
+  /** Send the waiting value of `key` (default: every key) now. */
+  flush(key?: string, keepalive?: boolean): void
+}
+
+type Gate = { send: boolean; keepalive: boolean }
+
+export function createSettingsWriter(initial: Iterable<[string, unknown]> = []): SettingsWriter {
+  const store = createOptimisticStore<unknown>(initial)
+  const latest = new Map<string, number>()
+  const waiting = new Map<string, { timer: ReturnType<typeof setTimeout>; open: (g: Gate) => void }>()
+
+  function release(key: string, send: boolean, keepalive = false) {
+    const w = waiting.get(key)
+    if (!w) return
+    waiting.delete(key)
+    clearTimeout(w.timer)
+    w.open({ send, keepalive })
+  }
+
+  return {
+    store,
+    async set(key, value, send, debounceMs = 0) {
+      const id = (latest.get(key) ?? 0) + 1
+      latest.set(key, id)
+      release(key, false)
+      const gate = debounceMs > 0
+        ? new Promise<Gate>((open) => waiting.set(key, { open, timer: setTimeout(() => release(key, true), debounceMs) }))
+        : { send: true, keepalive: false }
+      let replaced = false
+      let error: unknown
+      const ok = await store.optimistic(key, value, async () => {
+        const g = await gate
+        // Replaced while waiting: the store counts the newer value as queued, so this neither confirms nor rolls back.
+        if (!g.send) { replaced = true; throw new Error("replaced") }
+        await send(g.keepalive).catch((e: unknown) => { error = e; throw e })
+      })
+      return replaced ? undefined : { ok, newest: latest.get(key) === id, ...(ok ? {} : { error }) }
+    },
+    flush(key, keepalive = false) {
+      for (const k of key === undefined ? [...waiting.keys()] : [key]) release(k, true, keepalive)
+    },
+  }
+}
