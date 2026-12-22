@@ -197,13 +197,8 @@
  },
  "failing: forgiven": {
   "genres of the listened artists": {
-   "logged": 1,
-   "outside": [
-    "hip-hop 40",
-    "pop 40",
-    "metal 40",
-    "electronic 40"
-   ],
+   "logged": 2,
+   "outside": [],
    "scores": {
     "near pass": 0.1774,
     "str a": 0.2534,

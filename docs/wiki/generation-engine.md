@@ -47,7 +47,9 @@ far pool (step 10; always on).
    fails and the old queue stays, instead of passing for a user with no picks (#249). The same holds
    for every hide-list read (listened, thumbs-down, seen, dismissed, thumbs-up, saves, and the name
    read behind them): a failed one fails the build rather than let blocked artists in (#284). The
-   pass-cut and far-pool genre reads only lose a nicety and degrade with a log line.
+   pass-cut read only loses a nicety and degrades with a log line. A failed far-pool genre read
+   (`touchedGenres`) rejects, so that build has no far picks rather than label genres someone plays
+   "Outside your usual" (#349).
 2. **Soften gate** (`runWithSoftening`) — if the run returns `count=0`, retry with
    `playThreshold+5`, then fall back to `curatedArtists(start.passed)` from
    `data/cold-start-seeds.json` (the whole list is drawn, the artists the user passed on dropped, then five taken, so it stays five; only if every one was passed on do the first five of the draw stay: #313, T3; the same on a cold start, in the top-up and for the save-only start). A tier-1 *write error* (`PipelineRun.writeError`) is not an

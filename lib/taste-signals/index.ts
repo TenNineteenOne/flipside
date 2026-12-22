@@ -1,8 +1,7 @@
 /**
  * What one Feed build knows about a person: where it starts, who it may show, and how hard "Less like this" cuts.
  * Terms are in CONTEXT.md. start.ts has the starting artists, gate.ts the hide rules and pass-cut.ts "Less like this";
- * this file has the reads they
- * share. It covers the reads of a build only: the routes write the signals, and the pages read their own columns.
+ * this file has the reads they share. It covers the reads of a build only: the routes write the signals, and the pages read their own columns.
  * Server only.
  *
  * The results recorded in taste-signals.check.ts are the behaviour to keep.
@@ -25,7 +24,7 @@ export interface TasteSignals {
   gate(run: Pick<GateRun, "playThreshold" | "starting">): Promise<Gate>
   /** "Less like this" (#247). The first call starts its lookups. Never rejects: a failed read is logged and cuts less or nothing. */
   passCut(): Promise<PassCut>
-  /** For the far pool. A failed read gives the rows read so far. */
+  /** For the far pool. Rejects if the read fails: a partial list would call genres someone plays "Outside your usual" (#349). */
   touchedGenres(): Promise<ListenedGenres[]>
 }
 
@@ -49,18 +48,19 @@ export function readTasteSignals(supabase: ReturnType<typeof createServiceClient
 
 /**
  * Listened artists with their genres (via the `artists` roster), for the far pool's touched-anchor and top-anchor
- * guardrails. A failed read degrades to the rows read so far (readAllRows logs it).
+ * guardrails. Throws on a failed read, like the other reads of a build (#249).
  */
 async function readTouchedGenres(supabase: ReturnType<typeof createServiceClient>, userId: string): Promise<ListenedGenres[]> {
   type Genres = { genres: string[] | null }
   // Many-to-one embeds come back as an object; the untyped client infers an array.
-  const { data } = await readAllRows<{ id: string; play_count: number | null; artists: Genres | Genres[] | null }>(() =>
+  const { data, error } = await readAllRows<{ id: string; play_count: number | null; artists: Genres | Genres[] | null }>(() =>
     supabase
       .from("listened_artists")
       .select("id, play_count, artists(genres)")
       .eq("user_id", userId)
       .not("artist_id", "is", null),
   )
+  if (error) throw new Error(`listened genres read failed: ${error.message}`)
   return data.map((r) => {
     const a = Array.isArray(r.artists) ? r.artists[0] : r.artists
     return { play_count: r.play_count ?? 0, genres: a?.genres ?? [] }
