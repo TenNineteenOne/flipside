@@ -26,7 +26,8 @@ export type FeedBuildMode = "append" | "replace now" | "replace if full"
 export interface FeedBuild extends Omit<BuildResult, "finish"> {
   /**
    * The rest, in the one order: the background tiers (cut short after `budgetMs`, if given), then the replacement
-   * settles, then the colour pass. Never throws. `failed`: the background tiers threw ("replace if full" then stops
+   * settles, then the colour pass. A throw from the background tiers is caught and answers `failed`; the replacement
+   * settling, "replace if full" and the colour pass can still throw. `failed`: the background tiers threw ("replace if full" then stops
    * there: no replacement, no colour pass). `fresh`: "replace if full" replaced the queue.
    */
   finish(budgetMs?: number): Promise<{ failed: boolean; fresh: boolean }>

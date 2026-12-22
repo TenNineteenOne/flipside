@@ -57,4 +57,15 @@ describe("cover colours (#349)", () => {
     await backfillArtistPictures(fake.client, Date.now() + 10_000)
     expect(fake.tables.artists.map((a) => a.artist_color)).toEqual(["#abcdef", null, "#123456"])
   })
+
+  it("colours that fail every night cannot keep a newer artist out of the nightly 300", async () => {
+    const stuck = Array.from({ length: 300 }, (_, i) => ({ id: `a${String(i).padStart(3, "0")}`, name: `S${i}`, image_url: "https://i.scdn.co/broken", artist_color: null }))
+    const fake = createFakeSupabase({ artists: [...stuck, { id: "f-new", name: "New", image_url: "https://i.scdn.co/new", artist_color: null }] })
+    extract.mockClear()
+    const pivot = vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue("e0000000-0000-4000-8000-000000000000")
+    await backfillArtistPictures(fake.client, Date.now() + 10_000)
+    pivot.mockRestore()
+    expect(fake.tables.artists.find((a) => a.id === "f-new")?.artist_color).toBe("#abcdef")
+    expect(extract).toHaveBeenCalledTimes(300) // the read wraps past the start: 1 new row, then 299 stuck ones
+  })
 })

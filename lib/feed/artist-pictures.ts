@@ -103,16 +103,22 @@ export async function backfillArtistPictures(supabase: Client, deadline: number)
       filled += (await fillArtistPictures(supabase, bare.data.slice(i, i + CHUNK).map((a) => a.id))).size
     }
 
-    const { data: plain, error } = await supabase
-      .from("artists")
-      .select("id, image_url")
-      // A fallback stored before #349 is retried too.
-      .or(`artist_color.is.null,artist_color.eq.${NO_COLOUR}`)
-      .not("image_url", "is", null)
-      .limit(MAX_COLOURS)
-    if (error) throw new Error(`colour backlog read failed: ${error.message}`)
+    // A fallback stored before #349 is retried too.
+    const backlog = () =>
+      supabase.from("artists").select("id, image_url").or(`artist_color.is.null,artist_color.eq.${NO_COLOUR}`).not("image_url", "is", null).order("id", { ascending: true })
+    // shortcut: a colour that fails for good is retried every night; starting the 300 at a random id (and wrapping) keeps
+    // such rows from holding the front of the read forever. Upgrade to a "colour tried at" column if retries cost too much.
+    const pivot = globalThis.crypto.randomUUID()
+    const head = await backlog().gte("id", pivot).limit(MAX_COLOURS)
+    if (head.error) throw new Error(`colour backlog read failed: ${head.error.message}`)
+    const plain: Array<{ id: string; image_url: string }> = head.data ?? []
+    if (plain.length < MAX_COLOURS) {
+      const tail = await backlog().lt("id", pivot).limit(MAX_COLOURS - plain.length)
+      if (tail.error) throw new Error(`colour backlog read failed: ${tail.error.message}`)
+      plain.push(...(tail.data ?? []))
+    }
     await inBatches(
-      plain ?? [],
+      plain,
       async (a) => {
         const color = await extractArtistColor(a.image_url)
         // The fallback means the download or read failed: store nothing, so a later night retries.
