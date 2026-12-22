@@ -6,7 +6,8 @@
  * exercise:
  *
  *   .from(table)
- *     .select(cols)[.eq/.is/.not/.gt/.lt/.gte/.in/.or/.order/.limit/.range][.maybeSingle/.single]
+ *     .select(cols)  — columns are ignored, except seed_artists' embedded `artists(name)` (see below)
+ *       [.eq/.is/.not/.gt/.lt/.gte/.in/.or/.order/.limit/.range][.maybeSingle/.single]
  *     .insert(row | rows)[.select(cols).single()]
  *     .upsert(rows, { onConflict, ignoreDuplicates })
  *     .update(patch).eq(col, val)[.in/.lt]
@@ -67,6 +68,7 @@ export function createFakeSupabase(
     let limitN: number | null = null
     let rangeSpec: [number, number] | null = null
     let inVals: unknown[] | undefined
+    let embedArtistName = false
 
     function matching(): Row[] {
       let rows = ensure(table).filter((r) => filters.every((f) => f(r)))
@@ -98,7 +100,13 @@ export function createFakeSupabase(
         const rows = matching().slice(0, 1000)
         if (single) return { data: rows[0] ?? null, error: rows.length ? null : { message: "no rows" } }
         if (maybeSingle) return { data: rows[0] ?? null, error: null }
-        return { data: rows.map((r) => ({ ...r })), error: null }
+        // seed_artists' `artists(name)`: the roster row by artist_id, null for a pick with none.
+        const embed = (r: Row) => {
+          if (!embedArtistName || table !== "seed_artists") return {}
+          const a = r.artist_id ? ensure("artists").find((x) => x.id === r.artist_id) : undefined
+          return { artists: a ? { name: a.name } : null }
+        }
+        return { data: rows.map((r) => ({ ...r, ...embed(r) })), error: null }
       }
       if (op === "insert") {
         if (Array.isArray(payload)) {
@@ -139,7 +147,8 @@ export function createFakeSupabase(
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const q: any = {
-      select() {
+      select(cols?: string) {
+        embedArtistName = !!cols?.includes("artists(name)")
         return q
       },
       insert(row: Row) {

@@ -4,10 +4,8 @@ import { createServiceClient } from "@/lib/supabase/server"
 import { getCachedUser } from "@/lib/user-cache"
 import { SavedClient, type SavedArtistRow } from "@/components/saved/saved-client"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
+import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 import { DEFAULT_MUSIC_PLATFORM, isMusicPlatform, type MusicPlatform } from "@/lib/music-links"
-
-/** PostgREST encodes `.in()` into the URL: keep id lists well under the 414 limit (as /stats). */
-const IN_CHUNK = 500
 
 type ArtistMeta = {
   id: string

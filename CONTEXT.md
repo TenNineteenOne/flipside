@@ -63,7 +63,7 @@
 ## Taste signals (#288)
 
 - **Taste signals**: what tells the app what someone likes or already knows. A Feed build reads them through `readTasteSignals` (`lib/taste-signals/`), once per build.
-- **Pick**: an artist chosen in onboarding or Settings (`seed_artists`).
+- **Pick**: an artist chosen in onboarding or Settings (`seed_artists`). Owned by `SeedPicks` (`lib/seed-picks/`); its name is the roster's.
 - **Like**: a thumbs-up or a save.
 - **Pass**: "Less like this" (a thumbs-down). **Dismiss**: hidden for good, neither positive nor negative.
 - **Signal** (`Signal`, `lib/signal.ts`): a verdict as the Feed posts and holds it: `thumbs_up` Like, `thumbs_down` Pass,

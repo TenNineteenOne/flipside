@@ -6,11 +6,11 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { extractArtistColor } from "@/lib/colour-extraction"
 import { PreviewStore } from "@/lib/recommendation/preview-store"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
+import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 
 type Client = Pick<SupabaseClient, "from">
 
-/** `.in()` lists go in the URL: 200 uuids is about 8 KB. */
-const CHUNK = 200
+const CHUNK = IN_CHUNK
 const PARALLEL = 5
 const MAX_COLOURS = 300
 

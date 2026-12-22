@@ -24,7 +24,7 @@ far pool (step 10; always on).
    seeds join when all of these lead to fewer than 20 artists, unresolved names included. When fewer than 5 genres are picked, the
    genres of their current favourites fill in. Favourites are never recommended back, and a card whose sources are
    all favourites carries `why.played` ("Because you play X"). Then three parallel Supabase sources:
-   `seed_artists`, a stable weekly sample of 10 thumbs-up and saved artists (one signal, #245; `sampleLikes`; their names
+   `seed_artists` (each pick's name read from `artists` through the foreign key, not the copy stored with it), a stable weekly sample of 10 thumbs-up and saved artists (one signal, #245; `sampleLikes`; their names
    are read from `artists` by id, not from `recommendation_cache`, whose old rows the nightly
    cron deletes), and Last.fm `tag.gettopartists` (`lastfm.tagTopArtists`) for **5 of the
    user's `selected_genres`, sampled at random per build** (#216; it was always the first

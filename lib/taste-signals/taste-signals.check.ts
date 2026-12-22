@@ -760,7 +760,7 @@ describe("the same signals elsewhere", () => {
     expect(await open()).toMatch(/seed_artists read failed/)
   })
 
-  it("T11: a failed 'is it saved already?' read fails the save instead of counting it twice for the weekly challenge", async () => {
+  it("T11: a failed save write fails the save and credits nothing", async () => {
     const u = await world({}, {})
     await roster(u, ["saved"])
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() }) // the week can't turn before the presses
@@ -771,7 +771,8 @@ describe("the same signals elsewhere", () => {
       return { status, progress: data!.progress }
     }
     const out = { first: await press(), again: await press(), againWithFailedRead: null as unknown }
-    kit.failing({ table: "saves", method: "GET" })
+    // The save is one insert-or-nothing write since #349; this was its "is it saved already?" read.
+    kit.failing({ table: "saves", method: "POST" })
     out.againWithFailedRead = await press()
     rec("elsewhere: T11 challenge", out)
     expect(out.againWithFailedRead).toEqual({ status: 500, progress: out.again.progress })

@@ -67,8 +67,8 @@ describe("POST /api/saves weekly challenge", () => {
     expect(rpc).toHaveBeenCalledTimes(1)
   })
 
-  it("a failed 'is it saved already?' read fails the save and credits nothing (T11, #313)", async () => {
-    db = createRouteFakeDb({ users: [{ id: "u1" }], artists: [{ id: ID, name: "Radiohead" }], saves: [{ user_id: "u1", artist_id: ID }] }, { saves: "select" })
+  it("a failed save write fails the save and credits nothing (T11, #313)", async () => {
+    db = createRouteFakeDb({ users: [{ id: "u1" }], artists: [{ id: ID, name: "Radiohead" }], saves: [{ user_id: "u1", artist_id: ID }] }, { saves: "upsert" })
     vi.spyOn(console, "error").mockImplementation(() => {})
     const res = await save()
     expect(res.status).toBe(500)

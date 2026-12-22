@@ -20,18 +20,9 @@ export const POST = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
   // Only kept with the save: /saved shows the name on `artists`.
   const { data: artist } = await supabase.from("artists").select("name").eq("id", artistId).maybeSingle()
 
-  // Only a brand-new row counts toward the weekly challenge (re-saves don't).
-  const { data: existingSave, error: lookupError } = await supabase
-    .from("saves")
-    .select("artist_id")
-    .eq("user_id", userId)
-    .eq("artist_id", artistId)
-    .maybeSingle()
-  // A failed read is not "not saved yet": it would credit the same save twice (#313).
-  if (lookupError) return dbError(lookupError, "saves/lookup")
-
-  // Upsert the artist bookmark (idempotent — unique on user_id + artist_id)
-  const { error: saveError } = await supabase
+  // Insert-or-nothing: the answer says whether this request made the row, so only a brand-new save
+  // counts toward the weekly challenge, also when two tabs save at once (#349). A re-save changes nothing.
+  const { data: created, error: saveError } = await supabase
     .from("saves")
     .upsert(
       {
@@ -40,12 +31,13 @@ export const POST = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
         spotify_track_id: spotifyTrackId ?? null,
         artist_name: artist?.name || null,
       },
-      { onConflict: "user_id,artist_id" }
+      { onConflict: "user_id,artist_id", ignoreDuplicates: true }
     )
+    .select("artist_id")
 
   if (saveError) return dbError(saveError, "saves/upsert")
 
-  if (!existingSave) {
+  if (created.length > 0) {
     // The progress RPC no-ops without this week's row, so assign it first. Best-effort.
     try {
       // A failed assign must not skip the credit: the row usually exists already (#249).

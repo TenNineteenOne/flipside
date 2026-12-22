@@ -26,6 +26,7 @@ import { visibleArtistIds } from "@/lib/feed-queue/nightly"
 import { withCronRoute } from "@/lib/api/with-authed-route"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
 import type { createServiceClient } from "@/lib/supabase/server"
+import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 
 // This worker is almost entirely I/O-wait on the 1-req/s MusicBrainz limiter, so
 // allow the full Hobby/Fluid 300s function budget for a single daily run.
@@ -36,8 +37,6 @@ export const maxDuration = 300
 const BATCH_LIMIT = 240
 /** No artist is started after this: a slow MusicBrainz costs about 20s for one, inside maxDuration. */
 const START_BUDGET_MS = 240_000
-/** An `.in()` list goes in the URL, and Supabase refuses one over 16 KB (about 400 uuids). */
-const IN_CHUNK = 200
 
 // Don't re-attempt an artist MB already failed to resolve more often than this.
 const REATTEMPT_INTERVAL_DAYS = 14

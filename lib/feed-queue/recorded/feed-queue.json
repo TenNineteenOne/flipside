@@ -320,7 +320,7 @@
    "feedback GET": 1,
    "recommendation_cache GET": 1,
    "recommendation_cache PATCH": 1,
-   "saves GET": 2,
+   "saves GET": 1,
    "saves POST": 1
   },
   "row": "c:now e:+30d s:now k:-1d sc:1.000 src:check why:src/ ad:30/indie/t1",
@@ -343,7 +343,7 @@
    "feedback GET": 1,
    "recommendation_cache GET": 1,
    "recommendation_cache PATCH": 1,
-   "saves GET": 2,
+   "saves GET": 1,
    "saves POST": 1
   },
   "row": "c:now e:-1d s:now k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
@@ -366,7 +366,7 @@
    "feedback GET": 1,
    "recommendation_cache GET": 1,
    "recommendation_cache PATCH": 1,
-   "saves GET": 2,
+   "saves GET": 1,
    "saves POST": 1
   },
   "row": "c:now e:+30d s:now k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
@@ -386,7 +386,6 @@
   "requests": {
    "recommendation_cache GET": 1,
    "recommendation_cache PATCH": 1,
-   "saves GET": 1,
    "saves POST": 1
   },
   "row": "gone",

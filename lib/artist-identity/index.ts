@@ -20,7 +20,7 @@
  *    `ensure()` lands on the deterministic pick using the rows `batchRead()`
  *    already read (one read, not two).
  *  - race-safe mint (insert … on conflict do nothing on `spotify_id`, then a
- *    read-back), chunking (`.in()` lists ≤500 to stay under the 414 limit),
+ *    read-back), chunking (`.in()` lists of IN_CHUNK, lib/supabase/in-chunk.ts),
  *  - the fill-only write policy: only empty metadata fields are ever filled.
  *
  * Never throws — DB failures degrade to "absent" / null so the doorway can't
@@ -30,6 +30,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Artist } from "@/lib/music-provider/types"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import { artistNameDbKey } from "./name-key"
+import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 
 export { artistNameKey, leadArtistName, artistNameDbKey, stringSimilarity, SIMILARITY_THRESHOLD } from "./name-key"
 
@@ -57,8 +58,7 @@ interface ArtistsRow {
 }
 
 const TABLE = "artists"
-/** PostgREST encodes `.in()` into the URL — keep chunks well under the 414 limit. */
-const CHUNK = 500
+const CHUNK = IN_CHUNK
 /**
  * The by-name candidate window. Wide enough to cover the duplicate pile-ups
  * minted before the #161 write fix (worst observed: 16 rows for one name).
