@@ -97,8 +97,11 @@ export async function getOwnerToken(supabase: SupabaseClient): Promise<string> {
   return t.access_token
 }
 
-/** One Web API call as the Flipside account. Waits out short rate limits; never retries a spent quota. */
-export async function spotifyApi<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
+/**
+ * One Web API call as the Flipside account. Waits out short rate limits; never retries a spent quota.
+ * `until` (epoch ms): the call never waits or runs past it, so a caller's time budget holds (#349).
+ */
+export async function spotifyApi<T>(token: string, method: string, path: string, body?: unknown, until?: number): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     let res: Response
     try {
@@ -106,7 +109,7 @@ export async function spotifyApi<T>(token: string, method: string, path: string,
         method,
         headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
         body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(until === undefined ? TIMEOUT_MS : Math.max(1, Math.min(TIMEOUT_MS, until - Date.now()))),
       })
     } catch (err) {
       throw new SpotifyError("api", `${method} failed: ${err instanceof Error ? err.message : err}`)
@@ -116,7 +119,7 @@ export async function spotifyApi<T>(token: string, method: string, path: string,
     if (res.status === 429) {
       const wait = Number(res.headers.get("retry-after") ?? 1)
       if (text.includes("QUOTA_EXCEEDED")) throw new SpotifyError("busy", `quota exceeded, retry after ${wait}s`, 429)
-      if (attempt >= MAX_TRIES || !(wait <= MAX_WAIT_S)) throw new SpotifyError("busy", `rate limited, retry after ${wait}s`, 429)
+      if (attempt >= MAX_TRIES || !(wait <= MAX_WAIT_S) || (until !== undefined && Date.now() + wait * 1000 > until)) throw new SpotifyError("busy", `rate limited, retry after ${wait}s`, 429)
       await new Promise((r) => setTimeout(r, wait * 1000))
       continue
     }

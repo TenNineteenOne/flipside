@@ -43,13 +43,15 @@ export function pickMatch({ artistName, track }: Candidate, results: SearchTrack
 }
 
 /** The artist's songs on Spotify (its own first 10), or the hits for one title by them. */
-async function search(token: string, artistName: string, title?: string): Promise<SearchTrack[]> {
+async function search(token: string, artistName: string, until: number, title?: string): Promise<SearchTrack[]> {
   const clean = (s: string) => s.replace(/["\\]/g, " ").trim()
   const q = `${title === undefined ? "" : `track:"${clean(stripFeat(title))}" `}artist:"${clean(artistName)}"`
   const data = await spotifyApi<{ tracks?: { items?: (SearchTrack | null)[] } }>(
     token,
     "GET",
     `/search?${new URLSearchParams({ q, type: "track", limit: "10" })}`,
+    undefined,
+    until,
   )
   return (data.tracks?.items ?? []).filter((t) => t !== null)
 }
@@ -90,7 +92,7 @@ export async function resolveTrackIds(supabase: SupabaseClient, token: string, c
   const paced = async (artistName: string, title?: string) => {
     if (Date.now() > deadline) throw new Error(`searching took too long, ${searches} done`)
     if (searches++ > 0) await new Promise((r) => setTimeout(r, SEARCH_GAP_MS))
-    return search(token, artistName, title)
+    return search(token, artistName, deadline, title)
   }
   let failure: unknown
   try {
