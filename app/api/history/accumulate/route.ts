@@ -1,11 +1,8 @@
 import { apiError } from "@/lib/errors"
 import { createServiceClient } from "@/lib/supabase/server"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
-import { PULL_COOLDOWN_MS, pullHistory } from "@/lib/history/pull"
+import { pullHistory } from "@/lib/history/pull"
 import { sourceErrorText } from "@/lib/history/source-status"
-import { decryptUsername } from "@/lib/crypto/username"
-import { claimCooldown } from "@/lib/cooldown"
-import { after } from "next/server"
 
 /** The slow half of a pull runs after the response. */
 export const maxDuration = 300
@@ -41,36 +38,19 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
   }
   if (!user) return apiError("User not found", 401)
 
+  const label = source === "lastfm" ? "Last.fm" : "stats.fm"
   const storedUsername = source === "lastfm" ? user.lastfm_username : user.statsfm_username
-  const cooldownField = source === "lastfm" ? "last_accumulated_lastfm_at" : "last_accumulated_statsfm_at"
+  if (!storedUsername) return apiError(`No ${label} account connected`, 400)
 
-  if (!storedUsername) {
-    return apiError(`No ${source === "lastfm" ? "Last.fm" : "stats.fm"} account connected`, 400)
-  }
-
-  let username: string | null
-  try {
-    username = decryptUsername(storedUsername)
-  } catch (err) {
-    console.error(`[history/accumulate] ${source} decrypt failed userId=${userId} err="${err instanceof Error ? err.message : err}"`)
-    return apiError(`${source === "lastfm" ? "Last.fm" : "stats.fm"} sync failed. Check your username in Settings.`, 500)
-  }
-  if (!username) {
-    return apiError(`No ${source === "lastfm" ? "Last.fm" : "stats.fm"} account connected`, 400)
-  }
-
-  // Atomic claim BEFORE the sync, so a double-click can't run two syncs (and
-  // double-bump play_count). A failed pull shortens the wait to 1 minute rather
-  // than clearing it, so a bogus username can't loop outbound calls.
-  if ((await claimCooldown(supabase, userId, cooldownField, PULL_COOLDOWN_MS)) === "cooling") {
-    return apiError("Please wait before syncing again", 429)
-  }
-
-  const { finish, ...status } = await pullHistory(supabase, userId, source, username, storedUsername)
+  // The cooldown is claimed before the pull, so a double-click can't run two. A failed pull shortens the wait to
+  // 1 minute rather than clearing it, so a bogus username can't loop outbound calls.
+  const status = await pullHistory(supabase, userId, source, storedUsername, "sync")
+  if (status === "unreadable") return apiError(`${label} sync failed. Check your username in Settings.`, 500)
+  // "cooling" (a sync pull is never "pending").
+  if (typeof status === "string") return apiError("Please wait before syncing again", 429)
   if (status.error) {
-    return Response.json({ error: sourceErrorText(status.error, source === "lastfm" ? "Last.fm" : "stats.fm"), history: status }, { status: 502 })
+    return Response.json({ error: sourceErrorText(status.error, label), history: status }, { status: 502 })
   }
   if (!status.at) return apiError("Your username changed during the sync. The new one syncs by itself.", 409)
-  after(finish)
   return Response.json({ success: true, history: status })
 })
