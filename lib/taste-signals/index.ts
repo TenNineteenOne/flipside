@@ -1,16 +1,18 @@
 /**
  * What one Feed build knows about a person: where it starts, who it may show, and how hard "Less like this" cuts.
- * Terms are in CONTEXT.md. start.ts has the starting artists and gate.ts the hide rules; this file has the reads they
+ * Terms are in CONTEXT.md. start.ts has the starting artists, gate.ts the hide rules and pass-cut.ts "Less like this";
+ * this file has the reads they
  * share. It covers the reads of a build only: the routes write the signals, and the pages read their own columns.
  * Server only.
  *
  * The results recorded in taste-signals.check.ts are the behaviour to keep.
  */
 import "server-only"
-import { loadListenedGenres, type ListenedGenres } from "@/lib/recommendation/far-picks"
-import { loadPassCut, type PassCut } from "@/lib/recommendation/pass-cut"
+import type { ListenedGenres } from "@/lib/recommendation/far-picks"
+import { readAllRows } from "@/lib/supabase/read-all-rows"
 import type { createServiceClient } from "@/lib/supabase/server"
 import { loadGate, preloadExclusionRows, type Gate, type GateRun } from "./gate"
+import { loadPassCut, type PassCut } from "./pass-cut"
 import { readStart, type Start } from "./start"
 
 export type { Pool } from "./gate"
@@ -41,6 +43,26 @@ export function readTasteSignals(supabase: ReturnType<typeof createServiceClient
       return loadGate(supabase, userId, { ...run, picks, favourites }, undefined, rows)
     },
     passCut: () => (cut ??= loadPassCut(supabase, userId, rows)),
-    touchedGenres: () => loadListenedGenres(supabase, userId),
+    touchedGenres: () => readTouchedGenres(supabase, userId),
   }
+}
+
+/**
+ * Listened artists with their genres (via the `artists` roster), for the far pool's touched-anchor and top-anchor
+ * guardrails. A failed read degrades to the rows read so far (readAllRows logs it).
+ */
+async function readTouchedGenres(supabase: ReturnType<typeof createServiceClient>, userId: string): Promise<ListenedGenres[]> {
+  type Genres = { genres: string[] | null }
+  // Many-to-one embeds come back as an object; the untyped client infers an array.
+  const { data } = await readAllRows<{ id: string; play_count: number | null; artists: Genres | Genres[] | null }>(() =>
+    supabase
+      .from("listened_artists")
+      .select("id, play_count, artists(genres)")
+      .eq("user_id", userId)
+      .not("artist_id", "is", null),
+  )
+  return data.map((r) => {
+    const a = Array.isArray(r.artists) ? r.artists[0] : r.artists
+    return { play_count: r.play_count ?? 0, genres: a?.genres ?? [] }
+  })
 }

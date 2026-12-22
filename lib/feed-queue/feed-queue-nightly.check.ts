@@ -8,7 +8,7 @@ import { admin, call, cleanup, countingClient, kit, newUser, recorded, rowsOf, s
 import { GET as nightly } from "@/app/api/cron/recommendations/route"
 import { getHistoryPage } from "@/lib/history/query"
 import { loadStats } from "@/app/(app)/stats/stats-data"
-import { loadPassCut } from "@/lib/recommendation/pass-cut"
+import { loadPassCut } from "@/lib/taste-signals/pass-cut"
 import { preloadExclusionRows } from "@/lib/taste-signals/gate"
 
 const rec = (name: string, actual: unknown) => recorded("feed-queue-nightly", name, actual)

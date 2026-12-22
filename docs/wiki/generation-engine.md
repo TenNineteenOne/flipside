@@ -1,6 +1,6 @@
 ---
 title: Generation Engine (Feed)
-updated: 2026-12-21
+updated: 2026-12-22
 related: [[music-providers]], [[external-apis]], [[genre-system]], [[data-model]]
 ---
 
@@ -114,7 +114,7 @@ far pool (step 10; always on).
    with popularity > 50), where `k` comes from
    `users.fame_level` via `fameToEngine` (`lib/settings/fame.ts`). One scorer ranks the primary
    pool, the backfill reserve and the secondary pass. See [[settings-and-discovery]].
-   **"Less like this"** (`pass-cut.ts`, #247) then lowers the score of artists on the Last.fm similar
+   **"Less like this"** (`lib/taste-signals/pass-cut.ts`, #247) then lowers the score of artists on the Last.fm similar
    list of someone the user passed on: 30% for one such artist, 50% for two, 65% for three or more.
    It also applies to the far and adjacent picks (step 10). Genre plays no part, and nothing is blocked:
    with few other candidates, similar artists still show. A pass counts fully for 30 days, half until
@@ -213,12 +213,12 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | Module | Purpose |
 |---|---|
 | `engine.ts` | the orchestrator above (fan-out, scoring, bleed, tiers, `finish()`) |
-| `lib/taste-signals/` | `readTasteSignals`: all a build reads about a person (start, gate, pass cut, genres played), with the hide lists, picks and favourites read once and shared by its soften runs. One object per build, never kept longer (#288). `start.ts` and `gate.ts` are its parts. |
+| `lib/taste-signals/` | `readTasteSignals`: all a build reads about a person (start, gate, pass cut, genres played), with the hide lists, picks and favourites read once and shared by its soften runs. One object per build, never kept longer (#288). `start.ts`, `gate.ts` and `pass-cut.ts` are its parts; the far pool's genres-played read sits in `index.ts`. |
 | `lib/taste-signals/start.ts` | `readStart`: the starting artists of a build, with all picks, favourites and genres; `curatedArtists(passed)`: five for someone with too little to start from, without the passed ones (refilled from the rest of the draw) |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
 | `lib/taste-signals/gate.ts` | the one "never show this artist" policy: `loadGate(supabase, userId, { playThreshold, starting, picks, favourites })` gives `(artist, pool) => reason or null`. Every read is keyset-paged on `id` (`readAllRows` in `lib/supabase/read-all-rows.ts`, #175 R8); any failed read, a mid-read page error included, fails the build |
 | `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). The only code that touches them, apart from `rpc_record_feedback_v2`, the "playlist is out of date" reads of `feed_artist_ids` (`lib/playlist/state.ts`, the weekly playlist job) and the manual script `scripts/backfill-artist-genres.ts`. ESLint refuses the table's name anywhere else in the app |
-| `pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247) |
+| `lib/taste-signals/pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247); `withCut`/`withoutCut` for scoring |
 | `preview-store.ts` | `PreviewStore`: the ONLY code touching `artist_tracks_cache` — confirm read (`rehydrate`), display read, outcome collector, tracks-route read/refresh/write; one 24h TTL; poisoning guard on tracks-route writes (collector writes satisfy it by construction, #175 E4a) |
 | `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157), 429 backoff |
 | `resolve-pools.ts` | blocking (36) / secondary (54) split; latency knobs |
@@ -226,7 +226,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `cluster-cap.ts` | 25% per-genre diversity cap |
 | `score.ts` | the pure scoring: `tierMultiplier` (`k^popularity`), `makeScorer` (one build's scorer: tier + relevance, underground, pass cut, `played` label), `bleedScore` (far and adjacent picks) |
 | `window.ts` | weekly-stable seeds: `cacheWindowSeed`, `seededShuffle`, `sampleLikes`; and the plain `shuffle` |
-| `far-picks.ts` | the always-on far pool: outside-anchor + leftfield tag pickers, `fetchFarNames` (≤8 tag lookups), `loadListenedGenres` |
+| `far-picks.ts` | the always-on far pool: outside-anchor + leftfield tag pickers, `fetchFarNames` (≤8 tag lookups); its genres played come from `TasteSignals.touchedGenres()` |
 | `gen-timing.ts` (+ `lib/metrics/api-call-counter.ts`) | instrumentation (`[gen-timing]` logs; `far=` far fetch wall-clock (so far, on a timeout) and `farWait=` bleed-step start until the far pool was ready or the wait budget ran out (`farTimeout=1`); `bleedTimeout=1` when the adjacent pool missed the same budget) |
 
 Outside this folder: Last.fm calls go through `lib/lastfm` (one adapter), name → uuid

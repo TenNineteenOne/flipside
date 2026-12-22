@@ -1,7 +1,7 @@
 /** How an artist scores: popularity tier, seed relevance, the underground and pass cuts. Pure, no network. */
 import type { Artist } from '@/lib/music-provider/types'
 import type { ScoredArtist } from './types'
-import { withCut, type PassCut } from './pass-cut'
+import { withCut, type PassCut } from '@/lib/taste-signals/pass-cut'
 
 /** Soft penalty applied to candidates whose popularity > 50. */
 const ADVENTUROUS_MAINSTREAM_PENALTY = 0.08

@@ -19,7 +19,7 @@ import { shuffle } from './window'
 import { applyClusterCap, CLUSTER_CAP_PCT } from './cluster-cap'
 import { splitResolvePools } from './resolve-pools'
 import { fetchFarNames, type FarName } from './far-picks'
-import { withoutCut, type PassCut } from './pass-cut'
+import { withoutCut, type PassCut } from '@/lib/taste-signals/pass-cut'
 import { bleedScore, makeScorer } from './score'
 import { withinBudget } from '@/lib/within-budget'
 
