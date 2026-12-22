@@ -28,4 +28,12 @@ describe("postPlaylistSend", () => {
     expect(await s.run()).toBeNull()
     expect(s.deps.toast.error).toHaveBeenCalledWith("Couldn't update your playlist. Try again.")
   })
+
+  it("a 401 (session gone) signs in, with no raw \"Unauthorized\" toast", async () => {
+    const s = send(answer(401, { error: "Unauthorized" }))
+    expect(await s.run()).toBeNull()
+    expect(s.deps.signIn).toHaveBeenCalledTimes(1)
+    expect(s.deps.toast.error).not.toHaveBeenCalled()
+    expect(s.refused).not.toHaveBeenCalled()
+  })
 })

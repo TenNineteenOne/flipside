@@ -21,10 +21,14 @@ export interface PlaylistSendDeps {
  * the user why (an error toast, or sign-in for a 401). `body` is also passed for a refused answer, so the
  * caller can read `updatesLeft`. Never throws.
  */
-export async function postPlaylistSend({ fetchImpl = fetch, toast }: PlaylistSendDeps, refused?: (body: PlaylistSendBody) => void): Promise<PlaylistSendBody | null> {
+export async function postPlaylistSend({ fetchImpl = fetch, toast, signIn }: PlaylistSendDeps, refused?: (body: PlaylistSendBody) => void): Promise<PlaylistSendBody | null> {
   try {
     // The route waits for a Feed that is still filling, then searches Spotify; it stops at 180s.
     const res = await fetchImpl("/api/playlist/send", { method: "POST", signal: AbortSignal.timeout(185_000) })
+    if (res.status === 401) {
+      signIn()
+      return null
+    }
     const data = (await res.json().catch(() => ({}))) as PlaylistSendBody
     if (res.ok && data.playlistUrl) return data
     refused?.(data)
