@@ -37,7 +37,7 @@ describe("feedback: optimistic before queue", () => {
     calls[0].resolve(true)
     await flush()
     expect(calls).toHaveLength(2)
-    expect(calls[1].url).toBe("/api/feedback/a")
+    expect(calls[1].url).toBe("/api/feedback/a?signal=thumbs_up") // names what the device showed
     expect(calls[1].init?.method).toBe("DELETE")
     calls[1].resolve(true)
     expect(await Promise.all([t1, t2])).toEqual([true, true])
@@ -137,14 +137,14 @@ describe("feedback: restore (feed undo)", () => {
   }
 
   it.each([
-    ["thumbs_up", undefined, ["DELETE /api/feedback/a", "DELETE /api/dismiss/a"]],
-    ["thumbs_down", undefined, ["DELETE /api/feedback/a", "DELETE /api/dismiss/a"]],
+    ["thumbs_up", undefined, ["DELETE /api/feedback/a?signal=thumbs_up", "DELETE /api/dismiss/a"]],
+    ["thumbs_down", undefined, ["DELETE /api/feedback/a?signal=thumbs_down", "DELETE /api/dismiss/a"]],
     ["skip", undefined, ["DELETE /api/dismiss/a"]],
     ["thumbs_down", "thumbs_up", ["POST /api/feedback thumbs_up"]],
     ["thumbs_up", "thumbs_down", ["POST /api/feedback thumbs_down"]],
     ["skip", "thumbs_up", ["DELETE /api/dismiss/a", "POST /api/feedback thumbs_up"]],
     ["skip", "thumbs_down", ["DELETE /api/dismiss/a", "POST /api/feedback thumbs_down"]],
-    ["thumbs_up", "skip", ["DELETE /api/feedback/a"]],
+    ["thumbs_up", "skip", ["DELETE /api/feedback/a?signal=thumbs_up"]],
     [undefined, "thumbs_up", ["POST /api/feedback thumbs_up"]],
     [undefined, "skip", ["POST /api/feedback skip"]],
     ["thumbs_down", "thumbs_down", []],
@@ -166,7 +166,7 @@ describe("feedback: restore (feed undo)", () => {
     expect(sig()).toBeUndefined()
     const last = c.setSignal("a", "thumbs_up")
     expect(sig()).toBe("thumbs_up")
-    expect(await drain(calls)).toEqual(["POST /api/feedback thumbs_down", "DELETE /api/feedback/a", "DELETE /api/dismiss/a", "POST /api/feedback thumbs_up"])
+    expect(await drain(calls)).toEqual(["POST /api/feedback thumbs_down", "DELETE /api/feedback/a?signal=thumbs_down", "DELETE /api/dismiss/a", "POST /api/feedback thumbs_up"])
     await last
     expect(sig()).toBe("thumbs_up")
   })
@@ -230,7 +230,7 @@ describe("feedback: restore (feed undo)", () => {
     c.setSignal("a", "skip")
     c.setSignal("a", "thumbs_up")
     c.restore("a", "skip")
-    expect((await drain(calls)).slice(2)).toEqual(["DELETE /api/feedback/a"])
+    expect((await drain(calls)).slice(2)).toEqual(["DELETE /api/feedback/a?signal=thumbs_up"])
   })
 
   it("saved artist (markSeen): undo of a Like only removes the feedback, seen stays as the save left it", async () => {
@@ -239,7 +239,7 @@ describe("feedback: restore (feed undo)", () => {
     c.setSignal("a", "thumbs_up")
     c.restore("a", undefined)
     expect(sig()).toBeUndefined()
-    expect(await drain(calls)).toEqual(["POST /api/feedback thumbs_up", "DELETE /api/feedback/a"])
+    expect(await drain(calls)).toEqual(["POST /api/feedback thumbs_up", "DELETE /api/feedback/a?signal=thumbs_up"])
   })
 
   it("un-liked artist (seen already stamped): undo of a later Like only removes the feedback", async () => {
@@ -249,7 +249,16 @@ describe("feedback: restore (feed undo)", () => {
     await drain(calls)
     c.setSignal("a", "thumbs_down")
     c.restore("a", undefined)
-    expect((await drain(calls)).slice(2)).toEqual(["POST /api/feedback thumbs_down", "DELETE /api/feedback/a"])
+    expect((await drain(calls)).slice(2)).toEqual(["POST /api/feedback thumbs_down", "DELETE /api/feedback/a?signal=thumbs_down"])
+  })
+
+  it("Like, un-like, Like, Undo before the un-like answers: only the feedback goes, seen was stamped by the first Like", async () => {
+    const { c, calls } = feedback()
+    c.setSignal("a", "thumbs_up")
+    c.setSignal("a", "thumbs_up") // un-like, still in flight
+    c.setSignal("a", "thumbs_up")
+    c.restore("a", undefined)
+    expect((await drain(calls)).slice(3)).toEqual(["DELETE /api/feedback/a?signal=thumbs_up"])
   })
 
   it("a failed un-like does not count as seen-before; neither does a card whose dismissal was undone", async () => {
@@ -266,7 +275,7 @@ describe("feedback: restore (feed undo)", () => {
     calls[2].resolve(false)
     await flush()
     c.restore("a", undefined)
-    expect((await drain(calls)).slice(3)).toEqual(["DELETE /api/feedback/a", "DELETE /api/dismiss/a"])
+    expect((await drain(calls)).slice(3)).toEqual(["DELETE /api/feedback/a?signal=thumbs_up", "DELETE /api/dismiss/a"])
   })
 
   it("skip → thumbs: once the DELETE succeeded, a failed POST still counts as undone (no rollback, no toast)", async () => {

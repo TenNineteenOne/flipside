@@ -195,7 +195,7 @@ describe("save", () => {
     await flush()
     f.net.calls[2].resolve(true)
     await flush()
-    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/saves", "POST /api/feedback", "DELETE /api/feedback/a"])
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/saves", "POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up"])
   })
 
   it("Save, Like, Undo before the save answers: Undo only removes the like (the save stamps seen_at)", async () => {
@@ -205,7 +205,7 @@ describe("save", () => {
     f.judge("a", "thumbs_up")
     f.c.undoLast()
     for (let i = 0; i < 6; i++) { await flush(); f.net.calls.forEach((x) => x.resolve(true)) }
-    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/saves", "POST /api/feedback", "DELETE /api/feedback/a"])
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/saves", "POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up"])
   })
 
   it("without a save, Undo of a Like also clears seen_at (DELETE dismiss)", async () => {
@@ -217,7 +217,7 @@ describe("save", () => {
     await flush()
     f.net.calls[1].resolve(true)
     await flush()
-    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/feedback", "DELETE /api/feedback/a", "DELETE /api/dismiss/a"])
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up", "DELETE /api/dismiss/a"])
   })
 
   it("a failed save drops its toast and marks nothing seen", async () => {

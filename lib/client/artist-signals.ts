@@ -111,9 +111,13 @@ export const DEFAULT_FEEDBACK_MESSAGES = {
   saveFailed: "Couldn't save feedback. Try again.",
 } as const
 
-/** Build the DELETE URL for an undo operation. */
-export function buildFeedbackDeleteUrl(artistId: string): string {
-  return `/api/feedback/${encodeURIComponent(artistId)}`
+/**
+ * Build the DELETE URL for an undo operation. `shown` is the verdict the device was showing: the
+ * server deletes only while it still holds that one, so a device with an out-of-date screen can't
+ * delete a newer verdict from another device. Without it (History) the verdict goes whatever it is.
+ */
+export function buildFeedbackDeleteUrl(artistId: string, shown?: Signal): string {
+  return `/api/feedback/${encodeURIComponent(artistId)}${shown ? `?signal=${shown}` : ""}`
 }
 
 /**
@@ -237,7 +241,7 @@ export function createArtistFeedback({
     async setSignal(artistId, signal) {
       if (classifyFeedbackOp(signal, store.get(artistId)) === "delete") {
         const ok = await store.optimistic(artistId, undefined, async () => {
-          await del(buildFeedbackDeleteUrl(artistId))
+          await del(buildFeedbackDeleteUrl(artistId, "thumbs_up"))
           seenBefore.add(artistId)
         })
         if (!ok) toast.error(undoFailed)
@@ -256,22 +260,26 @@ export function createArtistFeedback({
     async restore(artistId, previous) {
       const current = store.get(artistId)
       if (current === previous) return true
-      const steps: Array<() => Promise<void>> =
-        previous === undefined
+      // Chosen when the job runs, not at the tap: what the earlier queued requests (an un-like) leave
+      // stamped is only known once they have answered.
+      const steps = (): Array<() => Promise<void>> => {
+        const delFeedback = () => del(buildFeedbackDeleteUrl(artistId, current))
+        return previous === undefined
           ? current === "skip"
             ? [() => undismiss(artistId)]
             : seenBefore.has(artistId)
-              ? [() => del(buildFeedbackDeleteUrl(artistId))]
-              : [() => del(buildFeedbackDeleteUrl(artistId)), () => undismiss(artistId).catch(() => {})]
+              ? [delFeedback]
+              : [delFeedback, () => undismiss(artistId).catch(() => {})]
           : current === "skip"
             ? [() => undismiss(artistId), () => post(artistId, previous).catch(() => {})]
             : previous === "skip" && current !== undefined
               ? underSkip.has(artistId)
                 ? underSkip.get(artistId) === current ? [] : [() => post(artistId, underSkip.get(artistId)!)]
-                : [() => del(buildFeedbackDeleteUrl(artistId))]
+                : [delFeedback]
               : [() => post(artistId, previous)]
+      }
       const ok = await store.optimistic(artistId, previous, async () => {
-        for (const s of steps) await s()
+        for (const s of steps()) await s()
       })
       if (!ok) toast.error(undoFailed)
       return ok
