@@ -389,6 +389,23 @@ describe("races between builds and the person", () => {
     rec("race: weekly job during a visit", { afterJob, like, rowAfterLike: (await rowsOf(u)).o1, firstCards: feed.recommendations.slice(0, 3).map((c) => c.name.slice(u.tag.length + 1)), list: await listOf(u) })
   })
 
+  it("#352: a weekly build that ends after the person pressed Regenerate leaves the list that Regenerate made", async () => {
+    const u = await world(12)
+    let regenerated: string[] | null = null
+    // The weekly build is full and about to replace the queue; meanwhile a Regenerate finishes and its list is saved by a visit.
+    kit.before({ table: "recommendation_cache", method: "HEAD" }, async () => {
+      offer(u, "m", 12)
+      await cooldownOff(u)
+      expect((await post("?replace=true")).status).toBe(200)
+      await kit.runBackground()
+      await call(readFeed, "GET", "/api/recommendations")
+      regenerated = await listOf(u)
+    })
+    await call(weeklyFeed, "GET", "/api/cron/weekly-feed")
+    expect(regenerated).not.toBeNull()
+    expect(await listOf(u)).toEqual(regenerated)
+  })
+
   it("D11: a build running during a genre change writes old-genre cards, and the change wipes nothing", async () => {
     const u = await world(8, { fields: { selected_genres: ["rock"] } })
     kit.before({ table: "recommendation_cache", method: "POST" }, async () => void (await call(settings, "PATCH", "/api/settings", { selectedGenres: ["jazz"] })))

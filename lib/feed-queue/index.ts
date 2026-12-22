@@ -264,11 +264,21 @@ export class FeedQueue {
     }
   }
 
-  /** The weekly job, once the whole build is in: replace only if it left enough. False: the old queue stays. */
+  /**
+   * The weekly job, once the whole build is in: replace only if it left enough. False: the old queue stays.
+   * If another build began since (Regenerate, Generate), it already set the old queue aside and the person may be
+   * looking at its list: the new rows join it and the list is not reset.
+   */
   async replaceIfFull(since: number): Promise<boolean> {
     const full = await this.isFullBuild(since)
-    if (full) await this.replaceNow(since)
+    if (full && !(await this.builtSince(since))) await this.replaceNow(since)
     return full
+  }
+
+  /** Did a build stamp the user after `since`? A failed read says no, as the job did before. */
+  private async builtSince(since: number): Promise<boolean> {
+    const { data } = await this.supabase.from("users").select("last_generated_at").eq("id", this.userId).maybeSingle()
+    return !!data?.last_generated_at && Date.parse(data.last_generated_at) > since
   }
 
   /**
