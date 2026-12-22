@@ -1302,6 +1302,30 @@ describe("buildRecommendations — adjacent bleed resolve (perf)", () => {
   })
 })
 
+describe("buildRecommendations — full-pick secondary resolve (perf)", () => {
+  it("runs on 2 workers, so it leaves the Last.fm gate to the blocking resolves", async () => {
+    seed({ users: [{ id: "u1", selected_genres: [] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 60 }, (_, i) => `Base${i}`)))
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const orig = PlayableCandidates.prototype.resolve
+    const secondary: unknown[] = []
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
+      this: InstanceType<typeof PlayableCandidates>,
+      names,
+      o = {},
+    ) {
+      if (names.includes("Base0")) secondary.push(o.concurrency) // tail-first: the first refs are secondary
+      return orig.call(this, names, o)
+    })
+
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+
+    expect(result.count).toBeGreaterThan(0)
+    expect(secondary).toEqual([2])
+  })
+})
+
 describe("buildRecommendations — exclusion rows read once per build (perf)", () => {
   it("a softened build reads listened rows once and still applies each run's threshold", async () => {
     const heard = Array.from({ length: 12 }, (_, i) => `Heard${i}`)

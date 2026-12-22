@@ -35,10 +35,16 @@ export const FAR_WAIT_BUDGET_MS = 1500
  * Resolver workers for the blocking resolves (primary, bleed, far). Every
  * lookup is a Last.fm getInfo behind the shared Last.fm gate (12 in flight,
  * 20/s, 200 burst — lib/lastfm/limit.ts), the one pacing control. A Last.fm
- * throttle surfaces as a getInfo failure (uncached, name dropped). The
- * background secondary resolve keeps the resolver default (4 workers).
+ * throttle surfaces as a getInfo failure (uncached, name dropped).
  */
 const RESOLVE_CONCURRENCY = 6
+/**
+ * The full-pick secondary resolve runs alongside the blocking bleed and far
+ * resolves but is needed only in `runSecondary`. Two workers with no pause
+ * keep it about as gentle as the old 4 workers with a 200 ms pause, so it
+ * takes 2 of the gate's 12 slots, not 4, and the bleed keeps its budget.
+ */
+const SECONDARY_CONCURRENCY = 2
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
 
@@ -699,7 +705,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // The secondary resolve starts once the run has a pick (a zero-top run never
   // pays for it), so it doesn't compete with the primary resolve for the
   // Last.fm gate. A full pick only needs it in `runSecondary` (from `after()`),
-  // so it runs at the resolver default (4 workers). A short pick needs it sooner (the
+  // so it runs gently (SECONDARY_CONCURRENCY). A short pick needs it sooner (the
   // feed is thin, and one under the first batch even awaits it below), so it
   // gets the blocking tuning and overlaps the bleed wait. Gated + rehydrated by the same pipeline, so the
   // backfill reserve and the secondary tier both arrive filtered and warm.
@@ -708,7 +714,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     ? null
     : candidates.resolve(secondaryNames, {
         keep: (a) => feedKeeps(a, 'similar'),
-        ...(short ? { concurrency: RESOLVE_CONCURRENCY } : {}),
+        concurrency: short ? RESOLVE_CONCURRENCY : SECONDARY_CONCURRENCY,
       }).catch((err): Awaited<ReturnType<typeof candidates.resolve>> => {
         // A failed secondary resolve must neither go unhandled (a zero-top run never awaits it) nor
         // take the cards already confirmed down with it (#284).
