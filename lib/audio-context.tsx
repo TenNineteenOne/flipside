@@ -12,7 +12,7 @@ export interface PlayingArtist {
   color?: string | null
 }
 
-interface AudioState {
+export interface AudioState {
   currentTrack: Track | null
   /** The `id` play() was given with the loaded track; null when nothing is loaded. */
   artistId: string | null
@@ -74,17 +74,125 @@ export function createThrottle(report: () => void, ms: number) {
   return { tick, cancel }
 }
 
+export interface PlayerDeps {
+  /** Builds the one audio element. Called by the first play(), which is a tap, so a phone lets the element play on. */
+  create: () => HTMLAudioElement
+  set: (update: (prev: AudioState) => AudioState) => void
+  setProgress: (p: number) => void
+  error: (message: string) => void
+}
+
+export interface Player {
+  play(track: Track, artist: PlayingArtist): void
+  pause(): void
+  resume(): void
+  stop(): void
+  /** Leaving the app: stop the sound, release the element. */
+  dispose(): void
+}
+
+const IDLE: AudioState = { currentTrack: null, artistId: null, artistName: "", artistImageUrl: null, artistColor: null, isPlaying: false }
+
+/**
+ * The player, framework-free: ONE audio element for every track, its `src` swapped. A phone allows
+ * play() outside a tap (a card scrolling into view hands the music over) only on an element that a
+ * tap has already played, so a `new Audio()` per card could go silent there (#342, unverified on iOS).
+ */
+export function createPlayer({ create, set, setProgress, error }: PlayerDeps): Player {
+  let audio: HTMLAudioElement | null = null
+  // A track is loaded (play() until stop()): only then do the element's events mean anything.
+  let loaded = false
+  let playId = 0
+  const throttle = createThrottle(() => {
+    const dur = audio?.duration
+    if (!audio || !loaded || !dur || isNaN(dur)) return
+    setProgress(Math.max(0, Math.min(1, audio.currentTime / dur)))
+  }, 250)
+  // System pauses (phone call, headphones unplugged, lock-screen button) never go through pause().
+  // Same-value updates keep `prev` so useAudio() consumers don't re-render.
+  const setPlaying = (isPlaying: boolean) => {
+    if (loaded) set((prev) => (prev.isPlaying === isPlaying ? prev : { ...prev, isPlaying }))
+  }
+  const element = () => {
+    if (audio) return audio
+    const el = (audio = create())
+    el.ontimeupdate = () => { if (loaded) throttle.tick() }
+    el.onended = () => {
+      if (!loaded) return
+      throttle.cancel()
+      setProgress(0) // the button is Play again: a full bar beside it read as still at the end
+      setPlaying(false)
+    }
+    el.onerror = () => {
+      if (!loaded) return
+      setPlaying(false)
+      error("Couldn't play this preview")
+    }
+    el.onpause = () => setPlaying(false)
+    el.onplaying = () => setPlaying(true)
+    return el
+  }
+  // An empty src would fire an error event; no src attribute and load() just empties the element.
+  const empty = (el: HTMLAudioElement) => {
+    el.pause()
+    el.removeAttribute("src")
+    el.load()
+  }
+
+  return {
+    play(track, artist) {
+      if (!track.previewUrl) return
+      const el = element()
+      const id = ++playId
+      throttle.cancel()
+      loaded = true
+      el.src = track.previewUrl
+      // play() can reject (e.g. expired preview URL) after isPlaying is set below: roll it back,
+      // unless a newer play()/stop() has taken over the element by then.
+      el.play().catch(() => {
+        if (id === playId) setPlaying(false)
+      })
+      setProgress(0)
+      set(() => ({ currentTrack: track, artistId: artist.id, artistName: artist.name, artistImageUrl: artist.imageUrl, artistColor: artist.color ?? null, isPlaying: true }))
+    },
+
+    pause() {
+      audio?.pause()
+      set((prev) => ({ ...prev, isPlaying: false }))
+    },
+
+    resume() {
+      const el = audio
+      if (!el || !loaded) return
+      const id = playId
+      if (el.error) el.load() // a failed load never plays again without one (retry after going offline)
+      el.play().catch(() => {
+        if (id === playId) setPlaying(false)
+      })
+      set((prev) => ({ ...prev, isPlaying: true }))
+    },
+
+    stop() {
+      throttle.cancel()
+      loaded = false
+      playId++
+      if (audio) empty(audio)
+      setProgress(0)
+      set(() => IDLE)
+    },
+
+    dispose() {
+      throttle.cancel()
+      loaded = false
+      playId++
+      if (audio) empty(audio)
+      audio = null
+    },
+  }
+}
+
 export function AudioProvider({ children }: { children: ReactNode }) {
-  const audioRef = useRef<HTMLAudioElement | null>(null)
-  const throttleRef = useRef<ReturnType<typeof createThrottle> | null>(null)
-  const [state, setState] = useState<AudioState>({
-    currentTrack: null,
-    artistId: null,
-    artistName: "",
-    artistImageUrl: null,
-    artistColor: null,
-    isPlaying: false,
-  })
+  const [state, setState] = useState<AudioState>(IDLE)
   const progressRef = useRef(0)
   const listenersRef = useRef(new Set<() => void>())
   const setProgress = useCallback((p: number) => {
@@ -97,101 +205,10 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     get: () => progressRef.current,
   }), [])
 
-  const play = useCallback((track: Track, artist: PlayingArtist) => {
-    if (!track.previewUrl) return
-
-    throttleRef.current?.cancel()
-    if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current.src = ""
-    }
-
-    const audio = new Audio(track.previewUrl)
-    audioRef.current = audio
-
-    // Every handler ignores an element a newer play()/stop() has superseded (its pause and
-    // src reset still fire events), so it never writes progress or state for the new track.
-    const throttle = createThrottle(() => {
-      if (audioRef.current !== audio) return
-      const dur = audio.duration
-      if (!dur || isNaN(dur)) return
-      setProgress(Math.max(0, Math.min(1, audio.currentTime / dur)))
-    }, 250)
-    throttleRef.current = throttle
-    audio.ontimeupdate = () => {
-      if (audioRef.current === audio) throttle.tick()
-    }
-
-    // play() can reject (e.g. expired preview URL) after we've already set
-    // isPlaying: true below — roll the state back rather than leaving a ghost
-    // "playing" MiniPlayer. Guard against a newer play()/stop() call having
-    // superseded this audio element by the time the rejection/error fires.
-    audio.play().catch(() => {
-      if (audioRef.current !== audio) return
-      setState(prev => ({ ...prev, isPlaying: false }))
-    })
-    audio.onended = () => {
-      if (audioRef.current !== audio) return
-      throttle.cancel()
-      setProgress(0) // the button is Play again: a full bar beside it read as still at the end
-      setState(prev => ({ ...prev, isPlaying: false }))
-    }
-    audio.onerror = () => {
-      if (audioRef.current !== audio) return
-      setState(prev => ({ ...prev, isPlaying: false }))
-      toast.error("Couldn't play this preview")
-    }
-    // System pauses (phone call, headphones unplugged, lock-screen button) never go through pause().
-    // Same-value updates keep `prev` so useAudio() consumers don't re-render.
-    const setPlaying = (isPlaying: boolean) => {
-      if (audioRef.current !== audio) return
-      setState(prev => (prev.isPlaying === isPlaying ? prev : { ...prev, isPlaying }))
-    }
-    audio.onpause = () => setPlaying(false)
-    audio.onplaying = () => setPlaying(true)
-
-    setProgress(0)
-    setState({ currentTrack: track, artistId: artist.id, artistName: artist.name, artistImageUrl: artist.imageUrl, artistColor: artist.color ?? null, isPlaying: true })
-  }, [setProgress])
-
-  const pause = useCallback(() => {
-    audioRef.current?.pause()
-    setState(prev => ({ ...prev, isPlaying: false }))
-  }, [])
-
-  const resume = useCallback(() => {
-    const audio = audioRef.current
-    if (!audio) return
-    if (audio.error) audio.load() // a failed load never plays again without one (retry after going offline)
-    audio.play().catch(() => {
-      if (audioRef.current !== audio) return
-      setState(prev => ({ ...prev, isPlaying: false }))
-    })
-    setState(prev => ({ ...prev, isPlaying: true }))
-  }, [])
-
-  const stop = useCallback(() => {
-    throttleRef.current?.cancel()
-    const audio = audioRef.current
-    audioRef.current = null
-    if (audio) {
-      audio.pause()
-      audio.src = ""
-    }
-    setProgress(0)
-    setState({ currentTrack: null, artistId: null, artistName: "", artistImageUrl: null, artistColor: null, isPlaying: false })
-  }, [setProgress])
-
-  useEffect(() => {
-    return () => {
-      throttleRef.current?.cancel()
-      if (audioRef.current) {
-        audioRef.current.pause()
-        audioRef.current.src = ""
-        audioRef.current = null
-      }
-    }
-  }, [])
+  const playerRef = useRef<Player | null>(null)
+  const player = (playerRef.current ??= createPlayer({ create: () => new Audio(), set: setState, setProgress, error: (m) => { toast.error(m) } }))
+  useEffect(() => () => player.dispose(), [player])
+  const { play, pause, resume, stop } = player
 
   const value = useMemo(() => ({ ...state, play, pause, resume, stop }), [state, play, pause, resume, stop])
 

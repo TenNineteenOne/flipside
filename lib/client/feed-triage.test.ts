@@ -195,7 +195,17 @@ describe("save", () => {
     await flush()
     f.net.calls[2].resolve(true)
     await flush()
-    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/saves", "POST /api/feedback", "DELETE /api/feedback/a"])
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/saves", "POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up"])
+  })
+
+  it("Save, Like, Undo before the save answers: Undo only removes the like (the save stamps seen_at)", async () => {
+    const f = feed()
+    f.c.save(f.input(), artist("a"))
+    f.tick(1000)
+    f.judge("a", "thumbs_up")
+    f.c.undoLast()
+    for (let i = 0; i < 6; i++) { await flush(); f.net.calls.forEach((x) => x.resolve(true)) }
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/saves", "POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up"])
   })
 
   it("without a save, Undo of a Like also clears seen_at (DELETE dismiss)", async () => {
@@ -207,7 +217,7 @@ describe("save", () => {
     await flush()
     f.net.calls[1].resolve(true)
     await flush()
-    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/feedback", "DELETE /api/feedback/a", "DELETE /api/dismiss/a"])
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up", "DELETE /api/dismiss/a"])
   })
 
   it("a failed save drops its toast and marks nothing seen", async () => {
@@ -218,7 +228,27 @@ describe("save", () => {
     f.net.calls[0].resolve(false)
     await flush()
     expect(f.shown.size).toBe(0)
-    expect(markSeen).not.toHaveBeenCalled()
+    // The tap marked the artist seen and the failure took it back: a Like then Undo clears seen_at again.
+    expect(markSeen.mock.calls).toEqual([["a"], ["a", false]])
+  })
+
+  it("Like, un-like, Save (fails), Like, Undo: the failed save leaves the mark the un-like set", async () => {
+    const f = feed()
+    f.judge("a", "thumbs_up")
+    f.tick(1000)
+    f.judge("a", "thumbs_up", true) // un-like: DELETE feedback, seen stays
+    const drain = async () => { for (let i = 0; i < 6; i++) { await flush(); f.net.calls.forEach((x) => x.resolve(true)) } }
+    await drain()
+    f.tick(1000)
+    f.c.save(f.input(), artist("a"))
+    await flush()
+    f.net.calls.at(-1)!.resolve(false) // the save fails
+    await flush()
+    f.tick(1000)
+    f.judge("a", "thumbs_up")
+    f.c.undoLast()
+    await drain()
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`).slice(-2)).toEqual(["POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up"])
   })
 
   it("an unsave says so and marks nothing seen", async () => {

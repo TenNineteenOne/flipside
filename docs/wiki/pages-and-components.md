@@ -313,10 +313,10 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
 
 ## Playback & "Open in platform"
 
-Single `HTMLAudioElement` in `AudioProvider`; only `previewUrl`-bearing tracks play. `useAudio()`
+Single `HTMLAudioElement`, made by the first `play()` (a tap) and reused for every track by swapping its `src` (`createPlayer` in `lib/audio-context.tsx`, so the Snap hand-over's `play()` from a scroll runs on an element a tap already played; unverified on a real iPhone, #342); only `previewUrl`-bearing tracks play. `useAudio()`
 (memoised) carries track, artist, `isPlaying` and the play/pause/resume/stop actions; playback
 progress is a separate store read with `useAudioProgress(active?)`, so the 250ms ticks re-render
-only the progress ring/bars (`PlayRing`, desktop `TrackBar`, mini-player; the floating pill subscribes only while open), not the feed tree. Ticks go through `createThrottle` (one report per 250ms plus a trailing one, so a pause's last position lands); every element handler ignores an element a newer `play()`/`stop()` superseded, and `stop()` clears the element's `src` and the throttle. The element's `pause` / `playing` events also set `isPlaying`, so a system pause or resume (phone call, headphones unplugged, lock-screen button) shows in the UI; a load error shows a "Couldn't play this preview" toast. The
+only the progress ring/bars (`PlayRing`, desktop `TrackBar`, mini-player; the floating pill subscribes only while open), not the feed tree. Ticks go through `createThrottle` (one report per 250ms plus a trailing one, so a pause's last position lands); the element's handlers act only while a track is loaded (`play()` until `stop()`), a `play()` that rejects after a newer one began is ignored, and `stop()` empties the element (`removeAttribute("src")` + `load()`, which fires no error event) and the throttle. The element's `pause` / `playing` events also set `isPlaying`, so a system pause or resume (phone call, headphones unplugged, lock-screen button) shows in the UI; a load error shows a "Couldn't play this preview" toast. The
 player is **source-agnostic** (`itunes`/`spotify`/`deezer`). "Open in {platform}" uses
 `lib/music-links.getArtistLink`:
 

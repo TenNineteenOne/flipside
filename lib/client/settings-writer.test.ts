@@ -29,6 +29,23 @@ describe("createSettingsWriter", () => {
     expect(w.store.get("seed:a")).toBe("A")
   })
 
+  it("a seed whose removal failed comes back where it was, not at the end of the list", async () => {
+    const log: string[] = []
+    const w = createSettingsWriter([["seed:a", "A"], ["seed:b", "B"], ["seed:c", "C"]])
+    const removed = w.set("seed:b", undefined, fail(log, "remove b"))
+    expect([...w.store.snapshot().keys()]).toEqual(["seed:a", "seed:c"])
+    expect((await removed)?.ok).toBe(false)
+    expect([...w.store.snapshot().keys()]).toEqual(["seed:a", "seed:b", "seed:c"])
+  })
+
+  it("a seed whose removal succeeded is forgotten: adding it again puts it at the end", async () => {
+    const log: string[] = []
+    const w = createSettingsWriter([["seed:a", "A"], ["seed:b", "B"], ["seed:c", "C"]])
+    await w.set("seed:a", undefined, ok(log, "remove a"))
+    await w.set("seed:a", "A", ok(log, "add a"))
+    expect([...w.store.snapshot().keys()]).toEqual(["seed:b", "seed:c", "seed:a"])
+  })
+
   it("saves of one key run in call order: a slow older save ends before the newer one starts (#349)", async () => {
     const log: string[] = []
     const w = createSettingsWriter()
@@ -92,7 +109,7 @@ describe("createSettingsWriter", () => {
   it("a seed artist present at the start comes back when its removal fails", async () => {
     const w = createSettingsWriter([["seed:a", "A"], ["seed:b", "B"]])
     await w.set("seed:a", undefined, async () => { throw new Error("500") })
-    expect([...w.store.snapshot()]).toEqual([["seed:b", "B"], ["seed:a", "A"]]) // back, at the end as before
+    expect([...w.store.snapshot()]).toEqual([["seed:a", "A"], ["seed:b", "B"]]) // back in its place
   })
 
   it("an older save's failure doesn't roll back a newer queued one; the newer one's outcome decides", async () => {
