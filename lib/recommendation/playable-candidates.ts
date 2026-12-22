@@ -99,9 +99,9 @@ export class PlayableCandidates {
     return { artists, stats }
   }
 
-  /** Confirm score-ordered items until `target` are playable; outcomes are collected for `flush`. */
-  confirm<T extends { artist: Artist }>(items: T[], target: number, enough = target): Promise<{ kept: T[]; confirmedCount: number }> {
-    return confirmToTarget(items, target, (artist) => this.confirmOne(artist), enough)
+  /** Confirm score-ordered items until `target` are playable; outcomes are collected for `flush`. Abort = no further waves. */
+  confirm<T extends { artist: Artist }>(items: T[], target: number, enough = target, signal?: AbortSignal): Promise<{ kept: T[]; confirmedCount: number }> {
+    return confirmToTarget(items, target, (artist) => this.confirmOne(artist), enough, undefined, signal)
   }
 
   /** Persist every outcome collected so far. Never throws. */

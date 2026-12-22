@@ -108,12 +108,13 @@ export async function confirmToTarget<T extends { artist: Artist }>(
   confirm: (artist: Artist) => Promise<Track[]>,
   enough = target,
   batchSize = 8,
+  signal?: AbortSignal,
 ): Promise<{ kept: T[]; confirmedCount: number }> {
   const kept: T[] = []
   let confirmedCount = 0
   let i = 0
 
-  while (i < items.length && kept.length < enough) {
+  while (i < items.length && kept.length < enough && !signal?.aborted) {
     const need = target - kept.length
     const wave = items.slice(i, i + Math.min(batchSize, need))
     i += wave.length

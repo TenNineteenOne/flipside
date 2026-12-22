@@ -8,6 +8,8 @@ export const maxDuration = 300
 
 /** No new user is started after this; one regeneration must fit in what is left of maxDuration. */
 const START_BUDGET_MS = 150_000
+/** A user's background build is stopped by here (counted from the run's start; its abort comes 10 s earlier), leaving 30 s of maxDuration for the replacement, colours and stamp. */
+const FINISH_BY_MS = 270_000
 /** The last of Wednesday's hourly runs in vercel.json. */
 const LAST_HOUR = 23
 
@@ -35,13 +37,16 @@ export const GET = withCronRoute("weekly-feed", async ({ supabase }) => {
 
   let refreshed = 0
   let failed = 0
-  for (const user of due.slice(0, shareOf(due.length, new Date(started), WEDNESDAY, LAST_HOUR))) {
+  let reached = 0
+  const share = due.slice(0, shareOf(due.length, new Date(started), WEDNESDAY, LAST_HOUR))
+  for (const user of share) {
     if (Date.now() - started > START_BUDGET_MS) break
+    reached++
     const stamp = Date.now()
     const claim = await new FeedQueue(supabase, user.id).claimBuild(stamp - dayStart.getTime(), stamp)
     if (!claim) continue
     try {
-      const result = await regenerateFeed(supabase, user.id, user.fame_level)
+      const result = await regenerateFeed(supabase, user.id, user.fame_level, started + FINISH_BY_MS)
       if (result === "fresh") refreshed++
       else failed++
       if (result === "down") {
@@ -54,6 +59,8 @@ export const GET = withCronRoute("weekly-feed", async ({ supabase }) => {
       console.error(`[weekly-feed] failed err="${err instanceof Error ? err.message : err}"`)
     }
   }
-  console.log(`[weekly-feed] due=${due.length} refreshed=${refreshed} failed=${failed}`)
+  // Users of this run's share that the time ran out for: still due, so a later hourly run takes them.
+  const deferred = share.length - reached
+  console.log(`[weekly-feed] due=${due.length} refreshed=${refreshed} failed=${failed} deferred=${deferred}`)
   return Response.json({ success: true, due: due.length, refreshed, failed })
 })

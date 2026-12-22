@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   calls: { itunes: [] as string[] },
   /** What Deezer answers: `[]` = no match, null = it failed. */
   deezer: [] as Track[] | null,
+  /** Called with the name of every iTunes lookup, before it answers. */
+  onItunes: null as ((name: string) => void) | null,
 }))
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -48,6 +50,7 @@ vi.mock("@/lib/lastfm", async () => ({
 vi.mock("@/lib/music-provider/itunes", () => ({
   searchTracksByArtist: async (name: string): Promise<Track[] | null> => {
     h.calls.itunes.push(name)
+    h.onItunes?.(name)
     return h.itunes.has(name) ? h.itunes.get(name)! : [track(name)]
   },
 }))
@@ -133,6 +136,7 @@ beforeEach(() => {
   h.itunes.clear()
   h.calls.itunes = []
   h.deezer = []
+  h.onItunes = null
   forgetUnansweredPreviews()
 })
 
@@ -445,7 +449,7 @@ describe("buildRecommendations — cold start", () => {
     lf.similarThrows = true
     const result = await buildRecommendations(baseInput())
     expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
-    expect(lf.calls.similar.filter((n) => n === "SeedA")).toHaveLength(4) // asked again once, in two runs
+    expect(lf.calls.similar.filter((n) => n === "SeedA")).toHaveLength(2) // asked again once; every seed failed, so no run repeats them
     expect(lf.calls.similar.some((n) => n !== "SeedA")).toBe(true) // the cold-start seeds were tried
   })
 
@@ -975,6 +979,119 @@ describe("buildRecommendations — failed secondary resolve (#284)", () => {
     }
     expect(unhandled).not.toHaveBeenCalled()
     expect(cacheRows().length).toBeGreaterThan(0)
+  })
+})
+
+// ── Deep review #352: budgets and outages ─────────────────────────────────────
+describe("buildRecommendations — outages go straight to cold start (#352)", () => {
+  it("getInfo failing for every similar artist (no name-cache hits) still tries cold start", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.similars.set("SeedA", similarRefs(["Fail0", "Fail1", "Fail2"]))
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      lf.calls.similar.push(name)
+      if (name === "SeedA") return similarRefs(["Fail0", "Fail1", "Fail2"])
+      return name.includes("-") ? [] : similarRefs([`${name}-x`, `${name}-y`])
+    })
+    // Only the Fail* names (the user's own run) lose their getInfo; the cold-start names answer.
+    const info = lf.artistInfo
+    vi.spyOn(lf, "artistInfo").mockImplementation(async (name: string) => {
+      if (name.startsWith("Fail")) return null // a failed getInfo is an uncached null
+      return info(name)
+    })
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(result.sourceDown).toBeFalsy()
+    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+
+  it("a run that never reached its seeds' similar lists is not repeated with a higher play threshold", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }, { user_id: "u1", name: "SeedB" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const spy = vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      lf.calls.similar.push(name)
+      if (name.startsWith("Seed")) throw new Error("lastfm timed out")
+      return name.includes("-") ? [] : similarRefs([`${name}-x`, `${name}-y`])
+    })
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    spy.mockRestore()
+    expect(lf.calls.similar.filter((n) => n === "SeedA")).toHaveLength(2)
+    expect(lf.calls.similar.filter((n) => n === "SeedB")).toHaveLength(2)
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+})
+
+describe("buildRecommendations — a discarded soften run stops (#352)", () => {
+  it("its secondary resolve gets a signal, aborted once the next run starts", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 60 }, (_, i) => `Base${i}`)))
+    h.itunes.set("Base-none", null)
+    for (let i = 0; i < 60; i++) h.itunes.set(`Base${i}`, []) // every lookup answers "no preview": the run writes nothing and softens
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const orig = PlayableCandidates.prototype.resolve
+    const secondary: Array<AbortSignal | undefined> = []
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
+      this: InstanceType<typeof PlayableCandidates>,
+      names,
+      o = {},
+    ) {
+      if (names.includes("Base0")) secondary.push(o.signal) // tail-first: the first refs are secondary
+      return orig.call(this, names, o)
+    })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(result.softenedFilters).toBeDefined()
+    expect(secondary.length).toBeGreaterThan(0)
+    expect(secondary[0]?.aborted).toBe(true)
+  })
+})
+
+describe("buildRecommendations — finish() stops at its signal (#352)", () => {
+  const bigPool = () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 60 }, (_, i) => `Base${i}`)))
+  }
+
+  it("a signal already aborted writes nothing past tier 1, and still saves the confirmed previews", async () => {
+    bigPool()
+    const result = await buildRecommendations(baseInput())
+    const written = cacheRows().length
+    const stop = new AbortController()
+    stop.abort()
+    await result.finish(stop.signal)
+    expect(cacheRows()).toHaveLength(written)
+    expect(tracksCacheRows().length).toBeGreaterThan(0)
+  })
+
+  it("a signal that fires while tier 2 confirms stops before the next write", async () => {
+    bigPool()
+    const result = await buildRecommendations(baseInput())
+    const written = cacheRows().length
+    const stop = new AbortController()
+    h.onItunes = () => stop.abort() // the first lookup tier 2 makes
+    await result.finish(stop.signal)
+    expect(cacheRows()).toHaveLength(written)
+  })
+
+  it("a signal that fires while the secondary pool confirms keeps tier 2's cards and writes none of the pool's", async () => {
+    bigPool()
+    const result = await buildRecommendations(baseInput())
+    const stop = new AbortController()
+    h.onItunes = (name) => { if (name === "Base23") stop.abort() } // the first lookup of the secondary pool (tier 2 stops at Base40)
+    await result.finish(stop.signal)
+    expect(cacheRows()).toHaveLength(20)
+    expect(cacheRows().some((r) => r.artist_data.name === "Base23")).toBe(false)
+  })
+
+  it("without a signal it finishes the Feed as before", async () => {
+    bigPool()
+    const result = await buildRecommendations(baseInput())
+    const written = cacheRows().length
+    await result.finish()
+    expect(cacheRows().length).toBeGreaterThan(written)
   })
 })
 
