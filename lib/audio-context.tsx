@@ -4,8 +4,18 @@ import { createContext, useContext, useRef, useState, useCallback, useEffect, us
 import { toast } from "sonner"
 import type { Track } from "@/lib/music-provider/types"
 
+/** Who a track is played for: `id` names the owner (a Feed artist, a landing card), so a shared track shows on one card. */
+export interface PlayingArtist {
+  id: string
+  name: string
+  imageUrl: string | null
+  color?: string | null
+}
+
 interface AudioState {
   currentTrack: Track | null
+  /** The `id` play() was given with the loaded track; null when nothing is loaded. */
+  artistId: string | null
   artistName: string
   artistImageUrl: string | null
   artistColor: string | null
@@ -13,7 +23,7 @@ interface AudioState {
 }
 
 interface AudioContextValue extends AudioState {
-  play: (track: Track, artistName: string, artistImageUrl: string | null, artistColor?: string | null) => void
+  play: (track: Track, artist: PlayingArtist) => void
   pause: () => void
   resume: () => void
   stop: () => void
@@ -69,6 +79,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const throttleRef = useRef<ReturnType<typeof createThrottle> | null>(null)
   const [state, setState] = useState<AudioState>({
     currentTrack: null,
+    artistId: null,
     artistName: "",
     artistImageUrl: null,
     artistColor: null,
@@ -86,7 +97,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     get: () => progressRef.current,
   }), [])
 
-  const play = useCallback((track: Track, artistName: string, artistImageUrl: string | null, artistColor?: string | null) => {
+  const play = useCallback((track: Track, artist: PlayingArtist) => {
     if (!track.previewUrl) return
 
     throttleRef.current?.cancel()
@@ -140,7 +151,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     audio.onplaying = () => setPlaying(true)
 
     setProgress(0)
-    setState({ currentTrack: track, artistName, artistImageUrl, artistColor: artistColor ?? null, isPlaying: true })
+    setState({ currentTrack: track, artistId: artist.id, artistName: artist.name, artistImageUrl: artist.imageUrl, artistColor: artist.color ?? null, isPlaying: true })
   }, [setProgress])
 
   const pause = useCallback(() => {
@@ -168,7 +179,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       audio.src = ""
     }
     setProgress(0)
-    setState({ currentTrack: null, artistName: "", artistImageUrl: null, artistColor: null, isPlaying: false })
+    setState({ currentTrack: null, artistId: null, artistName: "", artistImageUrl: null, artistColor: null, isPlaying: false })
   }, [setProgress])
 
   useEffect(() => {

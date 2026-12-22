@@ -1,6 +1,6 @@
 ---
 title: Pages, Components & Client Data Flow
-updated: 2026-12-21
+updated: 2026-12-22
 related: [[api-routes]], [[generation-engine]], [[settings-and-discovery]]
 ---
 
@@ -147,10 +147,10 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   control stays under the finger, a double tap would undo itself.
   On viewports under 480px tall (phones in landscape) the toast is placed top-right under the top
   bar and strip (feed.css), elsewhere bottom-left.
-  `nowPlayingArtist` is the artist the hook started the loaded track for (`nowPlayingArtistId`,
-  `lib/feed/now-playing.ts`; collaborations share track ids), else the first artist owning it.
-  `isCurrentTrack(artist, track)` (pure `isCurrentTrack` in the same file) is true only on that
-  artist's card, so the Snap progress ring and current chip and the focus pane's current track row
+  `nowPlayingArtist` is the loaded artist the player says it is playing for: `play(track, { id, name, imageUrl, color })`
+  (`lib/audio-context.tsx`) records the owner and `useAudio().artistId` returns it, so collaborations, which share
+  track ids, still have one owner, and the owner survives leaving the Feed and coming back.
+  `isCurrentTrack(artist, track)` is true only on that artist's card, so the Snap progress ring and current chip and the focus pane's current track row
   show a shared track on one artist only.
   Also `save`, `share` (share sheet, else clipboard), `artistLink`, `playTrack` (a track index the
   artist lacks does nothing), and `tuning` (`lib/feed/tuning.ts`, genres deduped

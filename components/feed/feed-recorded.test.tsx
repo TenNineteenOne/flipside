@@ -97,7 +97,7 @@ function render(layout: Layout, s: State): string {
   given.signals = new Map(Object.entries(s.signals ?? {}))
   const owner = s.loaded && (s.artists ?? ARTISTS).find((a) => a.id === s.loaded![0])!
   const audio = {
-    currentTrack: owner ? owner.topTracks[s.loaded![1]] : null, artistName: owner?.name ?? "", artistImageUrl: owner?.imageUrl ?? null,
+    currentTrack: owner ? owner.topTracks[s.loaded![1]] : null, artistId: owner?.id ?? null, artistName: owner?.name ?? "", artistImageUrl: owner?.imageUrl ?? null,
     artistColor: owner ? "#336699" : null, isPlaying: s.playing ?? false, play: vi.fn(), pause: vi.fn(), resume: vi.fn(), stop: vi.fn(),
   }
   const html = renderToString(

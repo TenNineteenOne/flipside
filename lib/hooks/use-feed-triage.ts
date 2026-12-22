@@ -12,7 +12,6 @@ import { tuning } from "@/lib/feed/tuning"
 const END_PAGE = "__end"
 import { shouldHandOver } from "@/lib/feed/hand-over"
 import { activationStamp, isDoubleActivation, isRepeatActivation } from "@/lib/feed/double-activation"
-import { isCurrentTrack as isCurrent, nowPlayingArtistId } from "@/lib/feed/now-playing"
 import { getArtistLink, getShareableArtistLink, type MusicPlatform } from "@/lib/music-links"
 import { resolveArtistColor } from "@/lib/color-utils"
 import { useArtistFeedback } from "@/lib/hooks/use-artist-feedback"
@@ -70,17 +69,12 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
   const selectedId = chosenId === END_PAGE ? null : reconcileSelection(ids, signals, chosenId)
 
   const current = audio.currentTrack
-  // The artist this hook last started a track for (shared track ids: see nowPlayingArtistId).
-  const [started, setStarted] = useState<{ trackId: string; artistId: string } | null>(null)
-  /** The artist whose track is loaded in the player (playing or paused), or null. */
-  const nowPlayingArtist = useMemo(() => {
-    const id = nowPlayingArtistId(current?.id ?? null, started, artists.map((a) => ({ id: a.id, tracks: a.topTracks })))
-    return id ? byId.get(id) ?? null : null
-  }, [current, started, artists, byId])
+  /** The loaded artist whose track is in the player (playing or paused): the one play() was given, as tracks can be shared. */
+  const nowPlayingArtist = current && audio.artistId ? byId.get(audio.artistId) ?? null : null
   const owns = useCallback((a: CardArtist) => nowPlayingArtist?.id === a.id, [nowPlayingArtist])
   /** The loaded track on this artist's card (progress ring, current chip / row); by artist, as tracks can be shared. */
   const isCurrentTrack = useCallback(
-    (a: CardArtist, t: Track) => isCurrent(nowPlayingArtist?.id ?? null, current?.id ?? null, a.id, t.id),
+    (a: CardArtist, t: Track) => nowPlayingArtist?.id === a.id && current?.id === t.id,
     [nowPlayingArtist, current],
   )
   const playingArtistId = audio.isPlaying ? nowPlayingArtist?.id ?? null : null
@@ -91,10 +85,8 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
     (a: CardArtist, index = 0) => {
       const playable = a.topTracks.filter((t) => t.previewUrl)
       const t = playable[index]
-      if (t) {
-        setStarted({ trackId: t.id, artistId: a.id })
-        play(t, a.name, artworkFor(a), resolveArtistColor(a.artistColor, a.name))
-      } else pause()
+      if (t) play(t, { id: a.id, name: a.name, imageUrl: artworkFor(a), color: resolveArtistColor(a.artistColor, a.name) })
+      else pause()
     },
     [play, pause],
   )

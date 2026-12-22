@@ -9,6 +9,7 @@ import { artistVars, landingSample, type LandingArtist } from "@/lib/landing/sam
 import type { Track } from "@/lib/music-provider/types"
 
 const STACK = landingSample.artists
+const cardKey = (i: number) => `${STACK[i % STACK.length].id}-${i}`
 // shortcut: iTunes previews are 30s and the provider exposes only a 0–1 fraction; read real duration if previews ever vary.
 const PREVIEW_MS = 30_000
 
@@ -42,17 +43,19 @@ export function HeroStack() {
   /** The verdict button to focus on the next card: set only when the verdict came from the keyboard. */
   const [refocus, setRefocus] = useState<Verdict | null>(null)
   const a = STACK[i % STACK.length]
-  const owns = !!audio.currentTrack && a.tracks.some((t) => t.id === audio.currentTrack!.id)
+  // The player's owner is the card (key), not the artist: the stack repeats, and a repeat starts fresh.
+  const key = cardKey(i)
+  const owns = !!audio.currentTrack && audio.artistId === key
   const playing = owns && audio.isPlaying
   const track = owns ? a.tracks.find((t) => t.id === audio.currentTrack!.id)! : a.tracks[0]
   const progress = useAudioProgress(owns)
-  const view: CardView = { key: `${a.id}-${i}`, a, first: i === 0, owns, playing, progress, track }
+  const view: CardView = { key, a, first: i === 0, owns, playing, progress, track }
 
   const toggle = () => {
     if (owns) {
       if (audio.isPlaying) audio.pause()
       else audio.resume()
-    } else audio.play(toTrack(a, 0), a.name, a.imageUrl, a.color)
+    } else playCard(i)
   }
 
   const next = (like: boolean, fromKeyboard: boolean) => {
@@ -60,11 +63,12 @@ export function HeroStack() {
     // Two clicks before a re-render throw the same card once.
     setLeaving((l) => (l.some((x) => x.key === view.key) ? l : [...l, { ...view, dir: like ? 1 : -1 }]))
     setI(i + 1)
-    const n = STACK[(i + 1) % STACK.length]
-    if (playing) audio.play(toTrack(n, 0), n.name, n.imageUrl, n.color)
-    // The stack repeats: a paused track left loaded would make the repeat of its card look
-    // already played (owns matches by track id), so it is unloaded when the stack wraps.
-    else if (audio.currentTrack && (i + 1) % STACK.length === 0) audio.stop()
+    if (playing) playCard(i + 1)
+  }
+
+  const playCard = (k: number) => {
+    const c = STACK[k % STACK.length]
+    audio.play(toTrack(c, 0), { id: cardKey(k), name: c.name, imageUrl: c.imageUrl, color: c.color })
   }
 
   return (
