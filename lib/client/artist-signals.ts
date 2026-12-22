@@ -134,6 +134,8 @@ export interface ToastErrorLike {
 export const DEFAULT_FEEDBACK_MESSAGES = {
   undoFailed: "Couldn't undo. Try again.",
   saveFailed: "Couldn't save feedback. Try again.",
+  /** A 409: another device changed the verdict, and the screen now shows the one the server holds. */
+  changedElsewhere: "Changed on another device. Showing the latest.",
 } as const
 
 /**
@@ -160,7 +162,7 @@ export function classifyFeedbackOp(
 export interface ArtistFeedbackDeps {
   fetchImpl?: typeof fetch
   toast: ToastErrorLike
-  messages?: { undoFailed?: string; saveFailed?: string }
+  messages?: { undoFailed?: string; saveFailed?: string; changedElsewhere?: string }
 }
 
 export interface ArtistFeedback {
@@ -256,6 +258,18 @@ export function createArtistFeedback({
   const saving = new Map<string, Promise<void>>()
   const undoFailed = messages?.undoFailed ?? DEFAULT_FEEDBACK_MESSAGES.undoFailed
   const saveFailed = messages?.saveFailed ?? DEFAULT_FEEDBACK_MESSAGES.saveFailed
+  const changedElsewhere = messages?.changedElsewhere ?? DEFAULT_FEEDBACK_MESSAGES.changedElsewhere
+
+  /** `job` through `store.optimistic`; a failure toasts `failed`, or `changedElsewhere` when a 409 ended it. */
+  async function optimistic(artistId: string, v: Signal | undefined, failed: string, job: () => Promise<void>) {
+    let refused = false
+    const ok = await store.optimistic(artistId, v, () => job().catch((err) => {
+      refused = err instanceof Refused
+      throw err
+    }))
+    if (!ok) toast.error(refused ? changedElsewhere : failed)
+    return ok
+  }
 
   /** The artist's Held, squared with the confirmed verdict (a confirmed thumbs is the row; a confirmed skip is skip_at). */
   function heldFor(artistId: string): Held {
@@ -374,24 +388,18 @@ export function createArtistFeedback({
 
     async setSignal(artistId, signal) {
       if (classifyFeedbackOp(signal, store.get(artistId)) === "delete") {
-        const ok = await store.optimistic(artistId, undefined, () => run(artistId, undefined, plan(artistId, undefined, true)))
-        if (!ok) toast.error(undoFailed)
-        return ok
+        return optimistic(artistId, undefined, undoFailed, () => run(artistId, undefined, plan(artistId, undefined, true)))
       }
-      const ok = await store.optimistic(artistId, signal, () => run(artistId, signal, [steps.post(artistId, signal)]))
-      if (!ok) toast.error(saveFailed)
-      return ok
+      return optimistic(artistId, signal, saveFailed, () => run(artistId, signal, [steps.post(artistId, signal)]))
     },
 
     async restore(artistId, previous) {
       // Only saves tapped before: a later one waits for this job (`markSeen`).
       const saved = saving.get(artistId)
-      const ok = await store.optimistic(artistId, previous, async () => {
+      return optimistic(artistId, previous, undoFailed, async () => {
         await saved
         await run(artistId, previous, plan(artistId, previous, false))
       })
-      if (!ok) toast.error(undoFailed)
-      return ok
     },
 
     async removeSignal(artistId) {

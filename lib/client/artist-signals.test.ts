@@ -393,11 +393,22 @@ describe("feedback: interleavings (sweep 4)", () => {
     expect(calls).toHaveLength(1) // no DELETE dismiss, no retry
     expect(sig()).toBe("thumbs_down")
     expect(c.store.confirmed("a")).toBe("thumbs_down")
-    expect(toast.error.mock.calls).toEqual([["Couldn't undo. Try again."]])
+    expect(toast.error.mock.calls).toEqual([["Changed on another device. Showing the latest."]]) // not "Try again"
     // The next tap is judged against the verdict the server holds: a Pass again is no un-like.
     c.setSignal("a", "thumbs_up")
     await flush()
     expect(calls[1].init?.method).toBe("POST")
+  })
+
+  it("an un-like refused because another device passed: the same toast, not a failed save", async () => {
+    const { c, calls, sig, toast } = feedback()
+    await seed({ c, calls }, "thumbs_up")
+    const p = c.setSignal("a", "thumbs_up")
+    await flush()
+    calls[0].reply(409, { error: "changed", signal: "thumbs_down" })
+    expect(await p).toBe(false)
+    expect(sig()).toBe("thumbs_down")
+    expect(toast.error.mock.calls).toEqual([["Changed on another device. Showing the latest."]])
   })
 
   it("a 409 because another device already removed the verdict: the un-like has succeeded, no toast", async () => {
@@ -537,7 +548,10 @@ describe("feedback: random taps, answers, failures and Undo against a fake serve
           }
           if (url === "/api/saves") {
             db.saved = method === "POST"
-            if (method === "POST") (db.seen = true), (db.unsaw = false) // an unsave leaves seen_at
+            if (method === "POST") {
+              db.seen = true // an unsave leaves seen_at
+              db.unsaw = false
+            }
             return answer(200)
           }
           if (method === "POST") {

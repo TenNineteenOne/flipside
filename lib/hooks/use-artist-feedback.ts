@@ -12,6 +12,8 @@ export interface UseArtistFeedbackOptions {
     undoFailed?: string
     /** Default: "Couldn't save feedback — try again" */
     saveFailed?: string
+    /** A 409 (another device changed the verdict). Default: "Changed on another device. Showing the latest." */
+    changedElsewhere?: string
   }
 }
 
