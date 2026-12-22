@@ -289,11 +289,21 @@ describe("expired rows while Last.fm is failing", () => {
     s.rows.set("getInfo:old-a", { payload: { genres: ["jazz"], popularity: 1 }, fetched_at })
     s.rows.set("search:old-q:5", { payload: ["Q"], fetched_at })
     const down = async () => { throw new Error("403") }
-    expect(await cachedSimilarArtistNames("old-a", async () => [], s)).toEqual(refs)
+    expect(await cachedSimilarArtistNames("old-a", down, s)).toEqual(refs)
     expect(await cachedTagArtistNames("old-tag", 20, down, s)).toEqual(["T"])
     expect(await cachedArtistEnrichment("old-a", down, s)).toEqual({ genres: ["jazz"], popularity: 1 })
     expect(await cachedArtistSearch("old-q", 5, down, s)).toEqual(["Q"])
     expect([...s.rows.values()].every((r) => r.fetched_at === fetched_at)).toBe(true)
+  })
+})
+
+describe("cachedSimilarArtistNames: a failed call with no stored answer (#349)", () => {
+  it("throws, and an empty answer is an answer", async () => {
+    const s = memStore()
+    await expect(cachedSimilarArtistNames("new-a", async () => { throw new Error("500") }, s)).rejects.toThrow("500")
+    s.rows.set("similar:none", { payload: [{ name: "B", match: 1 }], fetched_at: "2020-01-01T00:00:00Z" })
+    expect(await cachedSimilarArtistNames("none", async () => [], s)).toEqual([])
+    expect(s.rows.size).toBe(1)
   })
 })
 

@@ -213,10 +213,15 @@ export async function cachedSimilarArtistNames(
     if (row && freshWithin(row, TTL_MS) && Array.isArray(row.payload)) {
       return row.payload as SimilarArtistRef[]
     }
-    const fresh = await fetchFn(artistName)
+    let fresh: SimilarArtistRef[]
+    try {
+      fresh = await fetchFn(artistName)
+    } catch (err) {
+      // A failed call is never cached: an expired answer beats none, else the caller hears of it (#349).
+      if (Array.isArray(row?.payload)) return row.payload as SimilarArtistRef[]
+      throw err
+    }
     if (fresh.length > 0) writeBehind(store, 'similar', cacheKey, fresh)
-    // Empty is usually a failed call (fetchFn never throws): an expired answer beats none.
-    else if (Array.isArray(row?.payload)) return row.payload as SimilarArtistRef[]
     return fresh
   })()
 

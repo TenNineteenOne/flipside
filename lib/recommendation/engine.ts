@@ -504,12 +504,19 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   void gatePromise.catch(() => {}) // an early-failing run never awaits it
 
   const similarStart = Date.now()
+  let similarFailed = 0
+  // A failed lookup is asked once more; one that fails again counts toward an outage instead of reading as "no similar artists" (#349).
+  const similarOfSeed = (name: string) => lastfm.similarArtists(name).catch(() => lastfm.similarArtists(name)).catch((err) => {
+    similarFailed++
+    console.error(`[engine] similar_fail seed="${name}" err=${err instanceof Error ? err.message : err}`)
+    return []
+  })
   const similarOf = async (seeds: string[]) => {
     await lastfm.prefetch('similar', seeds) // one cache SELECT for every seed
     const firstHop = await Promise.all(
       seeds.map(async (name) => ({
         seed: name,
-        items: await lastfm.similarArtists(name),
+        items: await similarOfSeed(name),
       }))
     )
     return runDeepHop(firstHop, (n) => lastfm.similarArtists(n), 3, (names) => lastfm.prefetch('similar', names))
@@ -552,8 +559,9 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const lfmTotal = lfmResults.reduce((sum, r) => sum + r.names.length, 0)
 
   if (uniqueNames.length === 0) {
-    console.error(`[engine] FAIL no_unique seeds=${capSeedNames.length} lfm=${lfmTotal} source=${source}`)
+    console.error(`[engine] FAIL no_unique seeds=${capSeedNames.length} lfm=${lfmTotal} similarFailed=${similarFailed} source=${source}`)
     // The curated cold-start seeds always have similar artists, so none at all means Last.fm is down or refusing us.
+    // A run whose own seeds all failed (similarFailed) still softens to cold start first: those lists are usually cached.
     const sourceDown = lfmTotal === 0 && source.endsWith('cold_start')
     return { count: 0, sourceDown, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false, similarMs } }
   }

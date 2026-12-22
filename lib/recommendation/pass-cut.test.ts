@@ -140,6 +140,13 @@ describe("loadPassCut", () => {
     expect([cut("X"), cut("Y")]).toEqual([0, 0.3])
   })
 
+  it("leaves out a list Last.fm failed to send and keeps the others (#349)", async () => {
+    const answer = lf.similarArtists
+    vi.spyOn(lf, "similarArtists").mockImplementation((n) => n === "Down" ? Promise.reject(new Error("lastfm getSimilar 500")) : answer(n))
+    const cut = await load([["Down", "thumbs_down", 1, ["X"]], ["A", "thumbs_down", 1, ["Y"]]])
+    expect([cut("X"), cut("Y")]).toEqual([0, 0.3])
+  })
+
   it("dates a verdict without a Feed row by its feedback row", async () => {
     lf.similars.set("New", [{ name: "X", match: 1 }])
     lf.similars.set("Old", [{ name: "Y", match: 1 }])

@@ -75,7 +75,8 @@ export async function loadPassCut(
     await lastfm.prefetch("similar", [...names.values()])
     const similarKeys = async (id: string) => {
       const name = names.get(id)
-      const similar = name ? await withinBudget(lastfm.similarArtists(name), LOOKUP_BUDGET_MS) : []
+      // A failed list is left out like a slow one, instead of failing the whole cut (#349).
+      const similar = name ? await withinBudget(lastfm.similarArtists(name).catch(() => undefined), LOOKUP_BUDGET_MS) : []
       return new Set((similar ?? []).map((s) => artistNameKey(s.name)))
     }
     const [passedLists, likedLists] = await Promise.all([

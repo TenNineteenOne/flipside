@@ -412,6 +412,43 @@ describe("buildRecommendations — cold start", () => {
     const result = await buildRecommendations(baseInput())
     expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
   })
+
+  it("getSimilar failing for the user's seeds still falls back to cold start, which builds a Feed (#349)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    // The curated seeds answer (from lastfm_cache during an outage); the user's own seed fails every time.
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      lf.calls.similar.push(name)
+      if (name === "SeedA") throw new Error("lastfm getSimilar 500")
+      return name.includes("-") ? [] : similarRefs([`${name}-x`, `${name}-y`])
+    })
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(result.sourceDown).toBeFalsy()
+    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+
+  it("getSimilar failing for every seed, cold start included, is an outage (#349)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.similarThrows = true
+    const result = await buildRecommendations(baseInput())
+    expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
+    expect(lf.calls.similar.filter((n) => n === "SeedA")).toHaveLength(4) // asked again once, in two runs
+    expect(lf.calls.similar.some((n) => n !== "SeedA")).toBe(true) // the cold-start seeds were tried
+  })
+
+  it("a starting artist whose getSimilar fails once is asked again (#349)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.similars.set("SeedA", similarRefs(["SeedA-x", "SeedA-y", "SeedA-z"]))
+    const answer = lf.similarArtists
+    vi.spyOn(lf, "similarArtists").mockRejectedValueOnce(new Error("lastfm getSimilar 500")).mockImplementation(answer)
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(cacheRows().map((r) => r.artist_data.name).sort()).toEqual(["SeedA-x", "SeedA-y", "SeedA-z"])
+  })
 })
 
 // ── 7. #162: persist confirmed previews to artist_tracks_cache ────────────────
