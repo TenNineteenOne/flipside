@@ -151,8 +151,13 @@ export class FeedQueue {
     return { full: (count ?? 0) >= QUEUE_CAP, error }
   }
 
-  /** Does the queue hold any card to show? Unknown (a failed read) counts as yes: it is not a reason to swap it. */
+  /**
+   * Does the person have a Feed that `load()` would show: a saved list (its cards stay whatever their `expires_at`, rated
+   * or not) or a live waiting row? Unknown (a failed read) counts as yes: it is never a reason to swap it.
+   */
   async hasLive(): Promise<boolean> {
+    const { data: user, error: userErr } = await this.supabase.from("users").select("feed_artist_ids").eq("id", this.userId).maybeSingle()
+    if (userErr || (user?.feed_artist_ids as string[] | null)?.length) return true
     const { data, error } = await this.supabase
       .from("recommendation_cache")
       .select("id")
