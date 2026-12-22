@@ -1,89 +1,14 @@
 import type { ServiceClient } from "@/lib/api/with-authed-route"
-import { extractArtistColor } from "@/lib/colour-extraction"
-import { FeedQueue, type LiveRow } from "@/lib/feed-queue"
-import { fillArtistPictures } from "@/lib/feed/artist-pictures"
-import type { Artist } from "@/lib/music-provider/types"
+import { FeedQueue } from "@/lib/feed-queue"
+import { fillArtistColours } from "@/lib/feed/artist-pictures"
 import { buildRecommendations } from "@/lib/recommendation/engine"
 import { FEED_PLAY_THRESHOLD, type BuildResult } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 import { withinBudget } from "@/lib/within-budget"
 
-/** Run an array of async tasks with a maximum concurrency of `limit`. */
-async function pLimit<T>(
-  tasks: (() => Promise<T>)[],
-  limit: number
-): Promise<T[]> {
-  const results: T[] = []
-  let index = 0
-
-  const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
-    while (index < tasks.length) {
-      const i = index++
-      try {
-        results[i] = await tasks[i]()
-      } catch (err) {
-        console.error(`[pLimit] task ${i} failed:`, err instanceof Error ? err.message : err)
-      }
-    }
-  })
-
-  await Promise.all(workers)
-  return results
-}
-
-/** Artist id → cover colour for these rows, worked out and stored on `artists` where it is missing. */
-async function runColorExtraction(supabase: ServiceClient, cachedRecs: LiveRow[]): Promise<Map<string, string | null>> {
-  const artistIds = cachedRecs.map((r) => r.artist_id)
-  const pictures = await fillArtistPictures(supabase, artistIds)
-  const { data: cacheRows, error: colorReadErr } = await supabase
-    .from("artists")
-    .select("id, artist_color")
-    .in("id", artistIds)
-
-  // An unreadable colour map would make every row "need colour" and refetch
-  // every image; skip this pass instead (missing colours fall back to a hue).
-  if (colorReadErr) {
-    console.error(`[generate] color-read-fail err=${colorReadErr.message}`)
-    return new Map()
-  }
-
-  const colorMap = new Map<string, string | null>()
-  for (const row of cacheRows ?? []) {
-    colorMap.set(row.id, row.artist_color ?? null)
-  }
-
-  const needsColor = cachedRecs.filter((r) => {
-    const c = colorMap.get(r.artist_id)
-    return !c || c.toLowerCase() === "#8b5cf6"
-  })
-
-  if (needsColor.length > 0) {
-    const colorTasks = needsColor.map((r) => async () => {
-      const artistData = r.artist_data as Artist | null
-      const imageUrl = pictures.get(r.artist_id) ?? artistData?.imageUrl
-      if (!imageUrl) return
-
-      const color = await extractArtistColor(imageUrl)
-      colorMap.set(r.artist_id, color)
-
-      const { error: colorErr } = await supabase
-        .from("artists")
-        .update({ artist_color: color })
-        .eq("id", r.artist_id)
-
-      if (colorErr) {
-        console.error(`[generate] color-update-fail id=${r.artist_id} err=${colorErr.message}`)
-      }
-    })
-    await pLimit(colorTasks, 5)
-  }
-
-  return colorMap
-}
-
 /** Give the live queue's artists their pictures and cover colours. Never throws. */
 export async function runColorPass(supabase: ServiceClient, userId: string): Promise<void> {
-  const error = await new FeedQueue(supabase, userId).paint((rows) => runColorExtraction(supabase, rows))
+  const error = await new FeedQueue(supabase, userId).paint((rows) => fillArtistColours(supabase, rows))
   if (error) console.error(`[generate] colour pass read failed err="${error.message}"`)
 }
 

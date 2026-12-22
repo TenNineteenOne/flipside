@@ -1,8 +1,10 @@
 /**
- * Artist pictures (#167). Last.fm has none, so an artist without one gets the album cover of a
- * confirmed preview, stored on its `artists` row. Server-only. Fill-only: a stored picture is never replaced.
+ * Artist pictures and cover colours (#167): the one module that writes `artists.image_url` and `artists.artist_color`.
+ * Last.fm has no pictures, so an artist without one gets the album cover of a confirmed preview, stored on its
+ * `artists` row. Server-only. Fill-only: a stored picture is never replaced.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { NO_COLOUR } from "@/lib/color-utils"
 import { extractArtistColor } from "@/lib/colour-extraction"
 import { PreviewStore } from "@/lib/recommendation/preview-store"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
@@ -51,6 +53,41 @@ export async function fillArtistPictures(supabase: Client, ids: string[]): Promi
   return out
 }
 
+/**
+ * Artist id → cover colour for these Feed rows, worked out and stored on `artists` where it is missing. Fills pictures
+ * first. Never throws; an unreadable colour map gives an empty map (missing colours fall back to a hue).
+ */
+export async function fillArtistColours(supabase: Client, rows: Array<{ artist_id: string; artist_data: unknown }>): Promise<Map<string, string | null>> {
+  const ids = rows.map((r) => r.artist_id)
+  const pictures = await fillArtistPictures(supabase, ids)
+  const { data, error } = await supabase.from("artists").select("id, artist_color").in("id", ids)
+  // An unreadable colour map would make every row "need colour" and refetch every image; skip this pass instead.
+  if (error) {
+    console.error(`[generate] color-read-fail err=${error.message}`)
+    return new Map()
+  }
+  const colours = new Map<string, string | null>()
+  for (const row of data ?? []) colours.set(row.id, row.artist_color ?? null)
+
+  const needsColour = rows.filter((r) => {
+    const c = colours.get(r.artist_id)
+    return !c || c.toLowerCase() === NO_COLOUR
+  })
+  await inBatches(needsColour, async (r) => {
+    try {
+      const imageUrl = pictures.get(r.artist_id) ?? (r.artist_data as { imageUrl?: string | null } | null)?.imageUrl
+      if (!imageUrl) return
+      const colour = await extractArtistColor(imageUrl)
+      colours.set(r.artist_id, colour)
+      const { error: writeErr } = await supabase.from("artists").update({ artist_color: colour }).eq("id", r.artist_id)
+      if (writeErr) console.error(`[generate] color-update-fail id=${r.artist_id} err=${writeErr.message}`)
+    } catch (err) {
+      console.error(`[artist-pictures] colour task failed id=${r.artist_id}`, err instanceof Error ? err.message : err)
+    }
+  })
+  return colours
+}
+
 /** Nightly: pictures and cover colours for artists already stored without them. */
 export async function backfillArtistPictures(supabase: Client, deadline: number): Promise<void> {
   try {
@@ -71,7 +108,7 @@ export async function backfillArtistPictures(supabase: Client, deadline: number)
       async (a) => {
         const color = await extractArtistColor(a.image_url)
         // The fallback means the download or read failed: leave it null so a later night retries.
-        if (color !== "#8b5cf6") await supabase.from("artists").update({ artist_color: color }).eq("id", a.id)
+        if (color !== NO_COLOUR) await supabase.from("artists").update({ artist_color: color }).eq("id", a.id)
       },
       deadline,
     )

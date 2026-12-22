@@ -62,8 +62,9 @@ card's older copy; Saved and artist search read it directly.
 Server-only. Fetches artist image from an allowlisted CDN set (`i.scdn.co`,
 `mosaic.scdn.co`, `is[1-5]-ssl.mzstatic.com`), 8s fetch timeout, 5MB cap, `node-vibrant`
 (5s parse timeout). Enforces WCAG AA contrast vs black (lightens in HSL until ≥4.5:1 or
-falls back to `#8b5cf6`). Runs in `after()` during generation; writes
-`artists.artist_color` and copies it into the user's `recommendation_cache.artist_data`. Client-safe helpers in `lib/color-utils.ts`
+falls back to `NO_COLOUR`, `#8b5cf6`, in `lib/color-utils.ts`). Runs in `after()` during generation, through
+`fillArtistColours` in `lib/feed/artist-pictures.ts` (the one writer of `artists.image_url` and `artists.artist_color`);
+`FeedQueue.paint` copies it into the user's `recommendation_cache.artist_data`. Client-safe helpers in `lib/color-utils.ts`
 (`sanitizeHex`, `stringToVibrantHex`, `hexToRgba`).
 
 ## Small but load-bearing
