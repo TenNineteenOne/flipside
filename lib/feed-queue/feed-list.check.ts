@@ -118,6 +118,17 @@ it("a colour job that throws is logged, never thrown into the background work", 
   expect(log).toHaveBeenCalledWith("[generate] decoration-task failed", expect.any(Error))
 })
 
+it("a colour that can't be stored is logged with its artist, never thrown, and the other rows still get theirs", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {})
+  const u = await newUser()
+  await seedRows(u, many(2))
+  kit.failing({ table: "recommendation_cache", method: "PATCH", has: u.ids.r00 })
+  await expect(queue(u).paint(async (rows) => new Map(rows.map((r) => [r.artist_id, "#123456"])))).resolves.toBeNull()
+  expect(log.mock.calls).toEqual([[`[feed-queue] colour write failed id=${u.ids.r00} err=injected failure`]])
+  const { data } = await admin.from("recommendation_cache").select("artist_data").eq("user_id", u.id).eq("artist_id", u.ids.r01).single()
+  expect((data!.artist_data as { artist_color?: string }).artist_color).toBe("#123456")
+})
+
 // #284: the preview cache can't be read
 it("a full list with a card left out is not filling: no build is adding to it", async () => {
   const u = await newUser()
