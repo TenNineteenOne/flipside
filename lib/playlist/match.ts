@@ -12,7 +12,7 @@ const RETRY_MISS_MS = 30 * 86_400_000
 /** Searches go one at a time with this gap: Spotify limits bursts. */
 const SEARCH_GAP_MS = 150
 /** Give up after this long, so what was found is saved before the server stops the request (180 s, up to 100 of them spent waiting). */
-const MAX_SEARCH_MS = 45_000
+export const MAX_SEARCH_MS = 45_000
 
 const stripFeat = (s: string) =>
   s.replace(/\s*[([](?:feat|ft|featuring|with)\b[^)\]]*[)\]]/gi, "").replace(/\s+(?:feat\.|ft\.|featuring\s).*$/i, "")

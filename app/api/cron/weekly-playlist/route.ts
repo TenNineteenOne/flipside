@@ -2,6 +2,7 @@ import { withCronRoute, type ServiceClient } from "@/lib/api/with-authed-route"
 import { claimCooldown } from "@/lib/cooldown"
 import { apiError } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
+import { MAX_SEARCH_MS } from "@/lib/playlist/match"
 import { backoffStamp, freedStamp, LOCK_MS } from "@/lib/playlist/lock"
 import { latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
 import { buildFeed } from "@/lib/recommendation/refresh-feed"
@@ -12,8 +13,10 @@ export const maxDuration = 300
 
 /** No new user is started after this; one user's generation plus songs must fit in what is left of maxDuration. */
 const START_BUDGET_MS = 150_000
-/** A user's Feed top-up is stopped by here (counted from the run's start; its abort comes 10 s earlier), leaving 30 s of maxDuration for the playlist. */
-const FINISH_BY_MS = 270_000
+/** The Spotify writes after the search (token, create, put, stamp). */
+const WRITES_MS = 30_000
+/** A user's Feed top-up is stopped by here (counted from the run's start; its abort comes 10 s earlier), leaving the playlist its search (up to MAX_SEARCH_MS) and its writes inside maxDuration (#349). */
+const FINISH_BY_MS = 300_000 - MAX_SEARCH_MS - WRITES_MS
 /** The last of Thursday's hourly runs in vercel.json: 2 am Eastern in winter, 3 am in summer. */
 const LAST_HOUR = 7
 
@@ -80,6 +83,9 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
       await supabase.from("users").update({ playlist_requested_at: freedStamp() }).eq("id", user.id)
       continue
     }
+    // The top-up may have run long: the lock must be younger than lib/playlist/lock RUN_MS for the whole playlist step, or a
+    // deleted account would see it as stale (#349).
+    await supabase.from("users").update({ playlist_requested_at: new Date().toISOString() }).eq("id", user.id)
     const result = await assemblePlaylist(supabase, user.id, feed)
     if (result.ok) {
       updated++

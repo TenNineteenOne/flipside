@@ -4,9 +4,9 @@ import { claimCooldown } from "@/lib/cooldown"
 /** One update at a time per user: released when it ends, and longer than any run in case it never does. */
 export const LOCK_MS = 10 * 60_000
 /** A lock older than this is not a running update (Spotify asked us to back off, or the run was killed). Matches `maxDuration` of playlist/send. */
-export const RUN_MS = 180 * 1000
+const RUN_MS = 180 * 1000
 /** A second press (after a reload, or on another device) waits this long for the one that is running. */
-export const JOIN_MS = 60_000
+const JOIN_MS = 60_000
 
 /** A `playlist_requested_at` that keeps the lock for the rest of LOCK_MS but is old enough that nobody waits for it. */
 export const backoffStamp = () => new Date(Date.now() - RUN_MS - 1000).toISOString()
