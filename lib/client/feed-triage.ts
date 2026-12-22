@@ -46,7 +46,7 @@ export interface FeedTriageDeps {
     /** Optimistic; resolves false when the request failed and the verdict rolled back. */
     setSignal(artistId: string, signal: Signal): Promise<boolean>
     restore(artistId: string, previous: Signal | undefined): Promise<boolean>
-    markSeen(artistId: string, seen?: boolean): void
+    markSeen(artistId: string, seen?: boolean): boolean
   }
   saves: { toggleSave(artistId: string): Promise<boolean> }
   audio: { play(track: Track, artist: PlayingArtist): void; pause(): void; resume(): void }
@@ -221,10 +221,11 @@ export function createFeedTriage({ feedback, saves, audio, toast, now, initial }
       // A save stamps seen_at: Undo of a later Like/Pass on this card must leave it stamped, even when
       // it comes before the save answers, so it is marked at the tap and taken back if the save fails.
       // Failed and rolled back (the saves adapter toasts the error): the "Saved …" toast goes, as judge's does.
-      if (!was) feedback.markSeen(a.id)
+      // Taken back only when this tap added the mark: an earlier un-like may have set it.
+      const added = !was && !feedback.markSeen(a.id)
       void saves.toggleSave(a.id).then((ok) => {
         if (ok) return
-        if (!was) feedback.markSeen(a.id, false)
+        if (added) feedback.markSeen(a.id, false)
         if (toastId === shown) dismissToast()
       })
     },

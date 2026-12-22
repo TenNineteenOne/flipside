@@ -38,6 +38,14 @@ describe("createSettingsWriter", () => {
     expect([...w.store.snapshot().keys()]).toEqual(["seed:a", "seed:b", "seed:c"])
   })
 
+  it("a seed whose removal succeeded is forgotten: adding it again puts it at the end", async () => {
+    const log: string[] = []
+    const w = createSettingsWriter([["seed:a", "A"], ["seed:b", "B"], ["seed:c", "C"]])
+    await w.set("seed:a", undefined, ok(log, "remove a"))
+    await w.set("seed:a", "A", ok(log, "add a"))
+    expect([...w.store.snapshot().keys()]).toEqual(["seed:b", "seed:c", "seed:a"])
+  })
+
   it("saves of one key run in call order: a slow older save ends before the newer one starts (#349)", async () => {
     const log: string[] = []
     const w = createSettingsWriter()

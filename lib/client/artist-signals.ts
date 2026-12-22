@@ -21,6 +21,8 @@ import type { Signal } from "@/lib/signal"
 
 export interface OptimisticStore<V> {
   get(key: string): V | undefined
+  /** The last value the server confirmed for `key` (what it holds once every earlier request has settled). */
+  confirmed(key: string): V | undefined
   snapshot(): ReadonlyMap<string, V>
   subscribe(listener: () => void): () => void
   /** Show `target` now; run `send` in per-key order; resolve to its success. */
@@ -37,8 +39,14 @@ export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): O
   const listeners = new Set<() => void>()
 
   // Where each key first appeared: a key put back after a rollback returns to its place, not the end of the map.
+  // Forgotten once the server confirms a removal: a re-add then goes to the end, as on the server.
   const rank = new Map<string, number>()
-  const rankOf = (k: string) => rank.get(k) ?? (rank.set(k, rank.size), rank.size - 1)
+  let nextRank = 0
+  const rankOf = (k: string) => rank.get(k) ?? (rank.set(k, nextRank), nextRank++)
+  const confirm = (key: string, v: V | undefined) => {
+    confirmed = withKey(confirmed, key, v)
+    if (v === undefined) rank.delete(key)
+  }
   for (const k of visible.keys()) rankOf(k)
   function withKey(m: ReadonlyMap<string, V>, key: string, v: V | undefined): ReadonlyMap<string, V> {
     if (m.get(key) === v && (v !== undefined || !m.has(key))) return m
@@ -60,6 +68,7 @@ export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): O
 
   return {
     get: (key) => visible.get(key),
+    confirmed: (key) => confirmed.get(key),
     snapshot: () => visible,
     subscribe(listener) {
       listeners.add(listener)
@@ -73,7 +82,7 @@ export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): O
         let ok = true
         try {
           await send()
-          confirmed = withKey(confirmed, key, target)
+          confirm(key, target)
         } catch {
           ok = false
         }
@@ -92,7 +101,7 @@ export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): O
         } catch {
           return false
         }
-        confirmed = withKey(confirmed, key, target)
+        confirm(key, target)
         show(key, target)
         return true
       })
@@ -151,9 +160,10 @@ export interface ArtistFeedback {
    * Tell the controller that seen_at is (about to be) stamped outside it while the artist
    * shows as undecided (a save: POST /api/saves), so `restore` leaves it stamped. Called at the
    * tap, not when the save answers, so an Undo before then still reads it; `seen` false takes it
-   * back when the save failed.
+   * back when the save failed. Returns whether it was marked before the call, so a caller can take
+   * back only a mark it added.
    */
-  markSeen(artistId: string, seen?: boolean): void
+  markSeen(artistId: string, seen?: boolean): boolean
   /**
    * Unconditionally DELETE the artist's feedback. Not optimistic: the signal
    * clears only once the server confirms (History keeps the row until then).
@@ -236,7 +246,12 @@ export function createArtistFeedback({
 
   return {
     store,
-    markSeen: (artistId, seen = true) => void (seen ? seenBefore.add(artistId) : seenBefore.delete(artistId)),
+    markSeen(artistId, seen = true) {
+      const was = seenBefore.has(artistId)
+      if (seen) seenBefore.add(artistId)
+      else seenBefore.delete(artistId)
+      return was
+    },
 
     async setSignal(artistId, signal) {
       if (classifyFeedbackOp(signal, store.get(artistId)) === "delete") {
@@ -247,12 +262,16 @@ export function createArtistFeedback({
         if (!ok) toast.error(undoFailed)
         return ok
       }
-      if (signal === "skip") {
-        const shown = store.get(artistId)
-        if (shown && shown !== "skip") underSkip.set(artistId, shown)
-        else if (!shown) underSkip.delete(artistId)
-      }
-      const ok = await store.optimistic(artistId, signal, () => post(artistId, signal))
+      const ok = await store.optimistic(artistId, signal, async () => {
+        // POST skip leaves a feedback row alone: note which one, from what the server confirmed (not
+        // from the screen, where an earlier request that later fails would still show).
+        if (signal === "skip") {
+          const held = store.confirmed(artistId)
+          if (held && held !== "skip") underSkip.set(artistId, held)
+          else if (!held) underSkip.delete(artistId)
+        }
+        await post(artistId, signal)
+      })
       if (!ok) toast.error(saveFailed)
       return ok
     },

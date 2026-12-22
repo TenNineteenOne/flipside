@@ -216,6 +216,17 @@ describe("feedback: restore (feed undo)", () => {
     expect(await p).toBe(true)
   })
 
+  it("Like (fails), Dismiss, Like, Undo: the server never held the first Like, so Undo deletes the second", async () => {
+    const { c, calls } = feedback()
+    c.setSignal("a", "thumbs_up") // still in flight when the Dismiss is tapped
+    c.setSignal("a", "skip")
+    c.setSignal("a", "thumbs_up")
+    await flush()
+    calls[0].resolve(false) // the first Like fails: no rollback, a request is pending
+    c.restore("a", "skip")
+    expect((await drain(calls)).slice(3)).toEqual(["DELETE /api/feedback/a?signal=thumbs_up"])
+  })
+
   it("Pass, Dismiss, Like, Undo puts the Pass row back", async () => {
     const { c, calls } = feedback()
     c.setSignal("a", "thumbs_down")
@@ -259,6 +270,19 @@ describe("feedback: restore (feed undo)", () => {
     c.setSignal("a", "thumbs_up")
     c.restore("a", undefined)
     expect((await drain(calls)).slice(3)).toEqual(["DELETE /api/feedback/a?signal=thumbs_up"])
+  })
+
+  it("a refused feedback DELETE (409: another device changed the verdict) stops the Undo before it clears seen_at", async () => {
+    const { c, calls, sig, toast } = feedback()
+    await seed(c, "thumbs_up")
+    const p = c.restore("a", undefined)
+    await flush()
+    calls[0].resolve(false) // 409
+    expect(await p).toBe(false)
+    await flush()
+    expect(calls.map((x) => x.url)).toEqual(["/api/feedback/a?signal=thumbs_up"]) // no DELETE /api/dismiss
+    expect(sig()).toBe("thumbs_up")
+    expect(toast.error).toHaveBeenCalledWith("Couldn't undo. Try again.")
   })
 
   it("a failed un-like does not count as seen-before; neither does a card whose dismissal was undone", async () => {

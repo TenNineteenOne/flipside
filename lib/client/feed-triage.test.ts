@@ -232,6 +232,25 @@ describe("save", () => {
     expect(markSeen.mock.calls).toEqual([["a"], ["a", false]])
   })
 
+  it("Like, un-like, Save (fails), Like, Undo: the failed save leaves the mark the un-like set", async () => {
+    const f = feed()
+    f.judge("a", "thumbs_up")
+    f.tick(1000)
+    f.judge("a", "thumbs_up", true) // un-like: DELETE feedback, seen stays
+    const drain = async () => { for (let i = 0; i < 6; i++) { await flush(); f.net.calls.forEach((x) => x.resolve(true)) } }
+    await drain()
+    f.tick(1000)
+    f.c.save(f.input(), artist("a"))
+    await flush()
+    f.net.calls.at(-1)!.resolve(false) // the save fails
+    await flush()
+    f.tick(1000)
+    f.judge("a", "thumbs_up")
+    f.c.undoLast()
+    await drain()
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`).slice(-2)).toEqual(["POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up"])
+  })
+
   it("an unsave says so and marks nothing seen", async () => {
     const f = feed()
     const markSeen = vi.spyOn(f.feedback, "markSeen")
