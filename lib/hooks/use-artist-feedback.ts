@@ -23,7 +23,7 @@ export interface UseArtistFeedbackResult {
   dismiss: ArtistFeedback["dismiss"]
   /** Put an artist back to an earlier verdict (the feed's Undo). Optimistic. */
   restore: ArtistFeedback["restore"]
-  /** A save stamped seen_at for this artist: `restore` then leaves it stamped. */
+  /** A save of this artist (its outcome): seen_at it stamped stays through `restore`. */
   markSeen: ArtistFeedback["markSeen"]
 }
 

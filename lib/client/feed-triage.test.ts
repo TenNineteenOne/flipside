@@ -222,14 +222,17 @@ describe("save", () => {
 
   it("a failed save drops its toast and marks nothing seen", async () => {
     const f = feed()
-    const markSeen = vi.spyOn(f.feedback, "markSeen")
     f.c.save(f.input(), artist("a"))
     await flush()
     f.net.calls[0].resolve(false)
     await flush()
     expect(f.shown.size).toBe(0)
-    // The tap marked the artist seen and the failure took it back: a Like then Undo clears seen_at again.
-    expect(markSeen.mock.calls).toEqual([["a"], ["a", false]])
+    // Nothing marked: a Like then Undo clears seen_at again.
+    f.tick(1000)
+    f.judge("a", "thumbs_up")
+    f.c.undoLast()
+    for (let i = 0; i < 6; i++) { await flush(); f.net.calls.forEach((x) => x.resolve(true)) }
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`).slice(1)).toEqual(["POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up", "DELETE /api/dismiss/a"])
   })
 
   it("Like, un-like, Save (fails), Like, Undo: the failed save leaves the mark the un-like set", async () => {
@@ -243,6 +246,28 @@ describe("save", () => {
     f.c.save(f.input(), artist("a"))
     await flush()
     f.net.calls.at(-1)!.resolve(false) // the save fails
+    await flush()
+    f.tick(1000)
+    f.judge("a", "thumbs_up")
+    f.c.undoLast()
+    await drain()
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`).slice(-2)).toEqual(["POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up"])
+  })
+
+  it("Like, Save (in flight), un-like answers, then the save fails, Like, Undo: the un-like's seen_at mark stays", async () => {
+    const f = feed()
+    const drain = async () => { for (let i = 0; i < 6; i++) { await flush(); f.net.calls.forEach((x) => x.resolve(true)) } }
+    f.judge("a", "thumbs_up")
+    await drain()
+    f.tick(1000)
+    f.c.save(f.input(), artist("a"))
+    const saveCall = f.net.calls.length
+    f.tick(1000)
+    f.judge("a", "thumbs_up", true) // un-like: DELETE feedback, seen_at stays
+    await flush()
+    f.net.calls.find((x) => x.method === "DELETE")!.resolve(true) // the un-like succeeds first
+    await flush()
+    f.net.calls[saveCall].resolve(false) // then the save fails
     await flush()
     f.tick(1000)
     f.judge("a", "thumbs_up")
