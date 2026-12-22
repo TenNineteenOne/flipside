@@ -2,6 +2,7 @@ import { withCronRoute, type ServiceClient } from "@/lib/api/with-authed-route"
 import { claimCooldown } from "@/lib/cooldown"
 import { apiError } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
+import { freedStamp, LOCK_MS } from "@/lib/playlist/lock"
 import { latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
 import { buildFeed } from "@/lib/recommendation/refresh-feed"
 import { FeedQueue, MIN_FRESH_CARDS } from "@/lib/feed-queue"
@@ -11,7 +12,6 @@ export const maxDuration = 300
 
 /** No new user is started after this; one user's generation plus songs must fit in what is left of maxDuration. */
 const START_BUDGET_MS = 150_000
-const CLAIM_MS = 10 * 60_000
 /** The last of Thursday's hourly runs in vercel.json: 2 am Eastern in winter, 3 am in summer. */
 const LAST_HOUR = 7
 
@@ -65,7 +65,7 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
   const share = shareOf(due.length, new Date(started), THURSDAY, LAST_HOUR)
   for (const user of due.slice(0, share)) {
     if (Date.now() - started > START_BUDGET_MS) break
-    if ((await claimCooldown(supabase, user.id, "playlist_requested_at", CLAIM_MS)) === "cooling") continue
+    if ((await claimCooldown(supabase, user.id, "playlist_requested_at", LOCK_MS)) === "cooling") continue
     try {
       await topUpFeed(supabase, user.id, user.fame_level)
     } catch (err) {
@@ -75,6 +75,7 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
     const feed = await new FeedQueue(supabase, user.id).load().catch(() => null)
     if (!feed || (user.flipside_playlist_id && feed.cards.length < MIN_FRESH_CARDS)) {
       failed.thin_feed = (failed.thin_feed ?? 0) + 1
+      await supabase.from("users").update({ playlist_requested_at: freedStamp() }).eq("id", user.id)
       continue
     }
     const result = await assemblePlaylist(supabase, user.id, feed)
@@ -84,7 +85,9 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
       await supabase.from("users").update({ playlist_requested_at: null }).eq("id", user.id)
     } else {
       failed[result.reason] = (failed[result.reason] ?? 0) + 1
-      if (result.reason === "grant" || result.reason === "busy") break // the same for everyone
+      if (result.reason === "grant" || result.reason === "busy") break // the same for everyone, and the lock stays: the button must not hammer Spotify
+      // The button works again at once; the old stamp still sorts this user behind those never tried.
+      await supabase.from("users").update({ playlist_requested_at: freedStamp() }).eq("id", user.id)
     }
   }
   console.log(`[weekly-playlist] due=${due.length} updated=${updated} failed=${JSON.stringify(failed)}`)

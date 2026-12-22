@@ -13,10 +13,13 @@ import { getPlaylistState, latestWeekday, WEDNESDAY } from "./state"
 import { POST as sendRoute } from "@/app/api/playlist/send/route"
 import { GET as weeklyPlaylist } from "@/app/api/cron/weekly-playlist/route"
 import { GET as weeklyFeed } from "@/app/api/cron/weekly-feed/route"
+import { DELETE as deleteAccount } from "@/app/api/account/route"
 
 // check-setup.ts mocks both for the jobs that only count cards; here the real ones run.
 vi.mock("@/lib/spotify/owner", async () => vi.importActual("@/lib/spotify/owner"))
 vi.mock("@/lib/playlist/assemble", async () => vi.importActual("@/lib/playlist/assemble"))
+// check-setup's @/lib/auth has no signOut, which the account route calls.
+vi.mock("@/lib/auth", async () => ({ safeAuth: async () => (await import("@/lib/feed-queue/check-kit")).kit.session(), signOut: async () => ({}) }))
 
 const realFetch = globalThis.fetch
 const clientId = `client-${randomUUID().slice(0, 8)}`
@@ -290,6 +293,34 @@ describe("POST /api/playlist/send", () => {
   })
 })
 
+describe("POST /api/playlist/send, accounts", () => {
+  it("answers 401, not 429, to an account that was deleted", async () => {
+    const u = await player()
+    await admin.from("users").delete().eq("id", u.id)
+    const res = await send()
+    expect(res.status).toBe(401)
+    expect(calls).toHaveLength(0)
+  })
+
+  it("deleting the account waits for a running update, so its songs can't land after the clear", async () => {
+    const u = await player({ flipside_playlist_id: "pl0" })
+    let contents: string[] | null = null // what the playlist holds, set when each PUT finishes
+    let del: Promise<unknown> | undefined
+    override = async (m, _p, b) => {
+      if (m !== "PUT") return undefined
+      const list = JSON.parse(b).uris as string[]
+      if (list.length > 0) del ??= call(deleteAccount, "DELETE", "/api/account") // the user deletes while the update is still writing
+      if (list.length > 0) await new Promise((r) => setTimeout(r, 300))
+      contents = list
+      return json({ snapshot_id: "x" })
+    }
+    expect((await send()).status).toBe(200)
+    expect((await del)).toMatchObject({ status: 200 })
+    expect(contents).toEqual([])
+    expect((await admin.from("users").select("id").eq("id", u.id)).data).toEqual([])
+  })
+})
+
 describe("POST /api/playlist/send, time", () => {
   it("waits for a Feed that is still filling", async () => {
     const u = await player({ last_generated_at: new Date().toISOString() })
@@ -420,6 +451,29 @@ describe("weekly job", () => {
     await admin.from("spotify_owner_grant").delete().eq("client_id", clientId)
     expect((await cron()).status).toBe(500)
     expect((await userRow(u)).flipside_playlist_id).toBeNull()
+  })
+
+  const due = async (): Promise<U> => {
+    const u = await newUser({ fame_level: 2, weekly_playlist_opt_in: true, flipside_playlist_id: "pl0", weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z" })
+    tags.push(u.tag)
+    await cards(u, many(u, 20))
+    return u
+  }
+
+  it("a failed attempt frees the lock for the button, and keeps the user behind those never tried", async () => {
+    const u = await due()
+    let n = 0
+    override = (m) => (m === "PUT" && n++ === 0 ? json({ error: "down" }, 500) : undefined)
+    expect((await cron()).body).toMatchObject({ updated: 0, failed: { failed: 1 } })
+    expect((await userRow(u)).playlist_requested_at).not.toBeNull() // the queue puts the users tried longest ago first
+    expect((await send()).status).toBe(200) // the button is not locked out for 10 minutes
+  })
+
+  it("a spent quota keeps the lock: the button does not hammer Spotify behind it", async () => {
+    const u = await due()
+    override = (_m, p) => (p === "/v1/search" ? json({ error: { reason: "QUOTA_EXCEEDED" } }, 429, { "retry-after": "1" }) : undefined)
+    expect((await cron()).body).toMatchObject({ updated: 0, failed: { busy: 1 } })
+    expect(Date.now() - Date.parse((await userRow(u)).playlist_requested_at as string)).toBeLessThan(60_000)
   })
 
   it("answers 500 when the queue cannot be read", async () => {
