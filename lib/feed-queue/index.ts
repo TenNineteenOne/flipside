@@ -61,6 +61,11 @@ export interface Feed {
   unrated: CardArtist[]
   /** Fewer than FEED_SIZE artists so far: a build may still be adding some. */
   filling: boolean
+  /**
+   * When the oldest card in `unrated` was written (a build stamps every row it writes, re-picked waiting rows
+   * included); null with none. A Regenerate whose answer was lost compares it with the press (lib/client/regenerate.ts).
+   */
+  builtAt: string | null
 }
 
 /** All rows, or the ones read before the error. The caller must look at `error`. */
@@ -70,8 +75,8 @@ export type Rows<T> = Promise<{ data: T[]; error: { message: string } | null }>
 export type MetRow = { artist_id: string; artist_data: unknown; score: number; why: unknown; seen_at: string; skip_at: string | null }
 export type LiveRow = { artist_id: string; artist_data: unknown }
 
-type QueueRow = { artist_id: string; artist_data: unknown; score: number; why: unknown; source: string; seen_at: string | null; skip_at: string | null }
-const QUEUE_ROW = "artist_id, artist_data, score, why, source, seen_at, skip_at"
+type QueueRow = { artist_id: string; artist_data: unknown; score: number; why: unknown; source: string; seen_at: string | null; skip_at: string | null; created_at: string }
+const QUEUE_ROW = "artist_id, artist_data, score, why, source, seen_at, skip_at, created_at"
 
 const isUnrated = (r: QueueRow) => !r.seen_at && !r.skip_at
 
@@ -135,7 +140,11 @@ export class FeedQueue {
       // Another request may have changed the list meanwhile: then start over from theirs.
       if (changed && !(await this.saveList(saved, ids)) && attempt < MAX_TRIES) continue
       const all = pick(ids)
-      return { ids, cards: all, unrated: all.filter((c) => unrated.has(c.id)), filling: ids.length < FEED_SIZE }
+      const shown = all.filter((c) => unrated.has(c.id))
+      const onScreen = new Set(shown.map((c) => c.id))
+      const built = rows.filter((r) => onScreen.has(r.artist_id)).map((r) => Date.parse(r.created_at))
+      const builtAt = built.length ? new Date(Math.min(...built)).toISOString() : null
+      return { ids, cards: all, unrated: shown, filling: ids.length < FEED_SIZE, builtAt }
     }
   }
 
