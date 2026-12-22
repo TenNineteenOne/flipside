@@ -398,6 +398,28 @@ describe("Wednesday feed job", () => {
   })
 })
 
+describe("Wednesday feed job, background half fails", () => {
+  it("a build whose background half throws keeps the old Feed and is tried again, however many rows it wrote", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T23:10:00Z"), toFake: ["Date"] })
+    const old = "2026-12-20T00:00:00.000Z"
+    db.tables.users = [{ id: "half", feed_artist_ids: ["a1"], fame_level: 2, onboarding_completed_at: old, lastfm_username: null, last_generated_at: old }]
+    db.tables.recommendation_cache = [{ ...card(1, [track("1")], "half"), created_at: old }]
+    db.tables.artists = []
+    build.mockImplementation(async ({ userId }) => ({
+      count: 0,
+      finish: async () => {
+        for (let n = 11; n < 16; n++) db.tables.recommendation_cache.push({ ...card(n, [track("1")], userId), created_at: new Date().toISOString() })
+        throw new Error("flush failed")
+      },
+    }))
+    const res = await (await FEED_GET(new Request("https://x/api/cron/weekly-feed", { headers: { authorization: "Bearer s" } }) as never)).json()
+    expect(res).toEqual({ success: true, due: 1, refreshed: 0, failed: 1 })
+    expect(db.tables.users[0].feed_artist_ids).toEqual(["a1"])
+    expect(Date.parse(db.tables.users[0].last_generated_at)).toBeLessThan(Date.parse("2026-12-23T04:00:00Z")) // due again
+    vi.useRealTimers()
+  })
+})
+
 it("no strip or panel when not configured, or without migration 0046", async () => {
   expect(await getPlaylistState(db.client, "u1")).toEqual({ url: null, weekly: false, updatedAt: null, changed: true, artistIds: [], updatesLeft: 5 })
   expect(await getPlaylistState(createRouteFakeDb({}, { users: "select" }).client, "u1")).toBeNull()
