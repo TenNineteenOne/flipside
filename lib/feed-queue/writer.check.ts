@@ -35,6 +35,13 @@ it("an artist this run inserted or re-wrote is not written again", async () => {
   expect([(await rowOf(u, "new"))!.score, (await rowOf(u, "waiting"))!.score, writer.requeued]).toEqual([0.5, 0.5, 1])
 })
 
+it("a dismissed artist is left alone, however long ago it was met", async () => {
+  const { u, writer } = await setup([{ key: "dismissed", seen: -400, skip: -400, score: 0.1 }], [])
+  const before = await rowOf(u, "dismissed")
+  expect(await writer.write([item(u, "dismissed", 0.9)])).toBe(0)
+  expect(await rowOf(u, "dismissed")).toEqual(before)
+})
+
 it("an insert names neither seen_at nor skip_at, so it can't undo a rating given since the read", async () => {
   const { u, writer } = await setup([], [{ key: "a" }])
   const seen = new Date(Date.now() - 1000).toISOString()
