@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest"
 import { assembleFeedCards, interleave, loadFeedCards, type CardRow } from "./feed-cards"
-import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
 import { liftArtistColor } from "./card-artist"
 import { resolveArtistColor, stringToVibrantHex } from "@/lib/color-utils"
 import type { Track } from "@/lib/music-provider/types"
@@ -68,32 +67,34 @@ describe("assembleFeedCards", () => {
   })
 })
 
+/** A client that answers the two reads loadFeedCards makes: `artists` (Spotify IDs) and the tracks cache (`asked` collects its ids). */
+const clientWith = (artists: { id: string; spotify_id: string | null }[] = [], asked: string[][] = []) =>
+  ({
+    from: (table: string) => ({
+      select: () => ({
+        in: async (_c: string, ids: string[]) => {
+          if (table === "artists") return { data: artists.filter((a) => ids.includes(a.id)) }
+          asked.push(ids)
+          return { data: ids.map((artist_id) => ({ artist_id, tracks: [track(`${artist_id}c`)] })) }
+        },
+      }),
+    }),
+  }) as unknown as Parameters<typeof loadFeedCards>[0]
+
 describe("loadFeedCards", () => {
   it("reads the tracks cache only for rows without baked previews", async () => {
     const asked: string[][] = []
-    const client = {
-      from: (table: string) => ({
-        select: () => ({
-          in: async (_c: string, ids: string[]) => {
-            if (table === "artists") return { data: [] }
-            asked.push(ids)
-            return { data: ids.map((artist_id) => ({ artist_id, tracks: [track(`${artist_id}c`)] })) }
-          },
-        }),
-      }),
-    } as unknown as Parameters<typeof loadFeedCards>[0]
+    const client = clientWith([], asked)
     expect(await loadFeedCards(client, [row("a"), row("b")])).toHaveLength(2)
     expect(asked).toEqual([])
     const cards = await loadFeedCards(client, [row("a"), row("b", { topTracks: [] })])
     expect(asked).toEqual([["b"]])
     expect(cards.find((c) => c.id === "b")?.topTracks[0].id).toBe("bc")
   })
-})
 
-describe("loadFeedCards Spotify IDs (#250)", () => {
-  it("gives a card the ID the artist got after the card was written", async () => {
-    const db = createRouteFakeDb({ artists: [{ id: "a", spotify_id: "found-later" }, { id: "b", spotify_id: null }] })
-    const cards = await loadFeedCards(db.client, [row("a", { spotifyId: null }), row("b"), row("c", { spotifyId: "baked" })])
+  it("gives a card the Spotify ID the artist got after the card was written (#250)", async () => {
+    const client = clientWith([{ id: "a", spotify_id: "found-later" }, { id: "b", spotify_id: null }])
+    const cards = await loadFeedCards(client, [row("a", { spotifyId: null }), row("b"), row("c", { spotifyId: "baked" })])
     expect(cards.map((c) => c.spotifyId)).toEqual(["found-later", null, "baked"])
   })
 })
