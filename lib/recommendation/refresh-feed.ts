@@ -28,9 +28,9 @@ export interface FeedBuild extends Omit<BuildResult, "finish"> {
    * The rest, in the one order: the background tiers (aborted `STOP_GRACE_MS` before the absolute deadline `by`, if given, and waited for), then the replacement
    * settles, then the colour pass. A throw from the background tiers is caught and answers `failed`; the replacement
    * settling, "replace if full" and the colour pass can still throw. `failed`: the background tiers threw ("replace if full" then stops
-   * there: no replacement, no colour pass). `fresh`: "replace if full" replaced the queue.
+   * there: no replacement, no colour pass). `fresh`: "replace if full" replaced the queue. `cut`: the deadline stopped the background tiers.
    */
-  finish(by?: number): Promise<{ failed: boolean; fresh: boolean }>
+  finish(by?: number): Promise<{ failed: boolean; fresh: boolean; cut: boolean }>
 }
 
 /** How long an aborted build gets to stop its lookups and writes before the replacement settles. */
@@ -53,6 +53,7 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
       // Past the budget the background tiers get an abort and are waited for (they stop at their next lookup or write),
       // so nothing is written after the replacement settles (#352).
       let failed = false
+      let cut = false
       const stop = new AbortController()
       try {
         const done = build.finish(stop.signal).then(() => true)
@@ -60,6 +61,7 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
         if (by === undefined) await done
         else if (!(await withinBudget(done, Math.max(0, by - STOP_GRACE_MS - Date.now())))) {
           console.error(`[feed-build] background-cut userId=${user.id} by=${by}`)
+          cut = true
           stop.abort()
           // shortcut: a lookup already sent can outlast the grace, and its write is then not waited for; a build-finished stamp would need a migration.
           await withinBudget(done, Math.max(0, by - Date.now()))
@@ -68,12 +70,12 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
         failed = true
         console.error(`[feed-build] background-fail userId=${user.id} mode="${mode}" err="${err instanceof Error ? err.message : err}"`)
       }
-      if (failed && mode === "replace if full") return { failed, fresh: false }
+      if (failed && mode === "replace if full") return { failed, fresh: false, cut }
       // An outage can cut the rest of the build short: a few cards must not cost the user a full queue.
       await replaced?.settle()
       const fresh = mode === "replace if full" ? await queue.replaceIfFull(genStart) : false
       await runColorPass(supabase, user.id)
-      return { failed, fresh }
+      return { failed, fresh, cut }
     },
   }
 }
@@ -90,6 +92,7 @@ export async function regenerateFeed(supabase: ServiceClient, userId: string, fa
     console.error(`[weekly-feed] build failed err="${err instanceof Error ? err.message : err}"`)
     return "down"
   }
-  const { failed, fresh } = await build.finish(by)
-  return fresh ? "fresh" : failed || build.sourceDown ? "down" : "thin"
+  const { failed, fresh, cut } = await build.finish(by)
+  // A build the deadline cut is thin because of the clock, not the user: it is tried again, like an outage (#349).
+  return fresh ? "fresh" : failed || cut || build.sourceDown ? "down" : "thin"
 }
