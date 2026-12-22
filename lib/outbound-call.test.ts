@@ -15,6 +15,22 @@ describe("outbound call — gate", () => {
     expect(starts).toEqual([0, 50, 100, 150])
   })
 
+  it("measures each gap from the previous call's actual start, so a late timer never shortens it", async () => {
+    let t = 0
+    let late = 5 // the first timer fires 5 ms late, the rest on time
+    const out = createOutbound({
+      maxConcurrency: 1,
+      minIntervalMs: 1000,
+      now: () => t,
+      sleep: async (ms) => { t += ms + late; late = 0 },
+    })
+    const starts: number[] = []
+    for (let i = 0; i < 3; i++) await out.run(async () => { starts.push(t) })
+    await Promise.all(Array.from({ length: 3 }, () => out.run(async () => { starts.push(t) })))
+    const gaps = starts.slice(1).map((s, i) => s - starts[i])
+    expect(gaps.every((g) => g >= 1000)).toBe(true)
+  })
+
   it("looseSpacing: a same-tick burst goes out together after one wait (the old createLimiter gap)", async () => {
     vi.useFakeTimers()
     const t0 = Date.now()

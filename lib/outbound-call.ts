@@ -143,16 +143,27 @@ export function createOutbound(opts: OutboundOptions): Outbound {
     else active--
   }
 
-  // True spacing: reserve this dispatch's start synchronously, after the slot,
-  // so concurrent callers each get their own start one gap apart.
-  let nextStart = -Infinity
+  // True spacing: dispatches take turns (FIFO, after the slot) and each waits
+  // one gap from the previous one's ACTUAL start, so a late timer never
+  // shortens the next gap (MusicBrainz requires 1 req/s).
+  let lastStart = -Infinity
+  let spacingTail: Promise<void> = Promise.resolve()
   async function awaitSpacing(): Promise<void> {
     if (!minIntervalMs || opts.looseSpacing) return
-    const at = Math.max(now(), nextStart)
-    nextStart = at + minIntervalMs
-    const wait = at - now()
-    if (wait > 0) await sleep(wait)
+    const prior = spacingTail
+    let done!: () => void
+    spacingTail = new Promise<void>((resolve) => (done = resolve))
+    await prior
+    try {
+      const wait = lastStart + minIntervalMs - now()
+      if (wait > 0) await sleep(wait)
+      lastStart = now()
+    } finally {
+      done()
+    }
   }
+
+  let nextStart = -Infinity
 
   // Loose spacing (before the slot, as createLimiter had it): wait for the shared deadline, then push it on.
   async function awaitLooseSpacing(): Promise<void> {
