@@ -25,6 +25,8 @@ export function sourceErrorText(code: SourceErrorCode, label: string): string {
     case "empty": return `No plays found on that ${label} profile. Check that it is public.`
     case "unavailable": return `${label} isn't answering. Try again in a few minutes.`
     case "storage": return `We couldn't save your ${label} history. Try again in a few minutes.`
+    // A tab opened before a deploy can get a code it does not know: never show "undefined" (#352).
+    default: return `We couldn't sync your ${label} history. Try again in a few minutes.`
   }
 }
 

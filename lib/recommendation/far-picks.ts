@@ -121,7 +121,10 @@ export async function fetchFarNames(input: {
   fetchTagArtists: (tag: string, limit: number) => Promise<string[]>
 }): Promise<FarName[]> {
   const { selectedGenres, listened, seed, fetchTagArtists } = input
-  const safe = (tag: string, limit: number) => fetchTagArtists(tag, limit).catch(() => [] as string[])
+  const safe = (tag: string, limit: number) => fetchTagArtists(tag, limit).catch((err) => {
+    console.error(`[engine] tag_fail tag="${tag}" pool=far err=${err instanceof Error ? err.message : err}`)
+    return [] as string[]
+  })
 
   const outside = outsideTags(selectedGenres, listened, seed).map(async ({ tag, label }) => ({
     label,

@@ -40,6 +40,33 @@ export interface FakeSupabase {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type RpcHandler = (args: any, tables: Tables) => { data?: unknown; error: { message: string } | null }
 
+/** `(a,"b c",d)` → values; null when the list is malformed (a quote that ends mid-value). */
+export function parsePostgrestList(list: string): string[] | null {
+  const body = list.startsWith("(") && list.endsWith(")") ? list.slice(1, -1) : list
+  const out: string[] = []
+  let i = 0
+  while (i <= body.length) {
+    if (body[i] === '"') {
+      let v = ""
+      i++
+      while (i < body.length && body[i] !== '"') {
+        if (body[i] === "\\") i++
+        v += body[i++] ?? ""
+      }
+      if (body[i] !== '"') return null
+      i++
+      if (i < body.length && body[i] !== ",") return null
+      out.push(v)
+    } else {
+      const end = body.indexOf(",", i)
+      out.push(body.slice(i, end === -1 ? body.length : end))
+      i = end === -1 ? body.length : end
+    }
+    i++
+  }
+  return out
+}
+
 export function createFakeSupabase(
   initial: Tables = {},
   opts: {
@@ -210,16 +237,18 @@ export function createFakeSupabase(
       },
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       in(col: string, vals: any[]) {
-        inVals = vals
-        const s = new Set(vals)
-        filters.push((r) => s.has(r[col]))
-        return q
+        // Through the wire format: postgrest-js quotes a value only when it holds , ( ) and escapes nothing, then
+        // PostgREST parses the list. A value only matches if it survives that, as on the real server (#352).
+        return q.filter(col, "in", `(${[...new Set(vals)].map((v) => (typeof v === "string" && /[,()]/.test(v) ? `"${v}"` : `${v}`)).join(",")})`)
       },
-      /** Only `in` with a quoted list, as `lib/supabase/in-text.ts` writes it. */
+      /** Only `in`, with the list as PostgREST reads it: a quoted value ends at its first unescaped quote; a list it cannot read matches nothing (the whole chunk, as on the real server). */
       filter(col: string, op: string, list: string) {
         if (op !== "in") throw new Error(`fake supabase: filter op "${op}" is not supported`)
-        const vals = (list.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((v) => v.slice(1, -1).replace(/\\(.)/g, "$1"))
-        return q.in(col, vals)
+        const vals = parsePostgrestList(list)
+        inVals = vals ?? []
+        const set = new Set(vals ?? [])
+        filters.push((r) => vals !== null && set.has(typeof r[col] === "string" ? r[col] : String(r[col])))
+        return q
       },
       // PostgREST `or` filter — supports `col.is.null`, `col.not.is.null` and `col.{eq,lt,gt}.value` terms.
       or(expr: string) {

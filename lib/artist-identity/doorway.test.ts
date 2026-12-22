@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { ArtistIdentity, type ArtistsClient } from "."
-import { createFakeSupabase, type Row } from "@/lib/recommendation/__fixtures__/fake-supabase"
+import { createFakeSupabase, parsePostgrestList, type Row } from "@/lib/recommendation/__fixtures__/fake-supabase"
 import type { Artist } from "@/lib/music-provider/types"
 
 // Doorway suite: every test goes through the ArtistIdentity interface against
@@ -34,6 +34,11 @@ function setup(rows: Row[] = []) {
       q.in = (c: string, v: unknown[]) => {
         inSizes.push(v.length)
         return origIn(c, v)
+      }
+      const origFilter = q.filter
+      q.filter = (c: string, op: string, v: string) => {
+        inSizes.push(parsePostgrestList(v)?.length ?? -1)
+        return origFilter(c, op, v)
       }
       return q
     }) as ArtistsClient["from"],
