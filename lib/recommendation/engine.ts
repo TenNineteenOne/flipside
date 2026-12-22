@@ -32,6 +32,8 @@ const RESOLVE_CONCURRENCY = 6
  * resolves but is needed only in `runSecondary`. Two workers with no pause
  * keep it about as gentle as the old 4 workers with a 200 ms pause, so it
  * takes 2 of the gate's 12 slots, not 4, and the bleed keeps its budget.
+ * Once the pick no longer waits on them it widens to RESOLVE_CONCURRENCY, so
+ * the background tiers finish sooner.
  */
 const SECONDARY_CONCURRENCY = 2
 
@@ -485,11 +487,14 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // gets the blocking tuning and overlaps the bleed wait. Gated + rehydrated by the same pipeline, so the
   // backfill reserve and the secondary tier both arrive filtered and warm.
   const short = baseTop.length < TARGET
+  let pickDone!: () => void
+  const picked = new Promise<void>((r) => (pickDone = r))
   const secondaryResolvePromise = secondaryNames.length === 0
     ? null
     : candidates.resolve(secondaryNames, {
         keep: (a) => feedKeeps(a, 'similar'),
         concurrency: short ? RESOLVE_CONCURRENCY : SECONDARY_CONCURRENCY,
+        widen: short ? undefined : { to: RESOLVE_CONCURRENCY, when: picked },
         signal,
       }).catch((err): Awaited<ReturnType<typeof candidates.resolve>> => {
         // A failed secondary resolve must neither go unhandled (a zero-top run never awaits it) nor
@@ -499,6 +504,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
       })
 
   let top = await outsidePicks.pick(baseTop, pool, passCut)
+  pickDone() // the outside pools' waits are over: what they resolve from here on is background work too
 
   // Backfill (#135). The exclusion gate and failed lookups can leave a
   // thin-signal user's pick below TARGET. The secondary pool is already

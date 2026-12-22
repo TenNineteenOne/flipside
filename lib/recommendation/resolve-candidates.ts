@@ -37,6 +37,8 @@ export interface ResolveDeps {
   enrichArtist?: (name: string) => Promise<ArtistEnrichment | null>
   /** Number of parallel miss-resolver workers. Default 4. */
   concurrency?: number
+  /** Once `when` settles, more workers join, up to `to` in all (a pool held back while other resolves need the gate). */
+  widen?: { to: number; when: Promise<unknown> }
   /**
    * Batch read-ahead for the misses' lookups (e.g. one lastfm_cache SELECT for
    * every getInfo key) before the workers start. Best-effort.
@@ -165,7 +167,14 @@ export async function resolveArtistsByName(
     }
   }
 
-  await Promise.all(Array.from({ length: concurrency }, runWorker))
+  const workers = Promise.all(Array.from({ length: concurrency }, runWorker))
+  const { widen } = deps
+  // Whichever comes first: a pool that already ran dry takes no more workers.
+  const extra = widen
+    ? Promise.race([widen.when.then(() => {}, () => {}), workers]).then(() =>
+        Promise.all(Array.from({ length: Math.max(0, Math.min(widen.to - concurrency, queue.length)) }, runWorker)))
+    : null
+  await Promise.all([workers, extra])
 
   return result
 }

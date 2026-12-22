@@ -93,7 +93,8 @@ far pool (step 10; always on).
    and the far pool (the Last.fm gate — 12 in flight, 20/s, 200 burst — is the one pacing
    control; the old 125 ms spacing cost ~1.3 s per cold build). The full-pick secondary
    resolve runs on 2 workers, also without spacing, so it leaves the gate to the blocking
-   resolves (a short pick gives it the blocking tuning). Before the workers start, one
+   resolves, and widens to 6 once the pick no longer waits on the far and bleed pools
+   (`widen`; about 2 s off a cold build's background finish). A short pick gives it the blocking tuning. Before the workers start, one
    batched `lastfm_cache` read covers every miss's getInfo (`lastfm.prefetch`). The resolved artist carries
    its roster row's `spotify_id` and (when set) popularity — a name landing on a homonym's
    Spotify row keeps its `spotify_id` and scores on the row's popularity (#175 F-F).

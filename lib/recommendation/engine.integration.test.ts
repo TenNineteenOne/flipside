@@ -1465,26 +1465,40 @@ describe("buildRecommendations — adjacent bleed resolve (perf)", () => {
 })
 
 describe("buildRecommendations — full-pick secondary resolve (perf)", () => {
-  it("runs on 2 workers, so it leaves the Last.fm gate to the blocking resolves", async () => {
-    seed({ users: [{ id: "u1", selected_genres: [] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+  it("runs on 2 workers while the bleed resolves, then widens to the blocking tuning", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock"] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
     lf.similars.set("SeedA", similarRefs(Array.from({ length: 60 }, (_, i) => `Base${i}`)))
+    const { adjacentGenres } = await import("@/lib/genre/adjacency")
+    for (const tag of adjacentGenres("indie-rock", "close")) tagArtists.set(tag, ["BleedArtist"])
+    vi.spyOn(Math, "random").mockReturnValue(0.42) // as above: keeps BleedArtist out of the far pool
     const { PlayableCandidates } = await import("./playable-candidates")
     const orig = PlayableCandidates.prototype.resolve
     const secondary: unknown[] = []
+    const events: string[] = []
     vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
       this: InstanceType<typeof PlayableCandidates>,
       names,
       o = {},
     ) {
-      if (names.includes("Base0")) secondary.push(o.concurrency) // tail-first: the first refs are secondary
-      return orig.call(this, names, o)
+      const kind = names.includes("BleedArtist") ? "bleed" : names.includes("Base0") ? "secondary" : "other"
+      if (kind === "secondary") { // tail-first: the first refs are secondary
+        secondary.push({ concurrency: o.concurrency, to: o.widen?.to })
+        void o.widen?.when.then(() => events.push("widen"))
+      }
+      // A slow bleed (well inside the pick's wait budget): the secondary resolve starts while it still runs.
+      if (kind === "bleed") await new Promise((r) => setTimeout(r, 100))
+      const out = await orig.call(this, names, o)
+      events.push(`end:${kind}`)
+      return out
     })
 
     const result = await buildRecommendations(baseInput())
     await result.finish()
 
     expect(result.count).toBeGreaterThan(0)
-    expect(secondary).toEqual([2])
+    expect(secondary).toEqual([{ concurrency: 2, to: 6 }])
+    expect(events).toContain("end:bleed")
+    expect(events.indexOf("widen")).toBeGreaterThan(events.indexOf("end:bleed"))
   })
 })
 
