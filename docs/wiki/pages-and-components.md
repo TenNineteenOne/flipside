@@ -38,7 +38,9 @@ Breakpoints use range syntax (`width < 900px` / `width >= 900px`) so fractional 
 scaling) always match exactly one side. The layout rule (feed and shell): **desktop** (rail, feed
 panes) at width ≥ 900px and height ≥ 540px; **tablet** feed at 640–899px wide and ≥ 680px tall;
 otherwise the phone **Snap** feed with the top bar and tab bar (this includes phones in landscape
-900px and wider, e.g. 932x430, and short desktop windows). Under `forced-colors: active` the
+900px and wider, e.g. 932x430, and short desktop windows). The TS side reads these rules (and the short-viewport
+and no-preview-rows heights) from `lib/breakpoints.ts`; `feed.css` and `shell.css` repeat them by hand, and
+`lib/breakpoints.test.ts` fails when a copy differs. Under `forced-colors: active` the
 progress strip (current = `Highlight`, liked = `CanvasText`, passed = `GrayText`), selected rows,
 popularity meter and challenge bar get system colours, and the background-only controls (Snap
 triage buttons, track chips, Play preview, the landing's primary buttons) a 1px `ButtonText` border.

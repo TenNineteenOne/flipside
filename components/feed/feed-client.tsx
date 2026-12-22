@@ -12,6 +12,7 @@ import type { PlaylistState } from "@/lib/playlist/state"
 import { useShellBadge } from "@/components/shell/shell-context"
 import type { MusicPlatform } from "@/lib/music-links"
 import { firstUndecided } from "@/lib/feed/triage-queue"
+import { DESKTOP_QUERY, TABLET_QUERY } from "@/lib/breakpoints"
 import { isPlayable, useFeedFill } from "@/lib/hooks/use-feed-fill"
 import { localDay, readRegenSkip, RegenerateDialog, regenPlan, writeRegenSkip, type PlaylistChoice, type RegenChoice } from "@/components/feed/regenerate-dialog"
 import { useFeedGeneration } from "@/lib/hooks/use-feed-generation"
@@ -66,9 +67,9 @@ interface FeedClientProps {
 // the guessed tree wherever it is not the viewport's layout and shows that layout's
 // skeleton instead until the client switches, so a wrong guess never flashes the wrong layout.
 // The shell (shell.css) shows its rail under the same desktop condition.
-// Keep these in step with feed.css and components/feed/feed-skeleton.tsx.
+// feed.css and shell.css repeat these rules: lib/breakpoints.test.ts checks every copy.
 type Layout = FeedLayout
-const QUERIES = ["(width >= 900px) and (height >= 540px)", "(width >= 640px) and (height >= 680px)"]
+const QUERIES = [DESKTOP_QUERY, TABLET_QUERY]
 const subscribeLayout = (cb: () => void) => {
   const ms = QUERIES.map((q) => matchMedia(q))
   ms.forEach((m) => m.addEventListener("change", cb))

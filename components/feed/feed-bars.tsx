@@ -9,10 +9,10 @@ import { Segments } from "@/components/feed/feed-parts"
 import { MiniPlayer, useSuppressFloatingPlayer } from "@/components/player/mini-player"
 import { ShellSlot } from "@/components/shell/shell-context"
 import { useAudio } from "@/lib/audio-context"
+import { NO_ROWS_QUERY } from "@/lib/breakpoints"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
 
-/** Too short for the cards' preview rows at any width (feed.css hides them): keep in step with the ev-page rules there. */
-const NO_ROWS = "(height < 400px)"
+const NO_ROWS = NO_ROWS_QUERY
 const subscribeNoRows = (cb: () => void) => {
   const m = matchMedia(NO_ROWS)
   m.addEventListener("change", cb)

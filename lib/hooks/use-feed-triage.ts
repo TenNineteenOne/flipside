@@ -4,6 +4,7 @@ import { createElement, Fragment, useCallback, useEffect, useMemo, useState, use
 import { toast } from "sonner"
 import { Undo2 } from "lucide-react"
 import { useAudio } from "@/lib/audio-context"
+import { SHORT_QUERY } from "@/lib/breakpoints"
 import { createFeedTriage, type JudgeOptions, type TriageInput, type TriageToast } from "@/lib/client/feed-triage"
 import { counts, remaining, visibleQueue, type Signal } from "@/lib/feed/triage-queue"
 import { tuning } from "@/lib/feed/tuning"
@@ -16,8 +17,6 @@ import type { Track } from "@/lib/music-provider/types"
 export type { JudgeOptions }
 
 const TOAST_MS = 5000
-/** Keep in step with the top-right toast offsets in components/feed/feed.css. */
-const SHORT = "(height < 480px)"
 
 // Prototype's Undo: icon, label and the Z key hint (hidden on touch / narrow screens by feed.css).
 const UNDO_LABEL = createElement(
@@ -37,7 +36,7 @@ const sonnerToast: TriageToast = {
       unstyled: true,
       // Short viewports (phones in landscape: the Snap feed) have no room above the triage bar:
       // the toast goes to the top right of the feed area instead (feed.css sets the offsets).
-      position: matchMedia(SHORT).matches ? "top-right" : "bottom-left",
+      position: matchMedia(SHORT_QUERY).matches ? "top-right" : "bottom-left",
       classNames: { toast: "ev-toast", title: "ev-toast-text", actionButton: "ev-toast-undo" },
       action: undo ? { label: UNDO_LABEL, onClick: undo } : undefined,
       onAutoClose: gone,
