@@ -1,5 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/server"
-import { apiError, apiUnauthorized } from "@/lib/errors"
+import { apiError, apiUnauthorized, dbError } from "@/lib/errors"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 import { claimCooldown } from "@/lib/cooldown"
 import { FeedQueue } from "@/lib/feed-queue"
@@ -49,7 +49,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     queueFullPromise,
   ])
 
-  if (userError) return apiError("User not found", 404)
+  if (userError) return dbError(userError, "generate/user")
   // Row gone (account deleted on another device): 401 so the client signs out (#222).
   if (!user) return apiUnauthorized()
 
