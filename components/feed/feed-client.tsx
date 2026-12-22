@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { FeedShortcuts } from "@/components/feed/feed-shortcuts"
 import { FeedSkeleton } from "@/components/feed/feed-skeleton"
 import { ChallengeSkeleton, ChallengeSlot, type ChallengePayload } from "@/components/feed/challenge-strip"
@@ -18,7 +19,7 @@ import { localDay, readRegenSkip, RegenerateDialog, regenPlan, writeRegenSkip, t
 import { useFeedGeneration } from "@/lib/hooks/use-feed-generation"
 import { useFeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
-import type { GenerateResult } from "@/lib/client/feed-generation"
+import { NO_NEW_ARTISTS, type GenerateResult } from "@/lib/client/feed-generation"
 import type { FeedLayout } from "@/lib/feed/layout-guess"
 import { FEED_LOW, FEED_SIZE } from "@/lib/feed/list"
 
@@ -224,6 +225,11 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
     if (r === null || !aliveRef.current) return
     if (r.kind === "unauthorized") {
       window.location.href = "/sign-in" // eslint-disable-line react-hooks/immutability -- full reload to sign-in
+      return
+    }
+    // Nothing new: the server kept the old queue, so keep what is on screen too, rated cards included.
+    if (r.kind === "empty") {
+      toast(NO_NEW_ARTISTS)
       return
     }
     // A dropped request (status 0) is not a failed one: the server usually finished, so look for its Feed.

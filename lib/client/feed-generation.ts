@@ -11,6 +11,9 @@
 
 export const GENERATE_URL = "/api/recommendations/generate"
 
+/** What the Feed says when a generate run found nothing new. */
+export const NO_NEW_ARTISTS = "No new artists found. Try adding genres or artists in Settings."
+
 export type GenerateKind =
   /** 2xx with new recs written. */
   | "ready"
@@ -96,7 +99,7 @@ export function loaderAction(r: GenerateResult): { action: "refresh" } | { actio
     case "empty":
       return {
         action: "error",
-        message: "No new artists found. Try adding genres or artists in Settings.",
+        message: NO_NEW_ARTISTS,
       }
     default:
       return {
