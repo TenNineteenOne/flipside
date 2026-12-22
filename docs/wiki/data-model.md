@@ -1,6 +1,6 @@
 ---
 title: Data Model (Supabase)
-updated: 2026-12-20
+updated: 2026-12-22
 related: [[auth-and-session]], [[generation-engine]], [[api-routes]]
 ---
 
@@ -56,7 +56,7 @@ set on name-only rows), `source` (`lastfm`|`statsfm`; legacy rows may carry
 `spotify_recent`|`spotify_top`), `play_count`, `last_seen_at`, `id_resolution_attempted_at`.
 Unique partial indexes on `(user_id, artist_id) WHERE artist_id IS NOT NULL` and
 `(user_id, lastfm_artist_name) WHERE lastfm_artist_name IS NOT NULL AND artist_id IS NULL`
-(0041). `play_count` holds the real play count when the source gives one (Last.fm; raised, never lowered), else it bumps by one per sync via `rpc_bump_listened_play_counts` (0041).
+(0041). `play_count` holds the real play count when the source gives one (raised, never lowered), else 1; re-reading a source's list never raises it (#348). `rpc_bump_listened_play_counts` (0041) is no longer called.
 
 ### `recommendation_cache` — the Feed queue
 Per-user scored queue, unique `(user_id, artist_id)`. Columns: `user_id`, `artist_id`, `artist_data` (jsonb),

@@ -1,6 +1,6 @@
 ---
 title: External APIs
-updated: 2026-12-20
+updated: 2026-12-22
 related: [[music-providers]], [[spotify-dependency]], [[generation-engine]], [[api-routes]]
 ---
 
@@ -29,9 +29,9 @@ Feed's "played more than 5 times" filter works after one sync. Last.fm: the all-
 the number of those tracks. stats.fm: `streams`, when it is a number. `saveListens` stores
 the count on insert and only ever **raises** an existing row to it (guarded `play_count < n`
 UPDATE; the 23505 conflict fallback does the same), so rows that held the old per-sync counts
-correct themselves on the next sync and two sources never lower each other. A source with no
-count (stats.fm `streams: null`) keeps the old behaviour: 1 on insert, +1 per sync
-(`rpc_bump_listened_play_counts`). When the resolver merges a name-only row into an existing
+correct themselves on the next sync and two sources never lower each other. An artist with no
+count (stats.fm `streams: null`, seen on accounts without imported history) is stored as 1
+and never raised by re-reading the list: both sources send their whole list on every pull (#348). When the resolver merges a name-only row into an existing
 artist row it keeps the higher count (it used to add them). Id/name lists go out 200 per
 request (#222).
 

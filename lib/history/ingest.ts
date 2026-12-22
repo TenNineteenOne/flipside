@@ -8,7 +8,7 @@ export type ListenSource = "lastfm" | "statsfm"
 
 /**
  * One listened artist from a history source. `spotifyId` is evidence (mint by id).
- * `plays` is the source's REAL play count for the artist, when it gives one (#215).
+ * `plays` is the source's REAL play count for the artist, when it gives one (#215); none counts as one play.
  */
 export interface Listen {
   name: string
@@ -16,12 +16,15 @@ export interface Listen {
   plays?: number
 }
 
-/** key → real play count; `undefined` = the source gave none (count sightings instead). */
-type PlaysByKey = Map<string, number | undefined>
+/** key → play count. */
+type PlaysByKey = Map<string, number>
 
+/**
+ * A listen without a count is one play. Both sources send their whole list on every pull, so counting
+ * sightings would add one per sync and make the artist "known" after six (#348).
+ */
 function notePlays(map: PlaysByKey, key: string, plays: number | undefined): void {
-  const prev = map.get(key)
-  map.set(key, prev === undefined ? plays : plays === undefined ? prev : Math.max(prev, plays))
+  map.set(key, Math.max(map.get(key) ?? 0, plays ?? 1))
 }
 
 const LOG_PREFIX: Record<ListenSource, string> = {
@@ -88,11 +91,11 @@ export async function resolveListens(supabase: SupabaseClient, userId: string, s
  * select-existing → partition insert-vs-update → batch insert (per-row fallback
  * on a 23505 conflict) → play_count write, for one key column (#C7).
  *
- * play_count (#215): a key with a real play count stores it, and an existing
+ * play_count (#215): a key's count is stored on insert, and an existing
  * row is only ever RAISED to it (`play_count < n` guard in the UPDATE, so a
- * concurrent sync from the other source can't be lowered). A key without one
- * keeps the old behaviour: 1 on insert, atomic +1 per sync that sees it.
- * Rows written before #215 hold sync counts and are raised the same way.
+ * concurrent sync from the other source can't be lowered). Re-reading the same
+ * list never raises a row (#348). Rows written before #215 hold sync counts and
+ * are raised the same way.
  *
  * Throws on a failed select or insert so the sync reports failure; a failed
  * play_count write on an existing row is only logged.
@@ -134,8 +137,7 @@ async function upsertListened(
     play_count: number
     last_seen_at: string
   }> = []
-  const bumpIds: string[] = [] // no real count: +1 per sync
-  const seenIds: string[] = [] // real count: last_seen_at now…
+  const seenIds: string[] = [] // last_seen_at now…
   const raiseIds = new Map<number, string[]>() // …and play_count raised to the key (count → row ids)
   for (const [key, count] of plays) {
     const existing = existingMap.get(key)
@@ -145,11 +147,9 @@ async function upsertListened(
         artist_id: keyColumn === "artist_id" ? key : null,
         lastfm_artist_name: keyColumn === "lastfm_artist_name" ? key : null,
         source,
-        play_count: count ?? 1,
+        play_count: count,
         last_seen_at: now,
       })
-    } else if (count === undefined) {
-      bumpIds.push(existing.id)
     } else {
       seenIds.push(existing.id)
       if (count > existing.playCount) raiseIds.set(count, [...(raiseIds.get(count) ?? []), existing.id])
@@ -168,17 +168,15 @@ async function upsertListened(
         // of these keys (name-only via the unresolved-name unique, or artist_id
         // via the (user_id, artist_id) unique). Retry per-row so one conflict
         // doesn't drop the batch; a per-row 23505 means the row exists → raise
-        // it to this source's real count (no count: it was just counted, skip).
+        // it to this source's count.
         const retry = async (row: (typeof toInsert)[number]) => {
           const { error: rowErr } = await table().insert(row)
           if (!rowErr) return
           if (rowErr.code !== "23505") throw new Error(`${logPrefix} Row insert (${label}) error: ${rowErr.message}`)
           const key = (keyColumn === "artist_id" ? row.artist_id : row.lastfm_artist_name) as string
-          if (plays.get(key) !== undefined) {
-            writes.push(() =>
-              table().update({ play_count: row.play_count, last_seen_at: now }).eq("user_id", userId).eq(keyColumn, key).lt("play_count", row.play_count),
-            )
-          }
+          writes.push(() =>
+            table().update({ play_count: row.play_count, last_seen_at: now }).eq("user_id", userId).eq(keyColumn, key).lt("play_count", row.play_count),
+          )
         }
         for (const rows of chunked(toInsert, WRITE_CONCURRENCY)) await Promise.all(rows.map(retry))
       } else {
@@ -187,11 +185,6 @@ async function upsertListened(
     }
   }
 
-  if (bumpIds.length > 0) {
-    // Atomic play_count + 1 in the DB (0041 RPC) — a read-modify-write here would
-    // lose increments from a concurrent sync bumping the same row.
-    writes.push(() => supabase.rpc("rpc_bump_listened_play_counts", { p_user_id: userId, p_ids: bumpIds, p_now: now }))
-  }
   for (const chunk of chunked(seenIds)) {
     writes.push(() => table().update({ last_seen_at: now }).eq("user_id", userId).in("id", chunk))
   }
@@ -209,7 +202,7 @@ async function upsertListened(
     }
   }
 
-  console.log(`${logPrefix} ${label} batch insert=${toInsert.length} update=${bumpIds.length + seenIds.length}`)
+  console.log(`${logPrefix} ${label} batch insert=${toInsert.length} update=${seenIds.length}`)
 }
 
 function chunked<T>(items: T[], size = CHUNK): T[][] {

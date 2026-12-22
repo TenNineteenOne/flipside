@@ -4,7 +4,7 @@ import type { SourcePlays } from "@/lib/history/taste"
 
 interface TopArtists {
   items?: Array<{
-    /** Null when stats.fm has no imported history for the user. */
+    /** Null on every item and range for some accounts without imported history (seen 2026-12-22). */
     streams?: number | null
     artist?: { name?: string; genres?: string[] }
   }>

@@ -18,22 +18,7 @@ import { createFakeSupabase, type Row, type Tables } from "@/lib/recommendation/
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
 
 function setup(initial: Tables = {}) {
-  const fake = createFakeSupabase(
-    { artists: [], listened_artists: [], ...initial },
-    {
-      rpcs: {
-        rpc_bump_listened_play_counts: (args: { p_user_id: string; p_ids: string[]; p_now: string }, tables) => {
-          for (const r of tables.listened_artists) {
-            if (r.user_id === args.p_user_id && args.p_ids.includes(r.id)) {
-              r.play_count += 1
-              r.last_seen_at = args.p_now
-            }
-          }
-          return { error: null }
-        },
-      },
-    },
-  )
+  const fake = createFakeSupabase({ artists: [], listened_artists: [], ...initial })
   return { supabase: fake.client, tables: fake.tables }
 }
 
@@ -71,7 +56,7 @@ describe("ingestListens — listens in → listened_artists rows out", () => {
     expect(tables.listened_artists[1].id_resolution_attempted_at).toBeTruthy() // resolve pass ran
   })
 
-  it("bumps play_count on existing rows instead of inserting duplicates", async () => {
+  it("updates existing rows instead of inserting duplicates, and never lowers their count", async () => {
     const { supabase, tables } = setup({
       artists: [{ id: U(3), spotify_id: "sp-x", name: "X", name_lower: "x" }],
       listened_artists: [
@@ -83,8 +68,8 @@ describe("ingestListens — listens in → listened_artists rows out", () => {
     await ingestListens(supabase, "u1", "statsfm", [{ name: "X", spotifyId: "sp-x" }])
 
     expect(tables.listened_artists.map(shape)).toEqual([
-      { user_id: "u1", artist_id: U(3), lastfm_artist_name: null, source: "statsfm", play_count: 6 },
-      { user_id: "u1", artist_id: null, lastfm_artist_name: "Aphex Twin", source: "lastfm", play_count: 8 },
+      { user_id: "u1", artist_id: U(3), lastfm_artist_name: null, source: "statsfm", play_count: 5 },
+      { user_id: "u1", artist_id: null, lastfm_artist_name: "Aphex Twin", source: "lastfm", play_count: 7 },
       { user_id: "u1", artist_id: null, lastfm_artist_name: "Boards of Canada", source: "lastfm", play_count: 1 },
     ])
     expect(tables.artists).toHaveLength(1) // sp-x already known — no new row
@@ -192,12 +177,13 @@ describe("ingestListens — listens in → listened_artists rows out", () => {
       expect(row("high").last_seen_at).not.toBe(seen) // still marked as seen by this sync
     })
 
-    it("a source without counts keeps counting sightings, even on a row that holds a real count", async () => {
+    it("a listen without a count is one play, and re-reading the whole list never raises it (#348)", async () => {
       const { supabase, tables } = setup({
-        listened_artists: [{ id: "a", user_id: "u1", artist_id: null, lastfm_artist_name: "A", source: "lastfm", play_count: 500, id_resolution_attempted_at: new Date().toISOString() }],
+        listened_artists: [{ id: "a", user_id: "u1", artist_id: null, lastfm_artist_name: "A", source: "lastfm", play_count: 500, last_seen_at: "2026-01-01T00:00:00.000Z", id_resolution_attempted_at: new Date().toISOString() }],
       })
-      await ingestListens(supabase, "u1", "statsfm", [{ name: "A" }])
-      expect(tables.listened_artists[0].play_count).toBe(501)
+      for (let sync = 0; sync < 7; sync++) await ingestListens(supabase, "u1", "statsfm", [{ name: "A" }, { name: "B" }])
+      expect(tables.listened_artists.map((r) => [r.lastfm_artist_name, r.play_count])).toEqual([["A", 500], ["B", 1]])
+      expect(tables.listened_artists[0].last_seen_at).not.toBe("2026-01-01T00:00:00.000Z")
     })
 
     it("a 23505 conflict raises the row the other sync just inserted to this source's count", async () => {
@@ -226,13 +212,19 @@ describe("ingestListens — listens in → listened_artists rows out", () => {
     })
   })
 
-  it("a failed play_count bump is logged, not thrown", async () => {
+  it("a failed play_count write is logged, not thrown", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {})
-    const fake = createFakeSupabase({
-      artists: [],
+    const { supabase, tables } = setup({
       listened_artists: [{ id: "a", user_id: "u1", artist_id: null, lastfm_artist_name: "A", source: "lastfm", play_count: 1, id_resolution_attempted_at: new Date().toISOString() }],
     })
-    await expect(ingestListens(fake.client, "u1", "lastfm", [{ name: "A" }])).resolves.toBeUndefined()
-    expect(err).toHaveBeenCalledWith("[accumulateLastFmHistory] Batch update (names) error:", "no rpc rpc_bump_listened_play_counts")
+    const failed: Record<string, unknown> = { then: (done: (r: unknown) => void) => done({ error: { message: "down" } }) }
+    for (const m of ["eq", "in", "lt"]) failed[m] = () => failed
+    const client = {
+      ...supabase,
+      from: (t: string) => Object.assign(supabase.from(t), t === "listened_artists" ? { update: () => failed } : {}),
+    }
+    await expect(saveListens(client, "u1", "lastfm", [{ name: "A", plays: 9 }])).resolves.toBeUndefined()
+    expect(tables.listened_artists[0].play_count).toBe(1)
+    expect(err).toHaveBeenCalledWith("[accumulateLastFmHistory] Batch update (names) error:", "down")
   })
 })
