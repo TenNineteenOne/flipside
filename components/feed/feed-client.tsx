@@ -21,6 +21,7 @@ import { useFeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import type { GenerateResult } from "@/lib/client/feed-generation"
 import { createRegenerate } from "@/lib/client/regenerate"
+import { createFeedList } from "@/lib/client/feed-list"
 import { goToSignIn } from "@/lib/client/playlist-send"
 import type { FeedLayout } from "@/lib/feed/layout-guess"
 import { FEED_LOW, FEED_SIZE } from "@/lib/feed/list"
@@ -100,8 +101,8 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
   // reordered or removed — appended recs land at the end. Keyed by
   // artist_id so React never remounts an existing card on append.
   const [recs, setRecs] = useState<CardArtist[]>(recommendations)
-  // A Regenerate whose new list wasn't there yet: the old cards wait on screen for it (see regenerate).
-  const replacingRef = useRef(false)
+  // Across a Regenerate: a new list that wasn't there yet takes the unrated cards' place when it arrives.
+  const listRef = useRef(createFeedList<CardArtist>({ update: setRecs, rated: () => triageRef.current.signals }))
 
   // Append-poller: after first paint, poll for newly-confirmed cards that the
   // background after() block has written. Appends deduped, playable-only recs to
@@ -110,19 +111,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
     initialIds: recommendations.map((r) => r.id),
     // A full list with enough left to rate does not grow, so there is nothing to poll for.
     targetCount: filling || recommendations.length < FEED_LOW ? FEED_SIZE : 0,
-    onAppend: (newRecs) => {
-      // The new list after a Regenerate has arrived: it takes the unrated cards' place; the rated ones stay.
-      const replacing = replacingRef.current
-      replacingRef.current = false
-      const { signals } = triageRef.current
-      setRecs((prev) => {
-        const kept = replacing ? prev.filter((r) => signals.has(r.id)) : prev
-        const seenIds = new Set(kept.map((r) => r.id))
-        const deduped = newRecs.filter((r) => !seenIds.has(r.id))
-        if (deduped.length === 0 && kept === prev) return prev
-        return [...kept, ...deduped]
-      })
-    },
+    onAppend: (newRecs) => listRef.current.append(newRecs),
   })
 
   // Background top-up: when few unrated artists are left (the server has already used its reserve), generate more on mount and
@@ -233,8 +222,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
       toast: (message) => void toast(message),
       signIn: goToSignIn,
       swap: (fresh) => {
-        replacingRef.current = false
-        setRecs(fresh)
+        listRef.current.swap(fresh)
         // Start the fresh batch at its top, not wherever the old selection lands in it.
         triageRef.current.select(firstUndecided(fresh.map((a) => a.id), triageRef.current.signals))
         // A fresh layout mount (keyed below): a clean swap instead of the old rows animating out (desktop)
@@ -244,7 +232,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
         restartFeedFill(fresh.map((a) => a.id))
       },
       wait: (seen, target) => {
-        replacingRef.current = true
+        listRef.current.wait()
         restartFeedFill(seen, target) // the cards stay on screen
       },
       refresh: () => router.refresh(),
