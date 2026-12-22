@@ -2,7 +2,7 @@ import { withCronRoute, type ServiceClient } from "@/lib/api/with-authed-route"
 import { claimCooldown } from "@/lib/cooldown"
 import { apiError } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
-import { freedStamp, LOCK_MS } from "@/lib/playlist/lock"
+import { backoffStamp, freedStamp, LOCK_MS } from "@/lib/playlist/lock"
 import { latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
 import { buildFeed } from "@/lib/recommendation/refresh-feed"
 import { FeedQueue, MIN_FRESH_CARDS } from "@/lib/feed-queue"
@@ -85,7 +85,11 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
       await supabase.from("users").update({ playlist_requested_at: null }).eq("id", user.id)
     } else {
       failed[result.reason] = (failed[result.reason] ?? 0) + 1
-      if (result.reason === "grant" || result.reason === "busy") break // the same for everyone, and the lock stays: the button must not hammer Spotify
+      if (result.reason === "grant" || result.reason === "busy") {
+        // The same for everyone. The lock stays for 10 minutes (the button must not hammer Spotify), dated so nobody waits for it.
+        await supabase.from("users").update({ playlist_requested_at: backoffStamp() }).eq("id", user.id)
+        break
+      }
       // The button works again at once; the old stamp still sorts this user behind those never tried.
       await supabase.from("users").update({ playlist_requested_at: freedStamp() }).eq("id", user.id)
     }

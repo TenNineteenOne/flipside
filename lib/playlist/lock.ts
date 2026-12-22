@@ -8,6 +8,9 @@ export const RUN_MS = 180 * 1000
 /** A second press (after a reload, or on another device) waits this long for the one that is running. */
 export const JOIN_MS = 60_000
 
+/** A `playlist_requested_at` that keeps the lock for the rest of LOCK_MS but is old enough that nobody waits for it. */
+export const backoffStamp = () => new Date(Date.now() - RUN_MS - 1000).toISOString()
+
 /** A `playlist_requested_at` that frees the lock at once but still sorts the user after those never tried. */
 export const freedStamp = () => new Date(Date.now() - LOCK_MS - 1000).toISOString()
 
@@ -15,8 +18,8 @@ export const freedStamp = () => new Date(Date.now() - LOCK_MS - 1000).toISOStrin
  * Claim the lock, waiting for a running update to finish. "busy": still held after the wait or stale
  * (a backoff); "gone": the account no longer exists.
  */
-export async function claimTurn(supabase: ServiceClient, userId: string, joinMs = JOIN_MS): Promise<"claimed" | "busy" | "gone"> {
-  const until = Date.now() + joinMs
+export async function claimTurn(supabase: ServiceClient, userId: string): Promise<"claimed" | "busy" | "gone"> {
+  const until = Date.now() + JOIN_MS
   for (;;) {
     if ((await claimCooldown(supabase, userId, "playlist_requested_at", LOCK_MS)) === "claimed") return "claimed"
     const { data, error } = await supabase.from("users").select("playlist_requested_at").eq("id", userId).maybeSingle()

@@ -1,7 +1,7 @@
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 import { apiError, apiUnauthorized } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
-import { claimTurn, RUN_MS } from "@/lib/playlist/lock"
+import { backoffStamp, claimTurn } from "@/lib/playlist/lock"
 import { DAILY_UPDATES, easternDay, updatesLeft, updatesUsed } from "@/lib/playlist/limit"
 import { playlistUrl } from "@/lib/playlist/state"
 import { FeedQueue, listChangedSince } from "@/lib/feed-queue"
@@ -63,7 +63,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, supabase }) => {
     return apiError(FAILURES.failed[1], FAILURES.failed[0])
   } finally {
     // Spotify asked us to back off: keep the lock for the rest of LOCK_MS, dated so that nobody waits for it.
-    const stamp = backOff ? new Date(Date.now() - RUN_MS - 1000).toISOString() : null
+    const stamp = backOff ? backoffStamp() : null
     const { error } = await supabase.from("users").update({ playlist_requested_at: stamp }).eq("id", userId)
     if (error) console.error(`[playlist/send] lock release failed err="${error.message}"`)
   }

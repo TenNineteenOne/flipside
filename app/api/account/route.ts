@@ -7,7 +7,9 @@ import { claimTurn } from "@/lib/playlist/lock"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 
-export const maxDuration = 90 // up to 60 s behind a running playlist update
+export const maxDuration = 120 // up to 62 s behind a running playlist update, then CLEAR_MS for the clear
+/** The clear is best effort: it never delays the delete past this. */
+const CLEAR_MS = 20_000
 
 export const DELETE = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
   const supabase = createServiceClient()
@@ -15,9 +17,13 @@ export const DELETE = withAuthedCsrfRoute(async ({ userId, request }): Promise<R
   // Wait for a running playlist update, so its songs can't land after the clear. One that outlives the wait is not
   // stopped: shortcut: a run over 60 s can still refill the playlist, when updates can end sooner than a minute and a half.
   let locked = false
-  if (isPlaylistConfigured()) {
+  const configured = isPlaylistConfigured()
+  if (configured) {
     locked = (await claimTurn(supabase, userId)) === "claimed"
-    await clearPlaylist(supabase, userId) // needs the row we are about to delete
+    // needs the row we are about to delete; Spotify retries and waits can run long, and the account must go
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([clearPlaylist(supabase, userId), new Promise((r) => (timer = setTimeout(r, CLEAR_MS)))])
+    clearTimeout(timer)
   }
 
   // All child tables that reference users(id) have ON DELETE CASCADE, so deleting
@@ -27,7 +33,8 @@ export const DELETE = withAuthedCsrfRoute(async ({ userId, request }): Promise<R
   const { error } = await supabase.from("users").delete().eq("id", userId)
   if (error) {
     console.error("[account/delete] failed:", error.message)
-    if (locked) await supabase.from("users").update({ playlist_requested_at: null }).eq("id", userId) // they stay and can update
+    // They stay and can update. The playlist was just emptied, so it no longer matches the Feed it was made from.
+    if (configured) await supabase.from("users").update({ playlist_artist_ids: null, ...(locked && { playlist_requested_at: null }) }).eq("id", userId)
     return apiError("Failed to delete account", 500)
   }
 

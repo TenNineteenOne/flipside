@@ -321,6 +321,29 @@ describe("POST /api/playlist/send, accounts", () => {
   })
 })
 
+describe("DELETE /api/account, playlist", () => {
+  it("deletes the account even when Spotify is too slow to clear the playlist", async () => {
+    const u = await player({ flipside_playlist_id: "pl0" })
+    let release!: () => void
+    const hung = new Promise<void>((r) => (release = r))
+    override = async (m) => (m === "PUT" ? (await hung, json({ snapshot_id: "x" })) : undefined)
+    const began = Date.now()
+    const res = await call(deleteAccount, "DELETE", "/api/account")
+    release()
+    expect(res.status).toBe(200)
+    expect(Date.now() - began).toBeLessThan(30_000)
+    expect((await admin.from("users").select("id").eq("id", u.id)).data).toEqual([])
+  }, 45_000)
+
+  it("a failed delete frees the lock and marks the emptied playlist as out of date", async () => {
+    const u = await player({ flipside_playlist_id: "pl0", playlist_artist_ids: [randomUUID()] })
+    kit.failing({ table: "users", method: "DELETE" })
+    expect((await call(deleteAccount, "DELETE", "/api/account")).status).toBe(500)
+    expect(await userRow(u)).toMatchObject({ playlist_requested_at: null, playlist_artist_ids: null })
+    expect(puts().map((c) => JSON.parse(c.body).uris)).toEqual([[]]) // it was emptied
+  })
+})
+
 describe("POST /api/playlist/send, time", () => {
   it("waits for a Feed that is still filling", async () => {
     const u = await player({ last_generated_at: new Date().toISOString() })
@@ -465,15 +488,34 @@ describe("weekly job", () => {
     let n = 0
     override = (m) => (m === "PUT" && n++ === 0 ? json({ error: "down" }, 500) : undefined)
     expect((await cron()).body).toMatchObject({ updated: 0, failed: { failed: 1 } })
-    expect((await userRow(u)).playlist_requested_at).not.toBeNull() // the queue puts the users tried longest ago first
+    // Dated just past the lock, not cleared: the queue puts the users tried longest ago first.
+    const age = Date.now() - Date.parse((await userRow(u)).playlist_requested_at as string)
+    expect(age).toBeGreaterThan(10 * 60_000)
+    expect(age).toBeLessThan(11 * 60_000)
     expect((await send()).status).toBe(200) // the button is not locked out for 10 minutes
+  })
+
+  it("a thin Feed frees the lock the same way", async () => {
+    const u = await newUser({ fame_level: 2, weekly_playlist_opt_in: true, flipside_playlist_id: "pl0", weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z" })
+    tags.push(u.tag)
+    await cards(u, many(u, 1))
+    expect((await cron()).body).toMatchObject({ updated: 0, failed: { thin_feed: 1 } })
+    const age = Date.now() - Date.parse((await userRow(u)).playlist_requested_at as string)
+    expect(age).toBeGreaterThan(10 * 60_000)
+    expect((await send()).status).toBe(200)
   })
 
   it("a spent quota keeps the lock: the button does not hammer Spotify behind it", async () => {
     const u = await due()
     override = (_m, p) => (p === "/v1/search" ? json({ error: { reason: "QUOTA_EXCEEDED" } }, 429, { "retry-after": "1" }) : undefined)
     expect((await cron()).body).toMatchObject({ updated: 0, failed: { busy: 1 } })
-    expect(Date.now() - Date.parse((await userRow(u)).playlist_requested_at as string)).toBeLessThan(60_000)
+    // Kept for the rest of its 10 minutes, but dated so that nobody waits for it.
+    const age = Date.now() - Date.parse((await userRow(u)).playlist_requested_at as string)
+    expect(age).toBeGreaterThan(180_000)
+    expect(age).toBeLessThan(10 * 60_000)
+    const began = Date.now()
+    expect((await send()).status).toBe(429)
+    expect(Date.now() - began).toBeLessThan(2000)
   })
 
   it("answers 500 when the queue cannot be read", async () => {
