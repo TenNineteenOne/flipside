@@ -449,12 +449,12 @@ describe("weekly job", () => {
     expect(Object.keys(await rowsOf(due)).filter((k) => k.startsWith("n")).length).toBeGreaterThanOrEqual(5) // the Feed was topped up first
   })
 
-  it("a Feed topped up before the playlist gets its cover colours, like any other build (#349)", async () => {
+  it("a Feed topped up before the playlist is not given cover colours there: the top-up has a clock, the nightly job paints (#349)", async () => {
     const u = await withBuild({ weekly_playlist_opt_in: true, weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z" }, 6)
     await cards(u, { p1: [song(u, "1")], p2: [song(u, "2")], p3: [song(u, "3")] }, { image: "https://img.example.com/x.jpg" })
     expect((await cron()).body).toMatchObject({ due: 1, updated: 1 })
     const { data } = await admin.from("artists").select("artist_color").in("id", ["p1", "p2", "p3"].map((k) => u.ids[k]))
-    expect(data!.map((a) => a.artist_color)).toEqual(Array(3).fill("#336699"))
+    expect(data!.map((a) => a.artist_color)).toEqual([null, null, null])
   })
 
   it("someone up to date on Thursday is left alone for the week, whatever their Feed does next", async () => {
