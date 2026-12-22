@@ -139,7 +139,8 @@ async function pull(
       return { at: null, count: 0, finish: async () => {} }
     }
     tasteSaved = true
-    await saveListens(supabase, userId, source, plays)
+    // Our own database failing is not the source being down: say so (#352).
+    await saveListens(supabase, userId, source, plays).catch((e: Error) => { throw new SourceError("storage", e.message) })
     console.log(`[history] pulled source=${source} userId=${userId} artists=${plays.length} liked=${taste.liked.length}`)
     return { at: taste.at, count: taste.count, finish: () => finishPull(supabase, userId, source, taste, (t) => save({ [column]: t })) }
   } catch (err) {

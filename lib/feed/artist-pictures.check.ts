@@ -2,7 +2,7 @@
 // wrap past a pinned start), what is stored and what is not, and which artists the nightly 300 reaches.
 import { randomUUID } from "node:crypto"
 import { afterAll, afterEach, expect, it, vi } from "vitest"
-import { admin, cleanup, countingClient, newUser } from "@/lib/feed-queue/check-kit"
+import { admin, cleanup, countingClient, kit, newUser } from "@/lib/feed-queue/check-kit"
 import { NO_COLOUR } from "@/lib/color-utils"
 
 // A cover that cannot be read ("broken") gives the fallback colour, as the real extraction does.
@@ -94,6 +94,16 @@ it("#349: the nightly retries a fallback stored before the fix, and still stores
   })
   await backfillArtistPictures(countingClient(), Date.now() + 10_000)
   expect([await colourOf(ids.old), await colourOf(ids.broken), await colourOf(ids.done)]).toEqual(["#abcdef", null, "#123456"])
+})
+
+it("#352: a colour the nightly backfill cannot store is logged with its artist", async () => {
+  const err = vi.spyOn(console, "error").mockImplementation(() => {})
+  const u = await newUser()
+  const ids = await artists(u, { stuck: { image_url: `https://i.scdn.co/${u.tag}/ok`, artist_color: null } })
+  kit.failing({ table: "artists", method: "PATCH" })
+  await backfillArtistPictures(countingClient(), Date.now() + 10_000)
+  expect(err).toHaveBeenCalledWith(`[artist-pictures] backfill colour write failed id=${ids.stuck} err=injected failure`)
+  expect(await colourOf(ids.stuck)).toBeNull()
 })
 
 it("#349: colours that fail every night cannot keep a newer artist out of the nightly 300", async () => {

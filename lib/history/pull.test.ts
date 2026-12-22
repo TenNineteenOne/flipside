@@ -78,6 +78,14 @@ describe("pullHistory", () => {
   })
 })
 
+describe("pullHistory when our own database fails (#352)", () => {
+  it("is reported as a storage failure, not as the source not answering", async () => {
+    statsfm(200, [item("Fav", 400)])
+    saveListens.mockRejectedValueOnce(new Error("Batch insert error: db down"))
+    expect((await pull()).error).toBe("storage")
+  })
+})
+
 describe("pullHistory on connect", () => {
   const connect = (name: string) => {
     user().lastfm_username = `enc:${name}` // the route saves the name first
