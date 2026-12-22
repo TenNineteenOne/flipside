@@ -1,15 +1,11 @@
 import { createServiceClient } from "@/lib/supabase/server"
-import { apiError, apiUnauthorized } from "@/lib/errors"
+import { apiError, apiUnauthorized, dbError } from "@/lib/errors"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
-import { claimCooldown } from "@/lib/cooldown"
 import { FeedQueue } from "@/lib/feed-queue"
-import { buildRecommendations } from "@/lib/recommendation/engine"
 import { formatGenTiming } from "@/lib/recommendation/gen-timing"
-import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 import { newCallCounts, snapshotCalls, withCallCounts } from "@/lib/metrics/api-call-counter"
-import { runColorPass } from "@/lib/recommendation/refresh-feed"
-import { withinBudget } from "@/lib/within-budget"
+import { buildFeed } from "@/lib/recommendation/refresh-feed"
 import { after, type NextRequest } from "next/server"
 
 // The blocking buildRecommendations() call plus after()'s background
@@ -52,11 +48,11 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     queueFullPromise,
   ])
 
-  if (userError) return apiError("User not found", 404)
+  if (userError) return dbError(userError, "generate/user")
   // Row gone (account deleted on another device): 401 so the client signs out (#222).
   if (!user) return apiUnauthorized()
 
-  const { popularityCurve, undergroundMode } = fameToEngine(user.fame_level)
+  const { undergroundMode } = fameToEngine(user.fame_level)
 
   // Underground only hides famous artists from the Feed: a queue full of those must not stop the build that
   // finds ones it shows (#285). Counted again only then.
@@ -71,9 +67,8 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     }
   }
 
-  // Per-user cooldown: 30 seconds between generate requests (atomic claim —
-  // stamps last_generated_at in the same statement that checks it).
-  if ((await claimCooldown(supabase, userId, "last_generated_at", 30_000)) === "cooling") {
+  // Per-user cooldown: 30 seconds between generate requests (an atomic claim on the build stamp).
+  if (!(await queue.claimBuild(30_000))) {
     return apiError("Please wait before generating more recommendations", 429)
   }
 
@@ -87,18 +82,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // after() work runs after logging and is intentionally excluded.
     const calls = newCallCounts()
     const genStart = Date.now()
-    const { count: recCount, requeued, pending, sourceDown, finish, softenedFilters, metrics } = await withCallCounts(calls, () => buildRecommendations({
-      userId: user.id,
-      playThreshold: FEED_PLAY_THRESHOLD,
-      popularityCurve,
-      undergroundMode,
-    }))
-    // Replace: the old queue goes only now, and only if this build wrote or
-    // re-queued something, so a failed or empty build never leaves the user
-    // with nothing. Every row the build wrote carries created_at >= genStart.
-    const replaced = replace && (recCount > 0 || (requeued ?? 0) > 0)
-      ? await queue.replaceNow(genStart)
-      : null
+    // Replace: the old queue is set aside once the build wrote something, before the background tiers (#285).
+    const build = await withCallCounts(calls, () => buildFeed(supabase, user, replace ? "replace now" : "append"))
+    const { count: recCount, requeued, pending, sourceDown, softenedFilters, metrics } = build
 
     // Snapshot before logging — after() work runs after this point and is excluded.
     const apiCalls = snapshotCalls(calls)
@@ -135,28 +121,14 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // raced the user and is gone). Missing colours fall back to a
     // deterministic name-hash hue.
     after(() => withCallCounts(calls, async () => {
-      // One continuation: finish primary-to-20 (tier-2) and the secondary
-      // pool (no-op when the pipeline failed early), then persist every
-      // confirmed preview — across all soften runs — to artist_tracks_cache
-      // (#162). The flush runs even when the secondary pass throws.
-      try {
-        const left = Math.max(0, started + FINISH_BY_MS - Date.now())
-        const finished = await withinBudget(finish().then(() => true), left)
-        if (!finished) console.error(`[generate] background-cut after=${Date.now() - started}ms`)
-      } catch (err) {
-        console.error(`[generate] background-fail err=${err instanceof Error ? err.message : err}`)
-      }
-
-      // An outage can cut the rest of the build short: a few cards must not cost the user a full queue.
-      await replaced?.settle()
+      // The rest of the build, its replacement settling, then colours (the order is buildFeed's).
+      await build.finish(Math.max(0, started + FINISH_BY_MS - Date.now()))
 
       // Full-generation call counts (blocking + background). The [gen-timing]
       // log above snapshots only the blocking window; this exposes the true
       // per-gen iTunes/Deezer/Last.fm totals for the #162 measurement gate.
       const bgCalls = snapshotCalls(calls)
       console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} deezerCalls=${bgCalls.deezer} lastfmCalls=${bgCalls.lastfm.total}`)
-
-      await runColorPass(supabase, user.id)
     }))
 
     if (sourceDown && recCount === 0 && !requeued) {

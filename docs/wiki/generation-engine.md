@@ -47,7 +47,9 @@ far pool (step 10; always on).
    fails and the old queue stays, instead of passing for a user with no picks (#249). The same holds
    for every hide-list read (listened, thumbs-down, seen, dismissed, thumbs-up, saves, and the name
    read behind them): a failed one fails the build rather than let blocked artists in (#284). The
-   pass-cut and far-pool genre reads only lose a nicety and degrade with a log line.
+   pass-cut read only loses a nicety and degrades with a log line. A failed far-pool genre read
+   (`touchedGenres`) rejects, so that build has no far picks rather than label genres someone plays
+   "Outside your usual" (#349).
 2. **Soften gate** (`runWithSoftening`) — if the run returns `count=0`, retry with
    `playThreshold+5`, then fall back to `curatedArtists(start.passed)` from
    `data/cold-start-seeds.json` (the whole list is drawn, the artists the user passed on dropped, then five taken, so it stays five; only if every one was passed on do the first five of the draw stay: #313, T3; the same on a cold start, in the top-up and for the save-only start). A tier-1 *write error* (`PipelineRun.writeError`) is not an
@@ -118,7 +120,7 @@ far pool (step 10; always on).
    with popularity > 50), where `k` comes from
    `users.fame_level` via `fameToEngine` (`lib/settings/fame.ts`). One scorer ranks the primary
    pool, the backfill reserve and the secondary pass. See [[settings-and-discovery]].
-   **"Less like this"** (`pass-cut.ts`, #247) then lowers the score of artists on the Last.fm similar
+   **"Less like this"** (`lib/taste-signals/pass-cut.ts`, #247) then lowers the score of artists on the Last.fm similar
    list of someone the user passed on: 30% for one such artist, 50% for two, 65% for three or more.
    It also applies to the far and adjacent picks (step 10). Genre plays no part, and nothing is blocked:
    with few other candidates, similar artists still show. A pass counts fully for 30 days, half until
@@ -131,8 +133,9 @@ far pool (step 10; always on).
    queued cards keep their score. Dismiss (`skip`) has no such effect.
 9. **Greedy diversity** (`greedyPickTop`) — top 40 → pick 20 with soft per-genre (10%) and
    per-seed (8%) penalties.
-10. **Exploration budget** (`augmentWithAdjacent`) — replace the lowest-scored picks past the
-    top few:
+10. **Exploration budget** (`lib/recommendation/outside-picks.ts`: `startOutsidePicks` owns both pools, their budgets
+    and timings, the slots, the 25% cap and the late leftovers; `pick` merges, `late` gives step 15 its tries) — replace
+    the lowest-scored picks past the top few:
     - **Always on, one mode:** 10 slots (5 for a user with history favourites, #242) from position 3, filled from the **far pool** first,
       adjacent bleed covering any shortfall. A base of 6 has places for 3 only (the merge replaces items past the first three);
       the artists with no place are replacements for planned cards that have no preview (step 15), as are those past the slots and those the 25% cap swaps out. The far pool (`lib/recommendation/far-picks.ts`)
@@ -163,7 +166,7 @@ far pool (step 10; always on).
     their own order): the feed lists unseen rows by score, so the merge positions must
     survive that sort — an uncapped bleed pick (fixed relevance + bonus) would display
     above the top relevance picks, and one shared cap would stack every pick in one block.
-11. **Hard cluster cap** (`applyClusterCap`, `cluster-cap.ts`) — no genre > **25%** of the
+11. **Hard cluster cap** (`applyClusterCap`, `cluster-cap.ts`, called by `OutsidePicks.pick`) — no genre > **25%** of the
     20-item feed. Runs **after** the bleed merge, since bleed picks often share an adjacent
     tag. See [[genre-system]].
 12. **Confirm previews — Tier 1** (`PlayableCandidates.confirm` → `confirmToTarget` /
@@ -204,8 +207,14 @@ far pool (step 10; always on).
     too (same `buildRecommendations`). A wider rule (fill any short Feed up to the slots) was left out, awaiting the owner's decision. Then flush every soften
     run's confirm outcomes to `artist_tracks_cache` (even if the secondary pass threw).
 
-**Replace mode** (`POST /api/recommendations/generate?replace=true`, the Feed's Regenerate):
-the route drops the old queue only after `buildRecommendations` returns, and only if the
+**One Feed build entry** (`buildFeed(supabase, user, mode)` in `lib/recommendation/refresh-feed.ts`): every caller
+(Generate, the weekly Feed job, the weekly playlist's top-up) builds through it, so the play threshold, fame setting
+and order live in one place. Its `finish()` runs the background tiers, then the replacement settles, then the colour
+pass. Modes: `"append"`, `"replace now"` (Regenerate: set aside before the background tiers) and `"replace if full"`
+(the weekly Feed job: `FeedQueue.replaceIfFull` once the whole build is in; a failed background half stops there).
+
+**Replace mode** (`POST /api/recommendations/generate?replace=true`, the Feed's Regenerate, `"replace now"`):
+the old queue goes only after `buildRecommendations` returns, and only if the
 build wrote or re-queued something (`count > 0` or `requeued > 0`). It expires (never
 deletes, so a card still open on a screen can be rated) the user's rows with no `seen_at`, no
 `skip_at` and a `created_at` before the build started; every row the build wrote carries a later
@@ -217,20 +226,21 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | Module | Purpose |
 |---|---|
 | `engine.ts` | the orchestrator above (fan-out, scoring, bleed, tiers, `finish()`) |
-| `lib/taste-signals/` | `readTasteSignals`: all a build reads about a person (start, gate, pass cut, genres played), with the hide lists, picks and favourites read once and shared by its soften runs. One object per build, never kept longer (#288). `start.ts` and `gate.ts` are its parts. |
+| `lib/taste-signals/` | `readTasteSignals`: all a build reads about a person (start, gate, pass cut, genres played), with the hide lists, picks and favourites read once and shared by its soften runs. One object per build, never kept longer (#288). `start.ts`, `gate.ts` and `pass-cut.ts` are its parts; the far pool's genres-played read sits in `index.ts`. |
 | `lib/taste-signals/start.ts` | `readStart`: the starting artists of a build, with all picks, favourites and genres; `curatedArtists(passed)`: five for someone with too little to start from, without the passed ones (refilled from the rest of the draw) |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |
 | `lib/taste-signals/gate.ts` | the one "never show this artist" policy: `loadGate(supabase, userId, { playThreshold, starting, picks, favourites })` gives `(artist, pool) => reason or null`. Every read is keyset-paged on `id` (`readAllRows` in `lib/supabase/read-all-rows.ts`, #175 R8); any failed read, a mid-read page error included, fails the build |
-| `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). The only code that touches them, apart from `rpc_record_feedback_v2`, the "playlist is out of date" reads of `feed_artist_ids` (`lib/playlist/state.ts`, the weekly playlist job) and the manual script `scripts/backfill-artist-genres.ts`. ESLint refuses the table's name anywhere else in the app |
-| `pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247) |
+| `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288), and of the build stamp (`claimBuild`, `loadWhole`) and "changed since" (`changedSince`). The only code that touches them, apart from `rpc_record_feedback_v2` and the manual script `scripts/backfill-artist-genres.ts`. ESLint refuses the table's name anywhere else in the app |
+| `lib/taste-signals/pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247); `withCut`/`withoutCut` for scoring |
 | `preview-store.ts` | `PreviewStore`: the ONLY code touching `artist_tracks_cache` — confirm read (`rehydrate`), display read, outcome collector, tracks-route read/refresh/write; one 24h TTL; poisoning guard on tracks-route writes (collector writes satisfy it by construction, #175 E4a) |
 | `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157); no retry or delay of its own, the Last.fm gate paces it |
 | `resolve-pools.ts` | blocking (36) / secondary (54) split; latency knobs |
 | `confirm-previews.ts` | iTunes playability confirm |
+| `outside-picks.ts` | `startOutsidePicks`: the far and adjacent pools as one module (fetch, gate via the caller's resolve, score, merge, 25% cap, wait budgets, timings, the #242 10/5 rule); `pick(base, pool, passCut)` for tier 1, `late(...)` for the reserve (#302) |
 | `cluster-cap.ts` | 25% per-genre diversity cap |
 | `score.ts` | the pure scoring: `tierMultiplier` (`k^popularity`), `makeScorer` (one build's scorer: tier + relevance, underground, pass cut, `played` label), `bleedScore` (far and adjacent picks) |
 | `window.ts` | weekly-stable seeds: `cacheWindowSeed`, `seededShuffle`, `sampleLikes`; and the plain `shuffle` |
-| `far-picks.ts` | the always-on far pool: outside-anchor + leftfield tag pickers, `fetchFarNames` (≤8 tag lookups), `loadListenedGenres` |
+| `far-picks.ts` | the always-on far pool: outside-anchor + leftfield tag pickers, `fetchFarNames` (≤8 tag lookups); its genres played come from `TasteSignals.touchedGenres()` |
 | `gen-timing.ts` (+ `lib/metrics/api-call-counter.ts`) | instrumentation (`[gen-timing]` logs; `far=` far fetch wall-clock (so far, on a timeout) and `farWait=` bleed-step start until the far pool was ready or the wait budget ran out (`farTimeout=1`); `bleedTimeout=1` when the adjacent pool missed the same budget) |
 
 Outside this folder: Last.fm calls go through `lib/lastfm` (one adapter), name → uuid

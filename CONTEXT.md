@@ -57,6 +57,9 @@
 - **Feed list**: the up to 20 artists on the current Feed, in order: a selection from the queue
   (`users.feed_artist_ids`). A rated artist keeps its place, and so does one that expired.
 - **Reserve**: the waiting artists that are not on the Feed list. The list fills up from here.
+- **Build stamp**: when the last build began (`users.last_generated_at`). Owned by `FeedQueue`: `claimBuild` (the
+  Regenerate cooldown and the weekly job), `release` (the weekly job's retry), `loadWhole` (waits while a build may still
+  be adding). "Has the Feed changed since list X" (the playlist) is `FeedQueue.changedSince`.
 - **Set aside**: waiting rows a replacement (Regenerate, the weekly job) took off the Feed by expiring them. A card
   still open on a screen can be rated, and until the build settles the rows can be restored if it came out too thin.
 

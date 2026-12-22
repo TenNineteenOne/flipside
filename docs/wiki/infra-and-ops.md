@@ -39,9 +39,9 @@ Five jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
   logs `prune skipped` and deletes no Feed rows. It also deletes `login_attempts` rows older
   than 24 hours (which is also when a new-account bucket's 24h window ends, #218).
 - `GET /api/cron/weekly-feed`, hourly on Wednesdays 06:00 to 23:00 UTC: regenerates every onboarded user's Feed,
-  an even share per run (`shareOf`) so Last.fm and iTunes see no burst. `last_generated_at` is stamped first,
+  an even share per run (`shareOf`) so Last.fm and iTunes see no burst. `last_generated_at` (the build stamp, `FeedQueue.claimBuild`) is stamped first,
   so nobody gets two Feeds in a week, and anyone who generated that day is skipped. If the build failed or a music
-  service was down (`sourceDown`), the stamp is moved to just before that Wednesday, so a later hourly run tries again,
+  service was down (`sourceDown`), the stamp is moved to just before that Wednesday (`BuildClaim.release`), so a later hourly run tries again,
   after everyone not reached yet (#285). A build that merely found few artists is not tried again. The old queue is dropped only once at least
   `MIN_FRESH_CARDS` new artists are in, so an outage cannot empty a Feed.
 - `GET /api/cron/weekly-playlist`, hourly 05:00 to 07:00 UTC on Thursdays (midnight to 3 am Eastern in winter,
@@ -55,15 +55,17 @@ See [[api-routes]].
 Last.fm has no artist images, so an artist without one gets the album cover of a confirmed
 preview, written to `artists.image_url` only while it is null. Two writers: the post-generation
 colour pass (live queue) and the last step of the 03:00 `/api/cron/recommendations` run, which
-fills the stored backlog and up to 300 missing colours. History reads the `artists` row over the
+fills the stored backlog and up to 300 missing colours (none stored, or the fallback stored before #349), read from a random id onward so ones that fail every night cannot hold the front. A failed
+extraction stores nothing, so a later pass or night retries it. History reads the `artists` row over the
 card's older copy; Saved and artist search read it directly.
 
 ## Color extraction — `lib/colour-extraction.ts`
 Server-only. Fetches artist image from an allowlisted CDN set (`i.scdn.co`,
 `mosaic.scdn.co`, `is[1-5]-ssl.mzstatic.com`), 8s fetch timeout, 5MB cap, `node-vibrant`
 (5s parse timeout). Enforces WCAG AA contrast vs black (lightens in HSL until ≥4.5:1 or
-falls back to `#8b5cf6`). Runs in `after()` during generation; writes
-`artists.artist_color` and copies it into the user's `recommendation_cache.artist_data`. Client-safe helpers in `lib/color-utils.ts`
+falls back to `NO_COLOUR`, `#8b5cf6`, in `lib/color-utils.ts`). Runs in `after()` during generation, through
+`fillArtistColours` in `lib/feed/artist-pictures.ts` (the one writer of `artists.image_url` and `artists.artist_color`);
+`FeedQueue.paint` copies it into the user's `recommendation_cache.artist_data`. Client-safe helpers in `lib/color-utils.ts`
 (`sanitizeHex`, `stringToVibrantHex`, `hexToRgba`).
 
 ## Small but load-bearing

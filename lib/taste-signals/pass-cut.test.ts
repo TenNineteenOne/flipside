@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createFakeSupabase } from "./__fixtures__/fake-supabase"
-import type { FakeLastfm } from "./__fixtures__/fake-lastfm"
+import { createFakeSupabase } from "@/lib/recommendation/__fixtures__/fake-supabase"
+import type { FakeLastfm } from "@/lib/recommendation/__fixtures__/fake-lastfm"
 
 vi.mock("@/lib/lastfm", async () => ({
-  lastfm: (await import("./__fixtures__/fake-lastfm")).createFakeLastfm(),
+  lastfm: (await import("@/lib/recommendation/__fixtures__/fake-lastfm")).createFakeLastfm(),
 }))
 
 import { lastfm } from "@/lib/lastfm"
-import { preloadExclusionRows } from "@/lib/taste-signals/gate"
+import { preloadExclusionRows } from "./gate"
 import { cutFor, loadPassCut, withCut, withoutCut } from "./pass-cut"
 
 const lf = lastfm as FakeLastfm

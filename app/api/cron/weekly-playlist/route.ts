@@ -2,11 +2,9 @@ import { withCronRoute, type ServiceClient } from "@/lib/api/with-authed-route"
 import { claimCooldown } from "@/lib/cooldown"
 import { apiError } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
-import { feedHasNew, latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
-import { buildRecommendations } from "@/lib/recommendation/engine"
+import { latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
+import { buildFeed } from "@/lib/recommendation/refresh-feed"
 import { FeedQueue, MIN_FRESH_CARDS } from "@/lib/feed-queue"
-import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
-import { fameToEngine } from "@/lib/settings/fame"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 
 export const maxDuration = 300
@@ -20,9 +18,7 @@ const LAST_HOUR = 7
 /** Someone whose Feed is short (a failed or cut-short build) gets a fresh batch first. */
 async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: number): Promise<void> {
   if (!(await new FeedQueue(supabase, userId).load()).filling) return
-  const { popularityCurve, undergroundMode } = fameToEngine(fameLevel)
-  const { finish } = await buildRecommendations({ userId, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode })
-  await finish()
+  await (await buildFeed(supabase, { id: userId, fame_level: fameLevel }, "append")).finish()
 }
 
 /**
@@ -38,7 +34,7 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
   const thursday = latestWeekday(new Date(started), THURSDAY).toISOString()
   const { data, error } = await supabase
     .from("users")
-    .select("id, fame_level, flipside_playlist_id, feed_artist_ids, playlist_artist_ids")
+    .select("id, fame_level, flipside_playlist_id, playlist_artist_ids")
     .eq("weekly_playlist_opt_in", true)
     .or(`weekly_playlist_updated_at.is.null,weekly_playlist_updated_at.lt."${thursday}"`)
     .or(`weekly_playlist_checked_at.is.null,weekly_playlist_checked_at.lt."${thursday}"`)
@@ -48,7 +44,15 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
     console.error(`[weekly-playlist] queue read failed err="${error.message}"`)
     return apiError("An unexpected error occurred", 500)
   }
-  const isDue = (u: NonNullable<typeof data>[number]) => !u.flipside_playlist_id || feedHasNew(u)
+  const made = (data ?? []).filter((u) => u.flipside_playlist_id)
+  let changed: Set<string>
+  try {
+    changed = await FeedQueue.changedSince(supabase, made.map((u) => ({ id: u.id, since: u.playlist_artist_ids })))
+  } catch (err) {
+    console.error(`[weekly-playlist] queue read failed err="${err instanceof Error ? err.message : err}"`)
+    return apiError("An unexpected error occurred", 500)
+  }
+  const isDue = (u: NonNullable<typeof data>[number]) => !u.flipside_playlist_id || changed.has(u.id)
   const due = (data ?? []).filter(isDue)
   const current = (data ?? []).filter((u) => !isDue(u)).map((u) => u.id)
   for (let i = 0; i < current.length; i += 100) { // the ids go in the URL

@@ -3,8 +3,8 @@ import { claimCooldown } from "@/lib/cooldown"
 import { apiError } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
 import { DAILY_UPDATES, easternDay, updatesLeft, updatesUsed } from "@/lib/playlist/limit"
-import { feedHasNew, playlistUrl } from "@/lib/playlist/state"
-import { FeedQueue, type Feed } from "@/lib/feed-queue"
+import { playlistUrl } from "@/lib/playlist/state"
+import { FeedQueue, listChangedSince } from "@/lib/feed-queue"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 
 export const maxDuration = 180 // up to 60 s behind another run, 40 s for the Feed, 45 s of searching
@@ -28,19 +28,6 @@ async function claimTurn(supabase: ServiceClient, userId: string): Promise<boole
   }
 }
 
-/** A build shows its first cards at once and adds the rest in the background; measured at 18 s on the live site. */
-const BUILD_MS = 40_000
-
-/** Someone who updates while the Feed is still filling gets the whole Feed, not its first three artists. */
-async function loadWholeFeed(supabase: ServiceClient, userId: string, generatedAt: string | null): Promise<Feed> {
-  const until = generatedAt ? Date.parse(generatedAt) + BUILD_MS : 0
-  for (;;) {
-    const feed = await new FeedQueue(supabase, userId).load({ keep: true })
-    if (!feed.filling || Date.now() >= until) return feed
-    await new Promise((r) => setTimeout(r, 1500))
-  }
-}
-
 const FAILURES = {
   empty_feed: [409, "Your Feed is empty. Regenerate it first."],
   no_matches: [422, "None of these songs were found on Spotify. Try again with new artists."],
@@ -58,7 +45,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, supabase }) => {
   try {
     const { data: user, error } = await supabase
       .from("users")
-      .select("last_generated_at, flipside_playlist_id, weekly_playlist_updated_at, playlist_artist_ids, playlist_day, playlist_day_count")
+      .select("flipside_playlist_id, weekly_playlist_updated_at, playlist_artist_ids, playlist_day, playlist_day_count")
       .eq("id", userId)
       .maybeSingle()
     if (error || !user) throw new Error(`user read failed: ${error?.message ?? "no row"}`)
@@ -68,11 +55,12 @@ export const POST = withAuthedCsrfRoute(async ({ userId, supabase }) => {
       return Response.json({ error: `Your playlist has had its ${DAILY_UPDATES} updates for today. Try again tomorrow.`, updatesLeft: 0 }, { status: 429 })
     }
 
-    const feed = await loadWholeFeed(supabase, userId, user.last_generated_at)
+    // Someone who updates while the Feed is still filling gets the whole Feed, not its first three artists.
+    const feed = await new FeedQueue(supabase, userId).loadWhole()
     // Nothing new (another tab or device did it): no Spotify calls.
     if (
       user.flipside_playlist_id && user.weekly_playlist_updated_at && feed.ids.length > 0 &&
-      !feedHasNew({ feed_artist_ids: feed.ids, playlist_artist_ids: user.playlist_artist_ids })
+      !listChangedSince(feed.ids, user.playlist_artist_ids)
     ) {
       return Response.json({ playlistUrl: playlistUrl(user.flipside_playlist_id), updatedAt: user.weekly_playlist_updated_at, artistIds: feed.ids, updatesLeft: updatesLeft(used) })
     }

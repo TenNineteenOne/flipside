@@ -8,6 +8,7 @@ vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => db.client }
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })) }))
 const build = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/recommendation/engine", () => ({ buildRecommendations: build }))
+vi.mock("@/lib/colour-extraction", () => ({ extractArtistColor: async () => "#abcdef" }))
 
 import { POST } from "@/app/api/playlist/send/route"
 import { GET } from "@/app/api/cron/weekly-playlist/route"
@@ -330,6 +331,17 @@ describe("weekly job", () => {
     expect(db.tables.users[3].playlist_requested_at).toBeNull() // they can press the button at once
   })
 
+  it("a Feed topped up before the playlist gets its cover colours, like any other build (#349)", async () => {
+    Object.assign(user(), { weekly_playlist_opt_in: true, weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z" })
+    db.tables.recommendation_cache = []
+    db.tables.artists = [1, 2, 3, 4, 5].map((n) => ({ id: `a${n}`, name: `Artist ${n}`, image_url: `https://img/${n}`, artist_color: null }))
+    build.mockImplementation(async ({ userId }) => ({
+      finish: async () => { for (let n = 1; n <= 5; n++) db.tables.recommendation_cache.push(card(n, [track(`${n}`)], userId)) },
+    }))
+    expect(await (await cron()).json()).toMatchObject({ due: 1, updated: 1 })
+    expect(db.tables.artists.map((a) => a.artist_color)).toEqual(Array(5).fill("#abcdef"))
+  })
+
   it("someone up to date on Thursday is left alone for the week, whatever their Feed does next", async () => {
     Object.assign(user(), { weekly_playlist_opt_in: true, flipside_playlist_id: "plX", weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z", feed_artist_ids: ["a1"], playlist_artist_ids: ["a1"] })
     expect(await (await cron()).json()).toMatchObject({ due: 0, updated: 0 })
@@ -382,6 +394,28 @@ describe("Wednesday feed job", () => {
     // Only the build that threw is tried again (#285); the one that found too little is done for the week.
     expect(await run()).toEqual({ success: true, due: 1, refreshed: 0, failed: 1 })
     expect(build.mock.calls.at(-1)![0].userId).toBe("broken")
+    vi.useRealTimers()
+  })
+})
+
+describe("Wednesday feed job, background half fails", () => {
+  it("a build whose background half throws keeps the old Feed and is tried again, however many rows it wrote", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T23:10:00Z"), toFake: ["Date"] })
+    const old = "2026-12-20T00:00:00.000Z"
+    db.tables.users = [{ id: "half", feed_artist_ids: ["a1"], fame_level: 2, onboarding_completed_at: old, lastfm_username: null, last_generated_at: old }]
+    db.tables.recommendation_cache = [{ ...card(1, [track("1")], "half"), created_at: old }]
+    db.tables.artists = []
+    build.mockImplementation(async ({ userId }) => ({
+      count: 0,
+      finish: async () => {
+        for (let n = 11; n < 16; n++) db.tables.recommendation_cache.push({ ...card(n, [track("1")], userId), created_at: new Date().toISOString() })
+        throw new Error("flush failed")
+      },
+    }))
+    const res = await (await FEED_GET(new Request("https://x/api/cron/weekly-feed", { headers: { authorization: "Bearer s" } }) as never)).json()
+    expect(res).toEqual({ success: true, due: 1, refreshed: 0, failed: 1 })
+    expect(db.tables.users[0].feed_artist_ids).toEqual(["a1"])
+    expect(Date.parse(db.tables.users[0].last_generated_at)).toBeLessThan(Date.parse("2026-12-23T04:00:00Z")) // due again
     vi.useRealTimers()
   })
 })

@@ -72,6 +72,14 @@ describe("POST /api/recommendations/generate queue-full gate", () => {
     expect(buildRecommendations).not.toHaveBeenCalled()
   })
 
+  it("a failed user read is a server error (500), not \"User not found\" (#349)", async () => {
+    db = createRouteFakeDb({ users: [{ id: "u1", last_generated_at: null }], recommendation_cache: [] }, { users: "select" })
+    const res = await call()
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: "An unexpected error occurred" })
+    expect(buildRecommendations).not.toHaveBeenCalled()
+  })
+
   it("logs the stage clocks it is given, skipping absent ones", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
     buildRecommendations.mockResolvedValue({

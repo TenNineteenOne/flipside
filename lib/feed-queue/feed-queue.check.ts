@@ -18,7 +18,7 @@ import { DELETE as unthumb } from "@/app/api/feedback/[artistId]/route"
 import { DELETE as returnToFeed } from "@/app/api/dismiss/[artistId]/route"
 import { PATCH as settings } from "@/app/api/settings/route"
 import { getHistoryPage } from "@/lib/history/query"
-import { FeedQueue } from "@/lib/feed-queue"
+import { FeedQueue, listChangedSince } from "@/lib/feed-queue"
 
 const rec = (name: string, actual: unknown) => recorded("feed-queue", name, actual)
 afterEach(async () => {
@@ -182,6 +182,50 @@ describe("the 60-card cap on a normal build", () => {
     const first = await call(generate, "POST", "/api/recommendations/generate")
     const second = await call(generate, "POST", "/api/recommendations/generate")
     rec("cap: cooldown", { first, second, lastGeneratedAt: await lastGenerated(u) })
+  })
+})
+
+describe("the build stamp and \"changed since\" (arch2 candidate 6)", () => {
+  const stamp = async (u: U) => (await admin.from("users").select("last_generated_at").eq("id", u.id).single()).data!.last_generated_at as string | null
+
+  it("claimBuild stamps once per window; release puts back only its own stamp", async () => {
+    const u = await newUser()
+    const q = new FeedQueue(admin, u.id)
+    const t = Date.parse(new Date().toISOString())
+    const claim = await q.claimBuild(30_000, t)
+    expect(claim).not.toBeNull()
+    expect(Date.parse((await stamp(u))!)).toBe(t)
+    expect(await q.claimBuild(30_000, t + 1000)).toBeNull() // cooling
+    const back = new Date(t - 86_400_000)
+    await claim!.release(back)
+    expect(Date.parse((await stamp(u))!)).toBe(back.getTime())
+
+    // Someone pressed Regenerate after the claim: their stamp stays.
+    const again = await q.claimBuild(30_000, t + 60_000)
+    const theirs = new Date(t + 61_000).toISOString()
+    await admin.from("users").update({ last_generated_at: theirs }).eq("id", u.id)
+    await again!.release(back)
+    expect(Date.parse((await stamp(u))!)).toBe(Date.parse(theirs))
+  })
+
+  it("changedSince reads the saved list: new artists change it, order and ratings do not, no list counts as changed", async () => {
+    const u = await newUser()
+    await seedRows(u, [{ key: "a" }, { key: "b" }, { key: "c" }])
+    const [a, b, c] = ["a", "b", "c"].map((k) => u.ids[k])
+    const changed = async (since: string[] | null) => (await FeedQueue.changedSince(admin, [{ id: u.id, since }])).has(u.id)
+    await setList(u, null)
+    expect(await changed([a, b])).toBe(true)
+    await setList(u, ["a", "b"])
+    expect([await changed([b, a]), await changed([a, b, c]), await changed([a]), await changed(null)]).toEqual([false, false, true, true])
+    expect(listChangedSince([a, b], [a, b])).toBe(false)
+  })
+
+  it("loadWhole answers at once when no build is running", async () => {
+    const u = await newUser({ last_generated_at: new Date(Date.now() - 3_600_000).toISOString() })
+    await seedRows(u, [{ key: "a" }])
+    const t = Date.now()
+    expect((await new FeedQueue(admin, u.id).loadWhole()).filling).toBe(true)
+    expect(Date.now() - t).toBeLessThan(1500)
   })
 })
 

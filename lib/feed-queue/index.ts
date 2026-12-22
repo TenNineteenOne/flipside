@@ -16,6 +16,7 @@ import { interleave, loadFeedCards } from "@/lib/cards/feed-cards"
 import { FEED_LOW, FEED_SIZE, nextFeedList } from "@/lib/feed/list"
 import { UNDERGROUND_MAX_POPULARITY } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
+import { claimCooldown } from "@/lib/cooldown"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
 import type { createServiceClient } from "@/lib/supabase/server"
 import { expiryFrom, QueueWriter } from "./writer"
@@ -33,6 +34,23 @@ const QUEUE_READ = 60
 /** Newest live rows `paint` colours. The cap keeps the queue near 60, so this only bounds odd cases. */
 const PAINT_LIMIT = 150
 const MAX_TRIES = 3
+/** A build shows its first cards at once and adds the rest in the background; measured at 18 s on the live site. */
+const BUILD_MS = 40_000
+
+/**
+ * Has `feedList` artists that `since` (a list made earlier, e.g. the playlist's) lacks? No saved list (a Feed being
+ * replaced) counts as changed. Order alone does not.
+ */
+export function listChangedSince(feedList: readonly string[] | null | undefined, since: readonly string[] | null | undefined): boolean {
+  const before = new Set(since)
+  return !feedList || feedList.some((id) => !before.has(id))
+}
+
+/** A build's claim on the build stamp. */
+export interface BuildClaim {
+  /** Take the stamp back to `at` (#285 F2: a failed weekly build is due again), unless another build stamped since. */
+  release(at: Date): Promise<void>
+}
 
 export interface Feed {
   /** The saved list, in order. */
@@ -166,6 +184,54 @@ export class FeedQueue {
   }
 
   // ── Builds ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Stamp the start of a build unless one began within `windowMs` of `now`. Null: one did. Atomic (one conditional
+   * update), and a database error fails open, as `claimCooldown`.
+   */
+  async claimBuild(windowMs: number, now: number = Date.now()): Promise<BuildClaim | null> {
+    if ((await claimCooldown(this.supabase, this.userId, "last_generated_at", windowMs, now)) === "cooling") return null
+    return {
+      release: async (at) => {
+        const { error } = await this.supabase
+          .from("users")
+          .update({ last_generated_at: at.toISOString() })
+          .eq("id", this.userId)
+          .eq("last_generated_at", new Date(now).toISOString())
+        if (error) console.error(`[feed-queue] build stamp not released err="${error.message}"`)
+      },
+    }
+  }
+
+  /**
+   * `load({ keep: true })`, waiting while a build that began under BUILD_MS ago may still be adding artists, so the
+   * playlist gets the whole Feed, not its first three. Throws on a failed read.
+   * shortcut: "may still be adding" is a guess from the stamp's age; a build-finished stamp needs a migration.
+   */
+  async loadWhole(): Promise<Feed> {
+    const { data, error } = await this.supabase.from("users").select("last_generated_at").eq("id", this.userId).maybeSingle()
+    if (error) throw new Error(`build stamp read failed: ${error.message}`)
+    const until = data?.last_generated_at ? Date.parse(data.last_generated_at) + BUILD_MS : 0
+    for (;;) {
+      const feed = await this.load({ keep: true })
+      if (!feed.filling || Date.now() >= until) return feed
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+  }
+
+  /** Of `users`, the ids whose saved Feed list changed since their `since` list (`listChangedSince`). Throws. */
+  static async changedSince(supabase: ServiceClient, users: Array<{ id: string; since: string[] | null }>): Promise<Set<string>> {
+    const out = new Set<string>()
+    const CHUNK = 100 // the ids go in the URL
+    for (let i = 0; i < users.length; i += CHUNK) {
+      const part = users.slice(i, i + CHUNK)
+      const { data, error } = await supabase.from("users").select("id, feed_artist_ids").in("id", part.map((u) => u.id))
+      if (error) throw new Error(`feed list read failed: ${error.message}`)
+      const lists = new Map((data ?? []).map((r) => [r.id as string, r.feed_artist_ids as string[] | null]))
+      for (const u of part) if (listChangedSince(lists.get(u.id), u.since)) out.add(u.id)
+    }
+    return out
+  }
 
   /** What one build run writes through. Open it when the run starts writing: it fixes the run's clock. */
   writer(source: string): QueueWriter {

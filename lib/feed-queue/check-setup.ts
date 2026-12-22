@@ -24,7 +24,8 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }))
 vi.mock("@/lib/lastfm", async () => ({ lastfm: (await import("./check-kit")).kit.lastfm }))
 vi.mock("@/lib/music-provider/itunes", async () => ({ searchTracksByArtist: (await import("./check-kit")).kit.itunesAnswer }))
 vi.mock("@/lib/music-provider/deezer", async () => ({ searchDeezerTracksByArtist: (await import("./check-kit")).kit.deezerAnswer }))
-vi.mock("@/lib/feed/artist-pictures", () => ({
+vi.mock("@/lib/feed/artist-pictures", async (orig) => ({
+  ...(await orig<typeof import("@/lib/feed/artist-pictures")>()),
   fillArtistPictures: async () => new Map(),
   backfillArtistPictures: async () => {},
 }))
