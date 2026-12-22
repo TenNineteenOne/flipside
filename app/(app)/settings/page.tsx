@@ -9,6 +9,7 @@ import { decryptUsername } from "@/lib/crypto/username"
 import type { SourceStatus } from "@/lib/history/source-status"
 import type { StoredTaste } from "@/lib/history/taste"
 import { DEFAULT_FAME_LEVEL, isFameLevel } from "@/lib/settings/fame"
+import { SeedPicks } from "@/lib/seed-picks"
 
 export default async function SettingsPage() {
   const session = await safeAuth()
@@ -26,11 +27,7 @@ export default async function SettingsPage() {
       .select("lastfm_taste, statsfm_taste")
       .eq("id", userId)
       .maybeSingle(),
-    supabase
-      .from("seed_artists")
-      .select("artist_id, name, image_url")
-      .eq("user_id", userId)
-      .order("added_at", { ascending: true }),
+    new SeedPicks(supabase, userId).list(),
     getPlaylistState(supabase, userId),
   ])
 
@@ -55,13 +52,7 @@ export default async function SettingsPage() {
   const statusOf = (t: StoredTaste | null | undefined): SourceStatus | null =>
     t ? { at: t.at, count: t.count, error: t.error } : null
 
-  const seedArtists = (seedArtistsData ?? []).map((r) => ({
-    id: r.artist_id,
-    name: r.name,
-    genres: [] as string[],
-    imageUrl: r.image_url,
-    popularity: 0,
-  }))
+  const seedArtists = seedArtistsData.map((p) => ({ id: p.id, name: p.name, genres: [] as string[], imageUrl: p.imageUrl, popularity: 0 }))
 
   return (
     <SettingsForm

@@ -19,6 +19,7 @@ const request = (method: string, body?: object) =>
 it("a seed change leaves the Feed queue and the list alone", async () => {
   db = createRouteFakeDb({
     users: [{ id: "u1", feed_artist_ids: ["waiting"] }],
+    artists: [{ id: ID, name: "Radiohead" }],
     recommendation_cache: [{ user_id: "u1", artist_id: "waiting", seen_at: null }],
   })
   const seeds = () => db.tables.seed_artists.map((s) => s.artist_id)
