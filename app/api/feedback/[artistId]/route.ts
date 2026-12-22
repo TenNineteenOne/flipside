@@ -2,14 +2,35 @@ import { createServiceClient } from "@/lib/supabase/server"
 import { apiError, dbError } from "@/lib/errors"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
+import { isSignal } from "@/lib/signal"
 
+/**
+ * DELETE /api/feedback/[artistId][?signal=<what the device showed>]
+ * With `signal`, the verdict goes only while the stored one is that signal: a device whose screen
+ * is out of date (another device changed the verdict) must not delete the newer one. Without it
+ * (History's remove), whatever verdict is there goes.
+ */
 export const DELETE = withAuthedCsrfRoute(
-  async ({ userId }, { params }: { params: Promise<{ artistId: string }> }) => {
+  async ({ userId, request }, { params }: { params: Promise<{ artistId: string }> }) => {
     const { artistId } = await params
 
     if (!isValidArtistId(artistId)) return apiError("Invalid artist ID", 400)
+    const shown = new URL(request.url).searchParams.get("signal")
+    if (shown !== null && !isSignal(shown)) return apiError("signal must be thumbs_up, thumbs_down, or skip", 400)
 
     const supabase = createServiceClient()
+
+    if (shown !== null) {
+      const { data, error } = await supabase
+        .from("feedback")
+        .select("signal")
+        .eq("user_id", userId)
+        .eq("artist_id", artistId)
+        .is("deleted_at", null)
+        .maybeSingle()
+      if (error) return dbError(error, "feedback/delete-read")
+      if (data?.signal !== shown) return new Response(null, { status: 204 })
+    }
 
     const { error: rpcError } = await supabase.rpc("rpc_delete_feedback_v2", {
       p_user_id: userId,
