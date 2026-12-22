@@ -21,6 +21,7 @@ import { useFeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import type { GenerateResult } from "@/lib/client/feed-generation"
 import { createRegenerate } from "@/lib/client/regenerate"
+import { goToSignIn } from "@/lib/client/playlist-send"
 import type { FeedLayout } from "@/lib/feed/layout-guess"
 import { FEED_LOW, FEED_SIZE } from "@/lib/feed/list"
 
@@ -230,9 +231,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
       shownIds: () => recs.map((a) => a.id),
       ratedIds: () => [...triageRef.current.signals.keys()],
       toast: (message) => void toast(message),
-      signIn: () => {
-        window.location.href = "/sign-in" // eslint-disable-line react-hooks/immutability -- full reload to sign-in
-      },
+      signIn: goToSignIn,
       swap: (fresh) => {
         replacingRef.current = false
         setRecs(fresh)

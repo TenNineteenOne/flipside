@@ -7,6 +7,7 @@ import { easternDay } from "@/lib/playlist/limit"
 import type { PlaylistState } from "@/lib/playlist/state"
 import { patchSettings } from "@/lib/settings/patch-settings"
 import { useSetting, useSettingsWriter } from "@/lib/hooks/use-settings-writer"
+import { goToSignIn, postPlaylistSend } from "@/lib/client/playlist-send"
 
 export interface PlaylistControls extends PlaylistState {
   setWeekly: (next: boolean) => void
@@ -63,36 +64,26 @@ export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
     return q.last
   }
   async function run(shown: string[]) {
-    try {
-      // The route waits for a Feed that is still filling, then searches Spotify; it stops at 180s.
-      const res = await fetch("/api/playlist/send", { method: "POST", signal: AbortSignal.timeout(185_000) })
-      const data = (await res.json().catch(() => ({}))) as {
-        playlistUrl?: string; updatedAt?: string; trackCount?: number; missingArtists?: number; artistIds?: string[]; updatesLeft?: number | null; error?: string
-      }
-      if (res.ok && data.playlistUrl) {
-        const { playlistUrl: url, trackCount, missingArtists } = data
-        setMade((m) => ({
-          ...m, url, updatedAt: data.updatedAt ?? null, changed: false,
-          artistIds: [...(data.artistIds ?? []), ...shown], updatesLeft: data.updatesLeft ?? null,
-        }))
+    const data = await postPlaylistSend({ toast, signIn: goToSignIn }, (refused) => {
+      // The day's updates were used up on another device.
+      if (refused.updatesLeft === 0) {
+        setMade((m) => ({ ...m, updatesLeft: 0 }))
         setLeftDay(easternDay())
-        setJustUpdated(true)
-        if (!mounted.current) router.refresh()
-        toast.success(
-          trackCount === undefined ? "Your playlist is ready" : `Playlist updated with ${trackCount} ${trackCount === 1 ? "song" : "songs"}`,
-          missingArtists ? { description: `No songs found on Spotify for ${missingArtists} ${missingArtists === 1 ? "artist" : "artists"}.` } : undefined,
-        )
-      } else {
-        // The day's updates were used up on another device.
-        if (data.updatesLeft === 0) {
-          setMade((m) => ({ ...m, updatesLeft: 0 }))
-          setLeftDay(easternDay())
-        }
-        toast.error(data.error ?? "Couldn't update your playlist. Try again.")
       }
-    } catch (err) {
-      toast.error((err as Error)?.name === "TimeoutError" ? "This is taking a while. Try again in a few minutes." : "Couldn't update your playlist. Try again.")
-    }
+    })
+    if (!data?.playlistUrl) return
+    const { playlistUrl: url, trackCount, missingArtists } = data
+    setMade((m) => ({
+      ...m, url, updatedAt: data.updatedAt ?? null, changed: false,
+      artistIds: [...(data.artistIds ?? []), ...shown], updatesLeft: data.updatesLeft ?? null,
+    }))
+    setLeftDay(easternDay())
+    setJustUpdated(true)
+    if (!mounted.current) router.refresh()
+    toast.success(
+      trackCount === undefined ? "Your playlist is ready" : `Playlist updated with ${trackCount} ${trackCount === 1 ? "song" : "songs"}`,
+      missingArtists ? { description: `No songs found on Spotify for ${missingArtists} ${missingArtists === 1 ? "artist" : "artists"}.` } : undefined,
+    )
   }
 
   const updatesLeft = leftDay === easternDay() ? made.updatesLeft : null
