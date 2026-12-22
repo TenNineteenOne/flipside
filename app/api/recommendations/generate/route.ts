@@ -7,7 +7,7 @@ import { buildRecommendations } from "@/lib/recommendation/engine"
 import { formatGenTiming } from "@/lib/recommendation/gen-timing"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
-import { resetCalls, snapshotCalls } from "@/lib/metrics/api-call-counter"
+import { newCallCounts, snapshotCalls, withCallCounts } from "@/lib/metrics/api-call-counter"
 import { runColorPass } from "@/lib/recommendation/refresh-feed"
 import { withinBudget } from "@/lib/within-budget"
 import { after, type NextRequest } from "next/server"
@@ -82,17 +82,17 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // This allows users to request "more" natively and gracefully append them to their existing batch.
     // Replace mode drops the old unseen rows below, once the new batch has landed.
 
-    // Reset per-request API call counters before the blocking generate. The
-    // snapshot below captures only the critical-path calls; background after()
-    // work runs after logging and is intentionally excluded.
-    resetCalls()
+    // This build's own API call counts (an overlapping build counts its own).
+    // The snapshot below captures only the critical-path calls; background
+    // after() work runs after logging and is intentionally excluded.
+    const calls = newCallCounts()
     const genStart = Date.now()
-    const { count: recCount, requeued, pending, sourceDown, finish, softenedFilters, metrics } = await buildRecommendations({
+    const { count: recCount, requeued, pending, sourceDown, finish, softenedFilters, metrics } = await withCallCounts(calls, () => buildRecommendations({
       userId: user.id,
       playThreshold: FEED_PLAY_THRESHOLD,
       popularityCurve,
       undergroundMode,
-    })
+    }))
     // Replace: the old queue goes only now, and only if this build wrote or
     // re-queued something, so a failed or empty build never leaves the user
     // with nothing. Every row the build wrote carries created_at >= genStart.
@@ -101,7 +101,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       : null
 
     // Snapshot before logging — after() work runs after this point and is excluded.
-    const apiCalls = snapshotCalls()
+    const apiCalls = snapshotCalls(calls)
     console.log(formatGenTiming({
       userId: user.id,
       // Stage clocks overlap (bleed runs alongside primary), so they don't sum to total.
@@ -123,10 +123,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       ),
       totalMs: Date.now() - genStart,
       misses: metrics.misses,
-      retries: metrics.retries,
-      rateLimited: metrics.rateLimited,
       itunesCalls: apiCalls.itunes,
-      spotifyCalls: apiCalls.spotify,
       deezerCalls: apiCalls.deezer,
       lastfmCalls: apiCalls.lastfm,
     }))
@@ -137,7 +134,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // resolution (so there's no background track pre-warm — the old prewarm
     // raced the user and is gone). Missing colours fall back to a
     // deterministic name-hash hue.
-    after(async () => {
+    after(() => withCallCounts(calls, async () => {
       // One continuation: finish primary-to-20 (tier-2) and the secondary
       // pool (no-op when the pipeline failed early), then persist every
       // confirmed preview — across all soften runs — to artist_tracks_cache
@@ -155,12 +152,12 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
 
       // Full-generation call counts (blocking + background). The [gen-timing]
       // log above snapshots only the blocking window; this exposes the true
-      // per-gen iTunes/Spotify totals for the #162 measurement gate.
-      const bgCalls = snapshotCalls()
-      console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} spotifyCalls=${bgCalls.spotify} deezerCalls=${bgCalls.deezer} lastfmCalls=${bgCalls.lastfm.total}`)
+      // per-gen iTunes/Deezer/Last.fm totals for the #162 measurement gate.
+      const bgCalls = snapshotCalls(calls)
+      console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} deezerCalls=${bgCalls.deezer} lastfmCalls=${bgCalls.lastfm.total}`)
 
       await runColorPass(supabase, user.id)
-    })
+    }))
 
     if (sourceDown && recCount === 0 && !requeued) {
       return apiError("Our music source isn't answering right now. Try again in a few minutes.", 503)

@@ -1,7 +1,6 @@
 import type { Track } from "./types"
-import { runItunes } from "@/lib/itunes-limit"
 import { incItunes } from "@/lib/metrics/api-call-counter"
-import { PreviewSourceBreaker } from "@/lib/preview-source-breaker"
+import { createOutbound } from "@/lib/outbound-call"
 
 const ITUNES_BASE = "https://itunes.apple.com/search"
 
@@ -21,14 +20,18 @@ interface ITunesResponse {
 }
 
 /**
- * Process-global iTunes circuit breaker (issue #142).
- * Trips open after 5 consecutive HTTP errors or network failures and stays
- * open for 60 seconds before allowing a half-open probe.
- * Short-circuited calls are NOT counted against the #141 API-call counters.
+ * The process-wide iTunes outbound call, shared by every iTunes caller so
+ * concurrent tiers and link lookups can't collectively out-burst the API.
+ * 5 in flight and a 50 ms gap between dispatches (#142: IP-level 403s
+ * under preview fan-out; loose, see `looseSpacing`). The breaker opens after
+ * 5 consecutive failures for 60 s; skipped calls are not counted (#141).
  */
-const itunesBreaker = new PreviewSourceBreaker({
-  failureThreshold: 5,
-  cooldownMs: 60_000,
+const itunes = createOutbound({
+  maxConcurrency: 5,
+  minIntervalMs: 50,
+  looseSpacing: true,
+  breaker: { failureThreshold: 5, cooldownMs: 60_000 },
+  count: incItunes,
 })
 
 export type ItunesFetchResult<T> =
@@ -37,10 +40,8 @@ export type ItunesFetchResult<T> =
   | { ok: false; reason: "breaker" | "http" | "network" | "parse"; status?: number; error?: unknown }
 
 /**
- * The ONE outbound iTunes entry point. Every iTunes HTTP call goes through it
- * so all of them share: the circuit breaker (short-circuits while open — no
- * fetch, no counter increment), the process-wide concurrency/min-interval gate
- * (`runItunes`), and the #141 call counter. Never throws.
+ * The ONE outbound iTunes entry point: every iTunes HTTP call goes through
+ * the shared outbound call above (breaker, gate, counter). Never throws.
  *
  * Breaker bookkeeping: 2xx records success; 403/429 and network/parse failures
  * record failure; other HTTP errors (e.g. 404/500) are neutral.
@@ -55,29 +56,26 @@ export async function itunesFetch<T>(
   timeoutMs = 8000,
   { gateOnly = false }: { gateOnly?: boolean } = {},
 ): Promise<ItunesFetchResult<T>> {
-  const breaker = gateOnly ? null : itunesBreaker
-  if (breaker && !breaker.canRequest()) return { ok: false, reason: "breaker" }
-  return runItunes(async (): Promise<ItunesFetchResult<T>> => {
-    if (!gateOnly) incItunes()
+  return itunes.run<ItunesFetchResult<T>>(async (breaker) => {
     let res: Response
     try {
       res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
     } catch (error) {
-      breaker?.recordFailure()
+      breaker.failure()
       return { ok: false, reason: "network", error }
     }
     if (!res.ok) {
-      if (res.status === 403 || res.status === 429) breaker?.recordFailure()
+      if (res.status === 403 || res.status === 429) breaker.failure()
       return { ok: false, reason: "http", status: res.status }
     }
-    breaker?.recordSuccess()
+    breaker.success()
     try {
       return { ok: true, data: (await res.json()) as T }
     } catch (error) {
-      breaker?.recordFailure()
+      breaker.failure()
       return { ok: false, reason: "parse", error }
     }
-  })
+  }, { gateOnly, ifOpen: () => ({ ok: false, reason: "breaker" }) })
 }
 
 /**

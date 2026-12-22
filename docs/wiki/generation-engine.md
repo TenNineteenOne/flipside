@@ -86,8 +86,9 @@ far pool (step 10; always on).
    (`ArtistIdentity`: name-cache → Last.fm `artist.getInfo` lookup → mint), keyed by the
    input name. Concurrency 6 and **no per-worker spacing** for the blocking pool, the bleed
    and the far pool (the Last.fm gate — 12 in flight, 20/s, 200 burst — is the one pacing
-   control; the old 125 ms spacing cost ~1.3 s per cold build). The background secondary
-   resolve keeps the resolver defaults (4 workers, 200 ms). Before the workers start, one
+   control; the old 125 ms spacing cost ~1.3 s per cold build). The full-pick secondary
+   resolve runs on 2 workers, also without spacing, so it leaves the gate to the blocking
+   resolves (a short pick gives it the blocking tuning). Before the workers start, one
    batched `lastfm_cache` read covers every miss's getInfo (`lastfm.prefetch`). The resolved artist carries
    its roster row's `spotify_id` and (when set) popularity — a name landing on a homonym's
    Spotify row keeps its `spotify_id` and scores on the row's popularity (#175 F-F).
@@ -223,7 +224,7 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 | `lib/feed-queue/` | `FeedQueue`: one module for every read and write of the Feed queue and list (#288). The only code that touches them, apart from `rpc_record_feedback_v2`, the "playlist is out of date" reads of `feed_artist_ids` (`lib/playlist/state.ts`, the weekly playlist job) and the manual script `scripts/backfill-artist-genres.ts`. ESLint refuses the table's name anywhere else in the app |
 | `pass-cut.ts` | `loadPassCut`: artist name → score cut for resembling passed artists (#247) |
 | `preview-store.ts` | `PreviewStore`: the ONLY code touching `artist_tracks_cache` — confirm read (`rehydrate`), display read, outcome collector, tracks-route read/refresh/write; one 24h TTL; poisoning guard on tracks-route writes (collector writes satisfy it by construction, #175 E4a) |
-| `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157), 429 backoff |
+| `resolve-candidates.ts` | name → Artist resolver (cache → Last.fm `getInfo` resolve; Spotify-free since #157); no retry or delay of its own, the Last.fm gate paces it |
 | `resolve-pools.ts` | blocking (36) / secondary (54) split; latency knobs |
 | `confirm-previews.ts` | iTunes playability confirm |
 | `cluster-cap.ts` | 25% per-genre diversity cap |

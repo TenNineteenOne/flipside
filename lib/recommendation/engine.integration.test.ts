@@ -1319,7 +1319,7 @@ describe("buildRecommendations — adjacent bleed resolve (perf)", () => {
       o = {},
     ) {
       const kind = names.includes("BleedArtist") ? "bleed" : names.includes("Base0") ? "primary" : "other"
-      opts[kind] = { concurrency: o.concurrency, delayMs: o.delayMs }
+      opts[kind] = { concurrency: o.concurrency }
       events.push(`start:${kind}`)
       const out = await orig.call(this, names, o)
       events.push(`end:${kind}`)
@@ -1330,12 +1330,36 @@ describe("buildRecommendations — adjacent bleed resolve (perf)", () => {
     await result.finish()
 
     expect(opts.bleed).toEqual(opts.primary)
-    expect(opts.primary).toEqual({ concurrency: 6, delayMs: 0 })
+    expect(opts.primary).toEqual({ concurrency: 6 })
     expect(events.indexOf("start:bleed")).toBeGreaterThan(-1)
     expect(events.indexOf("start:bleed")).toBeLessThan(events.indexOf("end:primary"))
     expect(cacheRows().some((r) => r.source === "adjacent_bleed")).toBe(true)
     expect(result.metrics.bleedMs).toEqual(expect.any(Number))
     expect(result.metrics.gatherMs).toEqual(expect.any(Number))
+  })
+})
+
+describe("buildRecommendations — full-pick secondary resolve (perf)", () => {
+  it("runs on 2 workers, so it leaves the Last.fm gate to the blocking resolves", async () => {
+    seed({ users: [{ id: "u1", selected_genres: [] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 60 }, (_, i) => `Base${i}`)))
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const orig = PlayableCandidates.prototype.resolve
+    const secondary: unknown[] = []
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
+      this: InstanceType<typeof PlayableCandidates>,
+      names,
+      o = {},
+    ) {
+      if (names.includes("Base0")) secondary.push(o.concurrency) // tail-first: the first refs are secondary
+      return orig.call(this, names, o)
+    })
+
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+
+    expect(result.count).toBeGreaterThan(0)
+    expect(secondary).toEqual([2])
   })
 })
 

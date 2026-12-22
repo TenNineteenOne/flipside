@@ -646,7 +646,7 @@ describe("runWithSoftening cascade order", () => {
         seedNames: opts.seedNames,
       })
       const count = results[idx++] ?? 0
-      return { count, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false } }
+      return { count, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } }
     }
     return { run, calls }
   }
@@ -672,7 +672,7 @@ describe("runWithSoftening cascade order", () => {
         count,
         runSecondary: async () => { events.push(`secondary:${label}`); return 0 },
         flush: async () => { events.push(`flush:${label}`) },
-        metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false },
+        metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 },
       }
     }
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
@@ -691,7 +691,7 @@ describe("runWithSoftening cascade order", () => {
       count: 3,
       runSecondary: async () => { throw new Error("boom") },
       flush: async () => { flushed.push("x") },
-      metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false },
+      metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 },
     })
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
     await expect(result.finish()).rejects.toThrow("boom")
@@ -753,7 +753,7 @@ describe("runWithSoftening cascade order", () => {
     const calls: string[] = []
     const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => {
       calls.push(opts.source)
-      return { count: 0, writeError: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false } }
+      return { count: 0, writeError: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } }
     }
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
     expect(calls).toEqual(["multi_source"])
@@ -765,7 +765,7 @@ describe("runWithSoftening cascade order", () => {
     const calls: string[] = []
     const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => {
       calls.push(opts.source)
-      return { count: 0, requeued: 3, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false } }
+      return { count: 0, requeued: 3, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } }
     }
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
     expect(calls).toEqual(["multi_source"])

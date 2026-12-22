@@ -42,7 +42,7 @@ request (#222).
 Auth: **none** (keyless public API). `GET api.deezer.com/search/artist` + `/artist/{id}/top` (`lib/music-provider/deezer.ts`), `/track/{id}` for a fresh link (`app/api/preview/deezer/[id]`). Errors arrive as HTTP 200 with a JSON `error` object. Preview links expire after about 15 minutes, so only the same-origin proxy URL is stored. Terms limit use to private, non-commercial purposes. Limit unmeasured. The nightly `preview-warm` cron pre-fills the cache.
 
 ## iTunes / Apple — preview audio (primary)
-Auth: **none** (free, keyless). All HTTP via `itunesFetch`; gated by the iTunes limiter + `itunesBreaker` (the `/api/open` link resolver passes `gateOnly`: limiter only, no breaker, no call counter).
+Auth: **none** (free, keyless). All HTTP via `itunesFetch`; through the iTunes outbound call (`lib/outbound-call.ts`: gate + breaker + counter; the `/api/open` link resolver passes `gateOnly`: gate only, no breaker, no call counter).
 
 | Endpoint | Used for | Where |
 |---|---|---|

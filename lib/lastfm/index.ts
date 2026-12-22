@@ -13,7 +13,7 @@
  * autocorrect, encoding, timeouts). Counters tick once per LIVE request, at
  * dispatch inside the gate; cache hits never reach the network or a counter.
  */
-import type { Limiter } from "@/lib/limiter"
+import type { LastfmLimiter as Limiter } from "./limit"
 import {
   incLastfmGetInfo,
   incLastfmSearch,

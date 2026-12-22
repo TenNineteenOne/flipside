@@ -22,8 +22,8 @@ app/ ─▶ lib/cards, lib/client ─▶ lib/recommendation
 lib/recommendation ─▶ lib/lastfm · lib/music-provider · lib/artist-identity
 lib/history        ─▶ lib/lastfm (incl. its gate, ./limit) · lib/metrics · lib/artist-identity
 lib/artist-identity ─▶ lib/lastfm · lib/music-provider (types only)
-lib/lastfm         ─▶ lib/limiter · lib/metrics · lib/supabase
-lib/music-provider ─▶ lib/itunes-limit (→ lib/limiter) · lib/metrics · lib/preview-source-breaker
+lib/lastfm         ─▶ lib/outbound-call · lib/metrics · lib/supabase
+lib/music-provider ─▶ lib/outbound-call · lib/metrics
 ```
 
 ## Last.fm — `lib/lastfm/` (the one Last.fm adapter)
@@ -64,8 +64,9 @@ deleted 2026-11-12).
 ## Spotify — removed
 
 The adapter, the client token and the seeding script were deleted on 2026-11-23 (#217);
-the app makes no Spotify API calls. `RateLimited` / `isRateLimited` stay in
-`lib/music-provider/index.ts`.
+the app makes no Spotify API calls. Its `RateLimited` sentinel, the resolver's retry and
+backoff loop and its per-worker polite delay went with it (#350): Last.fm pacing lives only in
+`lib/lastfm/limit.ts`.
 
 ## iTunes — `lib/music-provider/itunes.ts`
 
@@ -90,15 +91,12 @@ match is the normal answer for an artist iTunes lacks.
 
 | Mechanism | File | Behavior |
 |---|---|---|
-| `itunesBreaker` | instance in `itunes.ts` | threshold 5, 60s; trips on 403/429/timeout; returns `null` so callers fall back to Spotify. |
-| `createLimiter` | `lib/limiter.ts` | the generic gate (token bucket / min interval / concurrency) behind both limiters below. |
-| iTunes gate | `itunes-limit.ts` | max 5 concurrent, 50ms min spacing. |
-| Deezer breaker + gate | `deezer.ts`, `deezer-limit.ts` | own breaker (5 failures, 60s), max 4 concurrent, 100ms spacing; counted as `deezerCalls` in `[gen-timing]`. |
-| `runLastfm` | `lib/lastfm/limit.ts` | ~20 req/s bucket (200 burst — one cold generation's blocking window; 50 throttled every cold build, 2026-11-12), max 12 concurrent. The Feed's blocking resolves add no per-worker delay on top. |
-| MusicBrainz limiter | `lib/artist-identity/musicbrainz.ts` (`createMbLimiter`) | 1 req/s for the #159 backfill. |
-| `api-call-counter.ts` | `lib/metrics/` | measurement only (iTunes / Spotify / Deezer / Last.fm per endpoint), not a throttle. |
+| `createOutbound` | `lib/outbound-call.ts` | the one outbound-call module: gate (token bucket, concurrency cap, min gap between dispatch starts), optional breaker (N consecutive failures → open for a cooldown; skipped calls make no request and are not counted; after the cooldown every caller goes through until a result lands), optional call counter, and gate-only calls (gate kept; breaker and counter bypassed). Each source below is an adapter that sets the policy and reports its own breaker failures. The gap is true spacing (a same-tick burst goes out one gap apart) unless `looseSpacing` is set. |
+| iTunes | `itunesFetch` in `itunes.ts` | max 5 concurrent, 50ms gap (`looseSpacing`: same-tick callers go out together, #350); breaker 5 / 60s, trips on 403/429, network and parse failures (other HTTP errors such as 5xx are neutral); `/api/open` is gate-only. `null` from `searchTracksByArtist` lets the preview lookup fall back to Deezer. |
+| Deezer | `deezerGet` in `deezer.ts` | own breaker (5 / 60s; trips on any non-2xx, network, bad body and quota code 4; code 800 is a definitive miss), max 4 concurrent, 100ms gap (`looseSpacing`); playback is gate-only; counted as `deezerCalls` in `[gen-timing]`. |
+| `runLastfm` | `lib/lastfm/limit.ts` | the outbound gate only (Last.fm counts per endpoint itself, no breaker): ~20 req/s bucket (200 burst — one cold generation's blocking window; 50 throttled every cold build, 2026-11-12), max 12 concurrent. The only Last.fm pacing: the resolver adds no delay or retry on top. |
+| MusicBrainz | `createMbLimiter` in `lib/artist-identity/musicbrainz.ts` | one at a time, true 1 req/s between call starts, for the #159 backfill. |
+| `api-call-counter.ts` | `lib/metrics/` | measurement only (iTunes / Deezer / Last.fm per endpoint), not a throttle. |
 | `rate-limiter.ts` | — | **login** IP rate-limit (unrelated to music APIs). |
 | onboarding search limiter | `app/api/onboarding/search` | in-memory 120/min per user (per serverless instance). |
 
-`PreviewSourceBreaker.openUntil(ts)` always takes the **max** of current and new expiry — a
-shorter retry-after can never shorten an open window.

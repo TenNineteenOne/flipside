@@ -1,6 +1,4 @@
 import type { Artist } from "@/lib/music-provider/types"
-import type { RateLimited } from "@/lib/music-provider"
-import { isRateLimited } from "@/lib/music-provider"
 import { artistNameDbKey, stringSimilarity, type ArtistIdentity } from "@/lib/artist-identity"
 import { mergeEnrichment } from "@/lib/artist-identity/lastfm-lookup"
 import type { ArtistEnrichment } from "@/lib/lastfm"
@@ -13,13 +11,12 @@ export interface ResolveDeps {
   cache: Pick<ArtistIdentity, "batchRead" | "write">
   /**
    * Provider-agnostic name resolver. Returns the artist array on success, an
-   * empty array on no-match, or a `RateLimited` sentinel on 429. Wired to
-   * Last.fm artist.getInfo in Stage 2 (#157) so generation is Spotify-free; the
-   * adapter is responsible for setting `.spotifyId` on each result (null for
-   * Last.fm-resolved artists). A `RateLimited` return is still honored for any
-   * future rate-limiting provider.
+   * empty array on no-match or failure. Wired to Last.fm artist.getInfo
+   * (#157); the adapter sets `.spotifyId` on each result (null for
+   * Last.fm-resolved artists). Pacing is the adapter's own gate
+   * (lib/lastfm/limit.ts), never the resolver's.
    */
-  searchArtists: (name: string) => Promise<Artist[] | RateLimited>
+  searchArtists: (name: string) => Promise<Artist[]>
   /**
    * Mint/resolve the canonical `artists.id` (uuid) for a resolved artist. The
    * caller wires this to the SAME `ArtistIdentity` as `cache` (`identity.ensure`),
@@ -38,24 +35,8 @@ export interface ResolveDeps {
    * both. A null result is survivable.
    */
   enrichArtist?: (name: string) => Promise<ArtistEnrichment | null>
-  /** Delay between successful searches (ms). Default 200. Pass 0 in tests. */
-  delayMs?: number
-  /** Max single-retry backoff (ms). Default 20_000. */
-  maxRetryBackoffMs?: number
-  /** Total backoff budget across all names (ms). Default 90_000. */
-  totalBackoffBudgetMs?: number
-  /** Max attempts per name (initial + retries). Default 3. */
-  maxAttemptsPerName?: number
   /** Number of parallel miss-resolver workers. Default 4. */
   concurrency?: number
-  /**
-   * Running count of live (non-cache) lookups, e.g. the Last.fm getInfo
-   * counter. When given, the polite delay is skipped after a name that made
-   * no live call. Process-global counts over-report (another worker's call
-   * counts), which errs toward sleeping. Absent = always delay.
-   */
-  liveCalls?: () => number
-  sleep?: (ms: number) => Promise<void>
   /**
    * Batch read-ahead for the misses' lookups (e.g. one lastfm_cache SELECT for
    * every getInfo key) before the workers start. Best-effort.
@@ -72,30 +53,13 @@ export interface ResolveResult {
   cacheMisses: number
   searchOk: number
   searchFail: number
-  searchRetries: number
-  /** True if we ever saw a 429 during the run. */
-  rateLimited: boolean
-  /** True if we stopped backing off because the total budget was exhausted. */
-  backoffBudgetExhausted: boolean
 }
-
-const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /**
  * Resolve a list of artist names to Artist objects, cache-first (the
  * artist-identity doorway), then `deps.searchArtists` for the misses
- * (Last.fm getInfo in generation).
- *
- * When a search returns the `RateLimited` sentinel, backs off (honoring its
- * `retryAfterSec`, capped at `maxRetryBackoffMs`) and retries up to
- * `maxAttemptsPerName` times. If all attempts still fail, **skips the name
- * and continues** to the next one. Last.fm never returns the sentinel (its
- * gate paces it), so only scripts/seed-artist-cache.ts (Spotify search)
- * reaches this path.
- *
- * Bounded by `totalBackoffBudgetMs` across the whole run: once exceeded,
- * subsequent rate limits are not waited out (we still attempt the call, but
- * do not sleep before it).
+ * (Last.fm getInfo in generation). A name the search cannot resolve is
+ * skipped; the workers move straight on to the next one.
  *
  * Pure: no Supabase, no provider, no env access — all I/O is on `deps`.
  */
@@ -103,21 +67,12 @@ export async function resolveArtistsByName(
   names: string[],
   deps: ResolveDeps
 ): Promise<ResolveResult> {
-  const sleep = deps.sleep ?? defaultSleep
-  const delayMs = deps.delayMs ?? 200
-  const maxRetryBackoffMs = deps.maxRetryBackoffMs ?? 20_000
-  const totalBackoffBudgetMs = deps.totalBackoffBudgetMs ?? 90_000
-  const maxAttempts = deps.maxAttemptsPerName ?? 3
-
   const result: ResolveResult = {
     resolved: new Map(),
     cacheHits: 0,
     cacheMisses: 0,
     searchOk: 0,
     searchFail: 0,
-    searchRetries: 0,
-    rateLimited: false,
-    backoffBudgetExhausted: false,
   }
 
   if (names.length === 0) return result
@@ -137,70 +92,23 @@ export async function resolveArtistsByName(
   result.cacheMisses = misses.length
   if (misses.length > 0 && deps.prefetch) await deps.prefetch(misses).catch(() => {})
 
-  // Shared budget across workers; reserved synchronously before each sleep
-  // so concurrent workers see the updated value and don't double-spend.
-  let spentBackoffMs = 0
-
   const queue = [...misses]
   const concurrency = Math.max(1, Math.min(deps.concurrency ?? 4, queue.length))
 
   async function runWorker() {
-    let firstSuccessfulSearch = true
-    let delayNext = false
-
     while (queue.length > 0 && !deps.signal?.aborted) {
       const name = queue.shift()
       if (name === undefined) return
 
-      // Polite delay between this worker's successful live searches; a name
-      // served entirely from cache made no live call, so it earns no delay.
-      if (delayNext) {
-        await sleep(delayMs)
-      }
-      const liveBefore = deps.liveCalls?.()
-
-      // Fire enrichment in parallel with the search. The retry loop below may
-      // take multiple round-trips; enrichment resolves (or fails silently) in
-      // the background either way.
+      // Fire enrichment in parallel with the search; it resolves (or fails
+      // silently) in the background either way.
       const enrichmentPromise: Promise<ArtistEnrichment | null> = deps.enrichArtist
         ? deps.enrichArtist(name).catch(() => null)
         : Promise.resolve(null)
 
-      let attempt = 0
       let resolvedArtist: Artist | null = null
-
-      while (attempt < maxAttempts) {
-        attempt++
-        const res = await deps.searchArtists(name)
-
-        if (isRateLimited(res)) {
-          result.rateLimited = true
-          // Open circuit breaker: every call is short-circuited, so retrying
-          // just drains the shared backoff budget against a closed door. Skip
-          // this name immediately and let the worker move on.
-          if (res.skipRetry) break
-          if (attempt >= maxAttempts) break
-          result.searchRetries++
-          const budgetLeft = totalBackoffBudgetMs - spentBackoffMs
-          if (budgetLeft <= 0) {
-            result.backoffBudgetExhausted = true
-            break
-          }
-          // Guard against undefined / NaN retryAfterSec — `Math.max(1, undefined)`
-          // returns NaN, which propagates through the sleep and defeats backoff.
-          const retryAfterSec = typeof res.retryAfterSec === "number" && Number.isFinite(res.retryAfterSec)
-            ? res.retryAfterSec
-            : 10
-          const requested = Math.max(1, retryAfterSec) * 1000
-          const waitMs = Math.min(requested, maxRetryBackoffMs, budgetLeft)
-          // Reserve before sleeping so concurrent workers see the updated budget
-          spentBackoffMs += waitMs
-          await sleep(waitMs)
-          continue
-        }
-
-        if (res.length === 0) break
-
+      const res = await deps.searchArtists(name)
+      if (res.length > 0) {
         // Plain toLowerCase, NOT artistNameKey: punctuation variants ("M.I.A." vs
         // "Mia") must go through the fuzzy guard below, not auto-accept (#175 F3).
         const lower = name.toLowerCase()
@@ -218,7 +126,6 @@ export async function resolveArtistsByName(
             resolvedArtist = candidate
           }
         }
-        break
       }
 
       if (resolvedArtist) {
@@ -238,7 +145,6 @@ export async function resolveArtistsByName(
           resolvedArtist = await deps.cache.write(name, { ...resolvedArtist, id: uuid })
           result.searchOk++
           result.resolved.set(name, resolvedArtist)
-          firstSuccessfulSearch = false
         } else {
           // Mint failed (e.g. DB unavailable). We must NEVER let a non-uuid id
           // leak downstream as the artist identity — recommendation_cache
@@ -252,7 +158,6 @@ export async function resolveArtistsByName(
         void enrichmentPromise.catch(() => {})
         result.searchFail++
       }
-      delayNext = !firstSuccessfulSearch && (deps.liveCalls === undefined || deps.liveCalls() !== liveBefore)
     }
   }
 

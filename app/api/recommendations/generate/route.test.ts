@@ -34,7 +34,7 @@ beforeEach(() => {
   buildRecommendations.mockReset()
   buildRecommendations.mockResolvedValue({
     count: 0, pending: false, finish: async () => {}, softenedFilters: [],
-    metrics: { firstBatchMs: 0, primaryMs: 0, previewMs: 0, misses: 0, retries: 0, rateLimited: false },
+    metrics: { firstBatchMs: 0, primaryMs: 0, previewMs: 0, misses: 0 },
   })
   vi.spyOn(console, "log").mockImplementation(() => {})
   vi.spyOn(console, "error").mockImplementation(() => {})
@@ -76,7 +76,7 @@ describe("POST /api/recommendations/generate queue-full gate", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
     buildRecommendations.mockResolvedValue({
       count: 1, pending: false, finish: async () => {},
-      metrics: { firstBatchMs: 1, primaryMs: 2, previewMs: 1, misses: 0, retries: 0, rateLimited: false, gatherMs: 3, similarMs: 4, exclusionsMs: 5 },
+      metrics: { firstBatchMs: 1, primaryMs: 2, previewMs: 1, misses: 0, gatherMs: 3, similarMs: 4, exclusionsMs: 5 },
     })
     db = createRouteFakeDb({ users: [{ id: "u1", last_generated_at: null }], recommendation_cache: [] })
     expect((await call()).status).toBe(200)
@@ -111,7 +111,7 @@ describe("POST /api/recommendations/generate?replace=true", () => {
     db.tables.users[0].feed_artist_ids = ["unseen"]
     buildRecommendations.mockImplementation(async () => {
       db.tables.recommendation_cache.push(row("fresh", { created_at: iso(Date.now()) }))
-      return { count: 1, pending: false, finish: async () => {}, metrics: { firstBatchMs: 0, primaryMs: 0, previewMs: 0, misses: 0, retries: 0, rateLimited: false } }
+      return { count: 1, pending: false, finish: async () => {}, metrics: { firstBatchMs: 0, primaryMs: 0, previewMs: 0, misses: 0 } }
     })
     expect((await call("?replace=true")).status).toBe(200)
     expect(ids()).toEqual(["dismissed", "fresh", "seen"])

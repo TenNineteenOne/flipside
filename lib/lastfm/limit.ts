@@ -25,9 +25,7 @@
  * limiter is deferred (single Vercel region, low concurrency).
  */
 
-import { createLimiter, type Limiter } from "@/lib/limiter"
-
-export { TokenBucket } from "@/lib/limiter"
+import { createOutbound, type Gate } from "@/lib/outbound-call"
 
 /**
  * Sustained outbound rate, requests/second. Tuned (#150) as a RUNAWAY-GUARD, not
@@ -64,16 +62,16 @@ export interface LimiterOptions {
   sleep?: (ms: number) => Promise<void>
 }
 
-export type LastfmLimiter = Limiter
+export type LastfmLimiter = Gate
 
 /**
- * Build a Last.fm limiter instance (token bucket + concurrency cap, via the
- * shared `createLimiter`). Production uses a single shared instance (exported
+ * Build a Last.fm limiter instance (token bucket + concurrency cap: the gate of
+ * the shared outbound-call module; Last.fm keeps its own counters and has no breaker). Production uses a single shared instance (exported
  * as `runLastfm`); tests build their own with a fake clock + sleep so rate
  * assertions are deterministic and instant.
  */
 export function createLastfmLimiter(opts: LimiterOptions = {}): LastfmLimiter {
-  return createLimiter({
+  return createOutbound({
     bucket: {
       capacity: opts.capacity ?? BUCKET_CAPACITY,
       ratePerSec: opts.ratePerSec ?? RATE_PER_SEC,

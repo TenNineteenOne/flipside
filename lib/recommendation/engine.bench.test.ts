@@ -2,13 +2,13 @@
  * Cost bench for buildRecommendations (opt-in: `BENCH=1 npx vitest run lib/recommendation/engine.bench`).
  * Real Last.fm adapter (cache layer + limiter) over a fake fetch (160 ms) and a fake
  * lastfm_cache store (30 ms); in-memory Supabase with 30 ms per query; iTunes 600 ms (both as measured 2026-12-18)
- * behind a 5-wide / 50 ms limiter. Counts live calls + DB round trips to tier-1
+ * behind a 5-wide / 50 ms gate. Counts live calls + DB round trips to tier-1
  * return and after the background settles.
  */
 import { describe, it, vi } from "vitest"
 import { createFakeSupabase, type Tables } from "./__fixtures__/fake-supabase"
 import { createLastfmLimiter } from "@/lib/lastfm/limit"
-import { createLimiter } from "@/lib/limiter"
+import { createOutbound } from "@/lib/outbound-call"
 import type { Track } from "@/lib/music-provider/types"
 
 const DB_MS = 30
@@ -143,7 +143,7 @@ async function scenario(label: string, fresh: boolean, tables: Tables = {}) {
   h.fake.queries.length = 0
   h.lfm = {}; h.cacheReads = 0; h.cacheWrites = 0; h.itunes = 0
   h.limiter = createLastfmLimiter(process.env.BENCH_CAP ? { capacity: Number(process.env.BENCH_CAP) } : {})
-  h.itunesLimiter = createLimiter({ maxConcurrency: 5, minIntervalMs: 50 })
+  h.itunesLimiter = createOutbound({ maxConcurrency: 5, minIntervalMs: 50, looseSpacing: !process.env.BENCH_STRICT }) // iTunes' gate (lib/music-provider/itunes.ts); BENCH_STRICT=1 measures true spacing
   let seed = 42
   vi.spyOn(Math, "random").mockImplementation(() => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31))
   const t0 = Date.now()
@@ -151,11 +151,12 @@ async function scenario(label: string, fresh: boolean, tables: Tables = {}) {
   const tier1Ms = Date.now() - t0
   const atReturn = snap()
   await r.finish()
+  const finishMs = Date.now() - t0
   await settle()
   const total = snap()
   const rows = h.fake.tables.recommendation_cache.length
   vi.restoreAllMocks()
-  console.log(JSON.stringify({ label, metrics: r.metrics, count: r.count, softened: r.softenedFilters, tier1Ms, atReturn, total, rows, adjacentFiller: h.fake.tables.recommendation_cache.filter((x) => x.source === "adjacent_bleed" || x.source === "far_pool").length }))
+  console.log(JSON.stringify({ label, metrics: r.metrics, count: r.count, softened: r.softenedFilters, tier1Ms, finishMs, atReturn, total, rows, adjacentFiller: h.fake.tables.recommendation_cache.filter((x) => x.source === "adjacent_bleed" || x.source === "far_pool").length }))
 }
 
 describe.skipIf(!process.env.BENCH)("engine cost bench", () => {

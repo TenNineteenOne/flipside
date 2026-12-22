@@ -4,12 +4,8 @@ export interface GenTiming {
   phases: Record<string, number>
   totalMs: number
   misses?: number
-  retries?: number
-  rateLimited?: boolean
   /** iTunes outbound API calls made during the blocking generate (before after()). */
   itunesCalls?: number
-  /** Spotify outbound API calls made during the blocking generate (before after()). */
-  spotifyCalls?: number
   /** Deezer outbound API calls (preview fallback, #280). */
   deezerCalls?: number
   /**
@@ -40,11 +36,8 @@ export function formatGenTiming(t: GenTiming): string {
     ...phaseBits,
     `total=${Math.round(t.totalMs)}`,
     `misses=${t.misses ?? 0}`,
-    `retries=${t.retries ?? 0}`,
-    `rl=${t.rateLimited ?? false}`,
   ]
   if (t.itunesCalls !== undefined) parts.push(`itunesCalls=${t.itunesCalls}`)
-  if (t.spotifyCalls !== undefined) parts.push(`spotifyCalls=${t.spotifyCalls}`)
   if (t.deezerCalls !== undefined) parts.push(`deezerCalls=${t.deezerCalls}`)
   if (t.lastfmCalls !== undefined) {
     const l = t.lastfmCalls

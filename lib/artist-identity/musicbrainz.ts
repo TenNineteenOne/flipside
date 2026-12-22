@@ -14,6 +14,7 @@
  * This module is pure parsing + the limiter + a thin fetch; the worker that
  * drives it over many artists is a separate slice (#159).
  */
+import { createOutbound, type Gate } from "@/lib/outbound-call"
 
 const MB_BASE = "https://musicbrainz.org/ws/2"
 // MusicBrainz accepts a contact URL in place of an address; keep personal contacts out of the repo.
@@ -75,46 +76,20 @@ export function extractExternalIds(relations: MbRelation[] | undefined | null): 
 
 // ── Strict 1-req/s limiter (single-process) ──────────────────────────────────
 
-const realSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
-
 export interface MbLimiterOptions {
   minIntervalMs?: number
   now?: () => number
   sleep?: (ms: number) => Promise<void>
 }
 
-export interface MbLimiter {
-  run<T>(fn: () => Promise<T>): Promise<T>
-}
+export type MbLimiter = Gate
 
 /**
- * Serialized rate limiter that guarantees at least `minIntervalMs` between call
- * STARTS (default 1000ms = 1 req/s). Clock + sleep are injectable so the rate is
- * unit-tested deterministically. Calls run one-at-a-time in FIFO order.
+ * MusicBrainz's outbound call: one at a time, FIFO, at least `minIntervalMs`
+ * between call STARTS (default 1000ms = 1 req/s). No breaker, no counter.
  */
 export function createMbLimiter(opts: MbLimiterOptions = {}): MbLimiter {
-  const minInterval = opts.minIntervalMs ?? MB_MIN_INTERVAL_MS
-  const now = opts.now ?? Date.now
-  const sleep = opts.sleep ?? realSleep
-  let chain: Promise<unknown> = Promise.resolve()
-  let lastStart = -Infinity
-
-  return {
-    run<T>(fn: () => Promise<T>): Promise<T> {
-      const result = chain.then(async () => {
-        const wait = lastStart + minInterval - now()
-        if (wait > 0) await sleep(wait)
-        lastStart = now()
-        return fn()
-      })
-      // Keep the chain alive regardless of this call's outcome.
-      chain = result.then(
-        () => {},
-        () => {},
-      )
-      return result
-    },
-  }
+  return createOutbound({ maxConcurrency: 1, minIntervalMs: opts.minIntervalMs ?? MB_MIN_INTERVAL_MS, now: opts.now, sleep: opts.sleep })
 }
 
 const defaultLimiter = createMbLimiter()
