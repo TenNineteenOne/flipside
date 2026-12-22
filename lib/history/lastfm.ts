@@ -2,7 +2,7 @@
  * The Last.fm history adapter, beside the stats.fm one (`./statsfm`): a user's artists with real play counts.
  * Its requests go through the shared Last.fm gate (`@/lib/lastfm/limit`) and count as `user` calls.
  */
-import type { Limiter } from "@/lib/limiter"
+import type { LastfmLimiter as Limiter } from "@/lib/lastfm/limit"
 import { runLastfm } from "@/lib/lastfm/limit"
 import { incLastfmUser } from "@/lib/metrics/api-call-counter"
 import { PAGE_SIZE, knownArtistPages } from "./pages"
