@@ -52,7 +52,12 @@ export interface ResolveResult {
   cacheHits: number
   cacheMisses: number
   searchOk: number
+  /** Every name not resolved: a miss, a lookup that threw, a failed mint. */
   searchFail: number
+  /** Lookups that threw (the provider failing): the only count that says "Last.fm is down" (#349). */
+  lookupFail: number
+  /** Names found but whose artist row could not be written: a database failure, not an outage of the provider (#349). */
+  mintFail: number
 }
 
 /**
@@ -73,6 +78,8 @@ export async function resolveArtistsByName(
     cacheMisses: 0,
     searchOk: 0,
     searchFail: 0,
+    lookupFail: 0,
+    mintFail: 0,
   }
 
   if (names.length === 0) return result
@@ -110,6 +117,7 @@ export async function resolveArtistsByName(
       // A failed lookup skips the name like a miss (nothing is written for it), but is logged as a failure (#352).
       const res = await deps.searchArtists(name).catch((err) => {
         console.error(`[resolve] search_fail name="${name}" err=${err instanceof Error ? err.message : err}`)
+        result.lookupFail++
         return [] as Artist[]
       })
       if (res.length > 0) {
@@ -156,6 +164,7 @@ export async function resolveArtistsByName(
           // would either violate the FK or poison dedup. Drop the name: skip
           // both the resolved map and the cache write, count as a fail.
           result.searchFail++
+          result.mintFail++
         }
       } else {
         // Avoid unhandled-rejection warnings on the enrichment promise.

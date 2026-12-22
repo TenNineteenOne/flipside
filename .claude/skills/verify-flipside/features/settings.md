@@ -13,7 +13,7 @@ panels: Where do you listen?, Connected sources (Last.fm, stats.fm), Seeds and D
 - `set-platform` the `Preferred music platform` radio group saves the platform. Mapped, not yet driven.
 - `set-sources` Last.fm / stats.fm usernames and `Sync now`. stats.fm driven by hand 2026-12-20 (#242), no scripted journey yet.
 - `set-seeds`, `set-fame` the seed artist / genre editor and the `How famous?` slider. Genres driven by `settings-retired-genre` and `back-after-change`; the rest mapped, not yet driven.
-- `set-back` leaving Settings after any change drops the router cache, so browser Back shows the changed values and the next genre pick keeps the earlier one (#349; journey `back-after-change`).
+- `set-back` leaving Settings after any change drops the router cache, so browser Back shows the changed values and the next genre pick keeps the earlier one (#349; journey `back-after-change`). Closing the tab sends a genre or slider change still inside its 400 ms wait (`pagehide`, not driven). Toggling Thursday update from the Feed strip also drops the cache on leave (not driven).
 
 ## How to get to it (user POV)
 

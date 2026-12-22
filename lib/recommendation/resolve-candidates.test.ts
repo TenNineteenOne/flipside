@@ -128,6 +128,17 @@ describe("resolveArtistsByName", () => {
     expect(r.resolved.size).toBe(0)
   })
 
+  it("counts a lookup that threw as lookupFail; a plain miss and a failed mint are not (#349)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const threw = await resolveArtistsByName(["A"], makeDeps({ search: async () => { throw new Error("lastfm 500") } }))
+    expect(threw).toMatchObject({ searchFail: 1, lookupFail: 1, mintFail: 0 })
+    const miss = await resolveArtistsByName(["A"], makeDeps({ search: async () => [] }))
+    expect(miss).toMatchObject({ searchFail: 1, lookupFail: 0, mintFail: 0 })
+    const found = async (name: string) => [artist(`id-${name}`, name)]
+    const noMint = await resolveArtistsByName(["A"], { ...makeDeps({ search: found }), mintArtist: async () => null })
+    expect(noMint).toMatchObject({ searchFail: 1, lookupFail: 0, mintFail: 1 })
+  })
+
   it("runs miss resolution concurrently up to the configured pool size", async () => {
     let active = 0
     let maxActive = 0

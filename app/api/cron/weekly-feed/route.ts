@@ -57,6 +57,8 @@ export const GET = withCronRoute("weekly-feed", async ({ supabase }) => {
     } catch (err) {
       failed++
       console.error(`[weekly-feed] failed err="${err instanceof Error ? err.message : err}"`)
+      // Like an outage: a throw after the build began (the replacement, the colours) must not cost the person their week.
+      await claim.release(new Date(dayStart.getTime() - 1)).catch(() => {})
     }
   }
   // Users of this run's share that the time ran out for: still due, so a later hourly run takes them.

@@ -1,6 +1,7 @@
 import type { createServiceClient } from "@/lib/supabase/server"
 import { resolveUnresolvedArtistIds } from "@/lib/history/id-resolver"
 import { inText } from "@/lib/supabase/in-text"
+import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
@@ -19,10 +20,9 @@ export interface Listen {
 /** name → play count. */
 type PlaysByName = Map<string, number>
 
-// `.in()` goes in the request URL: 200 ids per request stays well under the
-// URL length limit; 500 uuids was ~18 KB (#222). Names get fewer: percent-encoded,
-// 200 Cyrillic ones were ~21 KB.
-const CHUNK = 200
+// `.in()` goes in the request URL: ids go IN_CHUNK per request (lib/supabase/in-chunk.ts). Names get fewer:
+// percent-encoded, 200 Cyrillic ones were ~21 KB.
+const CHUNK = IN_CHUNK
 const NAME_CHUNK = 50
 /** Shorter lists read their rows back by name (one round of requests); longer ones read all the user's rows in pages. */
 const NAME_READ_MAX = 200

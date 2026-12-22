@@ -19,6 +19,7 @@
  * `seen_at` cooldown is by id only: it is not a verdict on the artist.
  */
 
+import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { artistNameKey, leadArtistName } from "@/lib/artist-identity"
 import { COOLDOWN_DAYS, FeedQueue } from "@/lib/feed-queue"
@@ -138,9 +139,8 @@ export async function loadGate(
 /** uuid → artistNameKey for roster rows. Throws on a failed read: both callers use it to block artists by name (#284). */
 export async function readNameKeys(supabase: Pick<SupabaseClient, "from">, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
-  const CHUNK = 200 // `.in()` goes in the URL; 200 uuids stay well under the limit
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data, error } = await supabase.from("artists").select("id, name").in("id", ids.slice(i, i + CHUNK))
+  for (let i = 0; i < ids.length; i += IN_CHUNK) {
+    const { data, error } = await supabase.from("artists").select("id, name").in("id", ids.slice(i, i + IN_CHUNK))
     if (error) throw new Error(`artists name read failed: ${error.message}`)
     for (const row of data ?? []) if (row.name) out.set(row.id as string, artistNameKey(row.name as string))
   }

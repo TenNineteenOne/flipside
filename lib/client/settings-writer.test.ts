@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
-import { createSettingsWriter } from "./settings-writer"
+import { createSettingsWriter, flushOnPageHide } from "./settings-writer"
 
 afterEach(() => { vi.useRealTimers() })
 
@@ -171,5 +171,40 @@ describe("createSettingsWriter", () => {
     w.flush("fameLevel")
     await vi.advanceTimersByTimeAsync(0)
     expect(log).toEqual(["send fame"])
+  })
+
+  it("closing the tab sends a waiting value at once even while an older save of the key is still in flight, and never twice (#349)", async () => {
+    vi.useFakeTimers()
+    const log: string[] = []
+    const w = createSettingsWriter()
+    const page = new EventTarget()
+    flushOnPageHide(w, page)
+    const inFlight = gated(log, "genres 1")
+    void w.set("selectedGenres", ["a"], inFlight.send)
+    const second = w.set("selectedGenres", ["a", "b"], ok(log, "genres 2"), 400)
+    page.dispatchEvent(new Event("pagehide"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect([...log].sort()).toEqual(["send genres 2 keepalive", "start genres 1"]) // not behind the one in flight: the page is going
+    inFlight.release()
+    expect(await second).toEqual({ ok: true, newest: true })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect([...log].sort()).toEqual(["end genres 1", "send genres 2 keepalive", "start genres 1"])
+  })
+
+  it("closing the tab (pagehide) sends a value still inside its debounce, with keepalive; after stopping, nothing is sent (#349)", async () => {
+    vi.useFakeTimers()
+    const log: string[] = []
+    const w = createSettingsWriter()
+    const page = new EventTarget()
+    const stop = flushOnPageHide(w, page)
+    void w.set("fameLevel", 2, ok(log, "fame"), 400)
+    page.dispatchEvent(new Event("pagehide"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toEqual(["send fame keepalive"])
+    stop()
+    void w.set("fameLevel", 3, ok(log, "fame 3"), 400)
+    page.dispatchEvent(new Event("pagehide"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toHaveLength(1)
   })
 })

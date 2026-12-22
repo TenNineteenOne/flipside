@@ -543,6 +543,44 @@ describe("runWithSoftening cascade order", () => {
     expect(result.sourceDown).toBe(true)
   })
 
+  it("during an outage a queue that exists is not swapped for a cold-start Feed: the cold start is not run, and it is an outage (#349)", async () => {
+    const runs: PipelineRun[] = [
+      { count: 0, seedsFailed: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
+    ]
+    const sources: string[] = []
+    const run = async (o: RunPipelineOpts) => (sources.push(o.source), runs.shift()!)
+    const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds, keepQueue: true })
+    expect(sources).toEqual(["multi_source"])
+    expect(result).toMatchObject({ count: 0, sourceDown: true })
+  })
+
+  it("with a queue to keep, some failed lookups and nothing written is also answered as an outage, not a cold start (#349)", async () => {
+    const runs: PipelineRun[] = [
+      { count: 0, partlyFailed: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
+      { count: 0, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
+    ]
+    const sources: string[] = []
+    const run = async (o: RunPipelineOpts) => (sources.push(o.source), runs.shift()!)
+    const kept = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds, keepQueue: true })
+    expect(sources).not.toContain("soften_cold_start")
+    expect(kept.sourceDown).toBe(true)
+    // Without a queue to keep the cold start still runs.
+    const empty: PipelineRun = { count: 0, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } }
+    const again: PipelineRun[] = [{ ...empty, partlyFailed: true }, { ...empty }, { ...empty }]
+    const seen: string[] = []
+    await runWithSoftening(baseOpts, { run: async (o) => (seen.push(o.source), again.shift()!), coldStartSeeds: coldSeeds })
+    expect(seen).toContain("soften_cold_start")
+  })
+
+  it("an empty cold start whose names were found and then all kept out is not an outage (#349)", async () => {
+    const runs: PipelineRun[] = [
+      { count: 0, seedsFailed: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
+      { count: 0, namesFound: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
+    ]
+    const run = async () => runs.shift()!
+    expect((await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })).sourceDown).toBe(false)
+  })
+
   it("an empty cold start after an ordinary empty primary is not an outage", async () => {
     const { run } = makeRunner([0, 0, 0])
     expect((await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })).sourceDown).toBe(false)

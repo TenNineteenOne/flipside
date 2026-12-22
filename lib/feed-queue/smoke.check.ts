@@ -14,7 +14,7 @@ it("talks to this stack's own database and sees the queue table", async () => {
 it("the check files and their records are the expected set", () => {
   const dir = __dirname
   const names = ["feed-queue", "feed-queue-build", "feed-queue-edges", "feed-queue-nightly"]
-  const unrecorded = ["feed-list", "writer", "smoke"] // assert directly, no recorded results
+  const unrecorded = ["feed-list", "writer", "smoke", "has-live"] // assert directly, no recorded results
   expect(fs.readdirSync(dir).filter((f) => f.endsWith(".check.ts")).sort()).toEqual([...names, ...unrecorded].map((n) => `${n}.check.ts`).sort())
   expect(fs.readdirSync(path.join(dir, "recorded")).sort()).toEqual(names.map((n) => `${n}.json`).sort())
 })

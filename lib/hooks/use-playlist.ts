@@ -6,7 +6,8 @@ import { toast } from "sonner"
 import { easternDay } from "@/lib/playlist/limit"
 import type { PlaylistState } from "@/lib/playlist/state"
 import { patchSettings } from "@/lib/settings/patch-settings"
-import { useSetting, useSettingsWriter } from "@/lib/hooks/use-settings-writer"
+import { useRefreshOnLeave } from "@/lib/hooks/use-refresh-on-leave"
+import { useInSettingsPage, useSetting, useSettingsWriter } from "@/lib/hooks/use-settings-writer"
 import { goToSignIn, postPlaylistSend } from "@/lib/client/playlist-send"
 
 export interface PlaylistControls extends PlaylistState {
@@ -27,6 +28,8 @@ const NONE: PlaylistState = { url: null, weekly: false, updatedAt: null, changed
 export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
   const writer = useSettingsWriter()
   const weekly = useSetting(writer, "weeklyPlaylist", initial?.weekly ?? false)
+  // Off the Settings page (the Feed's strip) a cached Settings page must not show the old switch (#349); on it, the provider refreshes.
+  useRefreshOnLeave(useInSettingsPage() ? null : weekly)
   function setWeekly(next: boolean) {
     // Only the newest toggle's outcome is told: an older one's is out of date.
     void writer.set("weeklyPlaylist", next, () => patchSettings({ weeklyPlaylist: next })).then((r) => {

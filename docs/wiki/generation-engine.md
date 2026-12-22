@@ -71,6 +71,14 @@ far pool (step 10; always on).
    play-threshold rerun of the same lookups; `PipelineRun.seedsFailed`), and reports `sourceDown`
    only when the cold-start seeds answer nothing too (#349, #352). The same when every getInfo
    of a run fails: the user's own run never reports an outage, only the cold-start run does.
+   **Outage rule (#349):** while Last.fm is failing (`seedsFailed`, or every genre tag failing with nothing else to start
+   from, `tagsDown`), a replacing build ("replace now", "replace if full") over a queue that has cards
+   (`RecommendationInput.keepQueue`, set by `buildFeed` from `FeedQueue.hasLive`: a saved list or a live waiting row, as `load()` reads them, and a failed read counts as yes) never runs the cold start, also when only some lookups failed and nothing was written (`PipelineRun.partlyFailed`): it answers
+   `sourceDown` and the old queue stays (the route answers 503, the weekly job answers "down" and releases its claim).
+   Someone with nothing queued, and every "append" build, still gets the cold-start Feed. Only a lookup that threw
+   (`ResolveResult.lookupFail`) can say "Last.fm is down": a list that was all misses is not an outage, and a
+   failed artist-row write (`mintFail`) is a database failure that fails the build. A cold start that found names but
+   kept none of them (`PipelineRun.namesFound`) is "nothing fits", not an outage.
    2nd hop (`runDeepHop`) always: Wander farther is always on, with no flag (the
    `deepDiscovery` / `adventurous` inputs are gone from `RecommendationInput`; the route does
    not read `users.adventurous`, and `deep_discovery` is retired).
@@ -285,7 +293,9 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
 
 - `FIRST_BATCH_TARGET = 5` and `FIRST_BATCH_ENOUGH = 3` are hardcoded; not per-user settable.
 - **Last.fm outage:** expired `lastfm_cache` rows are used while its calls fail. If even the curated
-  cold-start seeds have no similar artists, `sourceDown` is set and the route answers 503. A 403 logs
+  cold-start seeds have no similar artists, `sourceDown` is set and the route answers 503. During an outage a
+  replacing build never swaps an existing queue for a cold-start Feed (see the outage rule at step 3); someone with
+  nothing queued still gets one built from the cache. A 403 logs
   Last.fm's own reason once per process (`[lfm] refused ... error=10` is an invalid key).
 - `chain-walker.ts` (speculative multi-hop BFS) was deleted 2026-07-11 — it had zero callers.
 - Wander farther is no longer toggleable. No setting clears the unseen queue: `fameLevel`

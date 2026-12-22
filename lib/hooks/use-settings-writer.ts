@@ -1,7 +1,7 @@
 "use client"
 
 import { createContext, createElement, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
-import { createSettingsWriter, type SettingsWriter } from "@/lib/client/settings-writer"
+import { createSettingsWriter, flushOnPageHide, type SettingsWriter } from "@/lib/client/settings-writer"
 import { useRefreshOnLeave } from "@/lib/hooks/use-refresh-on-leave"
 
 const SettingsWriterContext = createContext<SettingsWriter | null>(null)
@@ -13,10 +13,16 @@ const SettingsWriterContext = createContext<SettingsWriter | null>(null)
  */
 export function SettingsWriterProvider({ initial, children }: { initial?: Iterable<[string, unknown]>; children: ReactNode }) {
   const [writer] = useState(() => createSettingsWriter(initial))
-  useEffect(() => () => writer.flush(undefined, true), [writer])
+  useEffect(() => {
+    const stop = flushOnPageHide(writer, window)
+    return () => { stop(); writer.flush(undefined, true) }
+  }, [writer])
   useRefreshOnLeave(useSyncExternalStore(writer.store.subscribe, writer.store.snapshot, writer.store.snapshot))
   return createElement(SettingsWriterContext.Provider, { value: writer }, children)
 }
+
+/** Whether the Settings page's provider is above (its leave-refresh covers every setting). */
+export const useInSettingsPage = (): boolean => useContext(SettingsWriterContext) !== null
 
 /** The page's writer; outside Settings (the Feed's playlist strip, tests) a writer of its own. */
 export function useSettingsWriter(): SettingsWriter {
