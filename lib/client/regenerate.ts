@@ -52,9 +52,14 @@ export function createRegenerate<A extends { id: string }>(d: RegenerateDeps<A>)
     if (!d.alive()) return
     const fresh = list ?? []
     const known = new Set(before)
+    const rated = new Set(d.ratedIds())
     // In flight (nothing written yet, the build still running): the server has not set the old queue aside, so its
-    // list is the old one, as a dropped request's may be. Provisional: wait for ids the poller hasn't seen.
-    const provisional = r.kind === "in-flight" || (r.status === 0 && fresh.every((a) => known.has(a.id)))
+    // list is the old one. A dropped request's list is final only once the on-screen unrated cards (the ones the
+    // build sets aside) are gone from it: until then it is the old queue, maybe with new rows beside it. Nothing new: the old queue too.
+    // Provisional: wait for ids the poller hasn't seen.
+    // shortcut: an on-screen card the build re-queued would keep the list provisional (the poller then brings the batch); the answer would need to name the set-aside ids.
+    const setAside = (a: A) => known.has(a.id) && !rated.has(a.id)
+    const provisional = r.kind === "in-flight" || (r.status === 0 && (fresh.every((a) => known.has(a.id)) || fresh.some(setAside)))
     if (fresh.length === 0 || provisional) {
       const seen = provisional ? [...new Set([...before, ...fresh.map((a) => a.id)])] : d.ratedIds()
       d.wait(seen, seen.length + FEED_SIZE)
