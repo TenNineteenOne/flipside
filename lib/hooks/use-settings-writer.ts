@@ -21,15 +21,14 @@ export function SettingsWriterProvider({ initial, children }: { initial?: Iterab
   return createElement(SettingsWriterContext.Provider, { value: writer }, children)
 }
 
+/** Whether the Settings page's provider is above (its leave-refresh covers every setting). */
+export const useInSettingsPage = (): boolean => useContext(SettingsWriterContext) !== null
+
 /** The page's writer; outside Settings (the Feed's playlist strip, tests) a writer of its own. */
 export function useSettingsWriter(): SettingsWriter {
   const shared = useContext(SettingsWriterContext)
   const [own] = useState(() => (shared ? null : createSettingsWriter()))
-  const writer = shared ?? own!
-  // Under Settings the provider does this. Elsewhere (the Feed's strip) a cached Settings page must not show the old value (#349).
-  const snapshot = useSyncExternalStore(writer.store.subscribe, writer.store.snapshot, writer.store.snapshot)
-  useRefreshOnLeave(shared ? null : snapshot)
-  return writer
+  return shared ?? own!
 }
 
 /** The shown value of one setting: the writer's, else `initial` (nothing set yet, or rolled back to it). */
