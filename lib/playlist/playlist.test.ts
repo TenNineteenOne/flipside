@@ -8,6 +8,7 @@ vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => db.client }
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })) }))
 const build = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/recommendation/engine", () => ({ buildRecommendations: build }))
+vi.mock("@/lib/colour-extraction", () => ({ extractArtistColor: async () => "#abcdef" }))
 
 import { POST } from "@/app/api/playlist/send/route"
 import { GET } from "@/app/api/cron/weekly-playlist/route"
@@ -328,6 +329,17 @@ describe("weekly job", () => {
     expect(build).toHaveBeenCalledTimes(1)
     expect(db.tables.users.map((u) => u.flipside_playlist_id)).toEqual([null, null, "plP", "pl1"])
     expect(db.tables.users[3].playlist_requested_at).toBeNull() // they can press the button at once
+  })
+
+  it("a Feed topped up before the playlist gets its cover colours, like any other build (#349)", async () => {
+    Object.assign(user(), { weekly_playlist_opt_in: true, weekly_playlist_updated_at: "2020-01-01T00:00:00.000Z" })
+    db.tables.recommendation_cache = []
+    db.tables.artists = [1, 2, 3, 4, 5].map((n) => ({ id: `a${n}`, name: `Artist ${n}`, image_url: `https://img/${n}`, artist_color: null }))
+    build.mockImplementation(async ({ userId }) => ({
+      finish: async () => { for (let n = 1; n <= 5; n++) db.tables.recommendation_cache.push(card(n, [track(`${n}`)], userId)) },
+    }))
+    expect(await (await cron()).json()).toMatchObject({ due: 1, updated: 1 })
+    expect(db.tables.artists.map((a) => a.artist_color)).toEqual(Array(5).fill("#abcdef"))
   })
 
   it("someone up to date on Thursday is left alone for the week, whatever their Feed does next", async () => {

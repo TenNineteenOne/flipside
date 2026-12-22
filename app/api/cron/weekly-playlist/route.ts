@@ -3,10 +3,8 @@ import { claimCooldown } from "@/lib/cooldown"
 import { apiError } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
 import { feedHasNew, latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
-import { buildRecommendations } from "@/lib/recommendation/engine"
+import { buildFeed } from "@/lib/recommendation/refresh-feed"
 import { FeedQueue, MIN_FRESH_CARDS } from "@/lib/feed-queue"
-import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
-import { fameToEngine } from "@/lib/settings/fame"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 
 export const maxDuration = 300
@@ -20,9 +18,7 @@ const LAST_HOUR = 7
 /** Someone whose Feed is short (a failed or cut-short build) gets a fresh batch first. */
 async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: number): Promise<void> {
   if (!(await new FeedQueue(supabase, userId).load()).filling) return
-  const { popularityCurve, undergroundMode } = fameToEngine(fameLevel)
-  const { finish } = await buildRecommendations({ userId, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode })
-  await finish()
+  await (await buildFeed(supabase, { id: userId, fame_level: fameLevel }, "append")).finish()
 }
 
 /**
