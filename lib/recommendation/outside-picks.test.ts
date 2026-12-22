@@ -396,6 +396,30 @@ describe("startOutsidePicks", () => {
     expect(tried.map((t) => t.artist.genres[0])).toEqual(["folk", "black-metal", "black-metal", "black-metal"])
   })
 
+  it("a bleed pool that rejects (its resolve fails) leaves pick and late standing, with the far picks (#349)", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const o = startOutsidePicks({
+      source: "test",
+      userGenres: ["indie-rock"],
+      adaptiveBroadening: false,
+      withHistory: false,
+      popularityCurve: 0.95,
+      farNames: Promise.resolve({ names: far(3).map((name) => ({ name, label: "black metal" })), ms: 1 }),
+      primaryNames: [],
+      resolve: async (names, pool) => {
+        if (pool === "bleed") throw new Error("db down")
+        return new Map(names.map((n) => [n, mkArtist(`id_${n}`, 30, `genre-${n}`)] as [string, Artist]))
+      },
+      fetchTagArtists: async () => ["someone"],
+    })
+    const top = await o.pick(base(), [], noCut)
+    expect(outsideOf(top)).toHaveLength(3)
+    const wrote = top.filter((s) => s.source === "test")
+    await expect(o.late({ ordered: top, wrote, room: 5, target: 20, written: () => false })).resolves.toBeDefined()
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("bleed_pool_fail"))
+    spy.mockRestore()
+  })
+
   it("no genres and no far pool: the base is kept (then capped), and nothing is tried late", async () => {
     const o = outside()
     const b = base()

@@ -318,9 +318,14 @@ export function startOutsidePicks(o: OutsidePicksInput): OutsidePicks {
         resolveArtists: (names) => o.resolve(names, 'bleed'),
       // The primary resolve already covers these names; scoring drops any the base holds anyway. (Not the
       // secondary/round-robin tail: those may never reach the feed, and skipping them would thin the bleed.)
-      }, new Set(o.primaryNames.map((n) => n.toLowerCase()))).finally(() => { bleedMs = Date.now() - bleedStart })
+      }, new Set(o.primaryNames.map((n) => n.toLowerCase())))
+        // A failed resolve is an empty bleed, never a failed build: pick (tier 1) and late (runSecondary) read this (#349).
+        .catch((err) => {
+          console.error(`[engine] bleed_pool_fail source=${source} err=${err instanceof Error ? err.message : err}`)
+          return null
+        })
+        .finally(() => { bleedMs = Date.now() - bleedStart })
     : null
-  void bleedPool?.catch(() => {}) // a zero-top run never reads it
 
   /** Cards from outside the user's usual a build may write, in all tiers together (#242). */
   const slots = o.withHistory ? EXPLORE_SLOTS_WITH_HISTORY : EXPLORE_SLOTS
