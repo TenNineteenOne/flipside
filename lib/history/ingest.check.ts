@@ -176,17 +176,19 @@ describe("real play counts (#215)", () => {
     expect(touched((await rows())[0])).toBe(true)
   })
 
-  it("long lists go out in chunks of at most 200 ids and 50 names per request (#222)", async () => {
+  it("long lists go out in chunks of at most 200 ids, and the rows are read back in pages, not by name (#222)", async () => {
     const listens = Array.from({ length: 450 }, (_, i) => listen(`Artist ${i}`, 10))
     await saveListens(countingClient(), u.id, "lastfm", listens)
+    kit.clearCounts()
     await saveListens(countingClient(), u.id, "lastfm", listens.map((l) => ({ ...l, plays: 20 })))
+    expect(kit.counts("listened_artists")["listened_artists GET"]).toBe(1) // one 1000-row page, not 9 requests of 50 names
     const sizes = (param: string) =>
       kit.requests.filter((r) => r.table === "listened_artists").flatMap((r) => {
         const list = new RegExp(`(?:^|&)${param}=in\\.\\((.*?)\\)(?:&|$)`).exec(decodeURIComponent(r.query))
         return list ? [list[1].split(",").length] : []
       })
     expect(Math.max(...sizes("id"))).toBe(200)
-    expect(Math.max(...sizes("lastfm_artist_name"))).toBe(50)
+    expect(sizes("lastfm_artist_name")).toEqual([])
     expect((await rows()).every((r) => r.play_count === 20)).toBe(true)
     expect(await rows()).toHaveLength(450)
   })

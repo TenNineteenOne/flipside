@@ -1,6 +1,6 @@
 import type { createServiceClient } from "@/lib/supabase/server"
 import { resolveUnresolvedArtistIds } from "@/lib/history/id-resolver"
-import { inText } from "@/lib/supabase/in-text"
+import { readAllRows } from "@/lib/supabase/read-all-rows"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
 
@@ -19,11 +19,9 @@ export interface Listen {
 type PlaysByName = Map<string, number>
 
 // `.in()` goes in the request URL: 200 ids per request stays well under the
-// URL length limit; 500 uuids was ~18 KB (#222). Names get fewer: percent-encoded,
-// 200 Cyrillic ones were ~21 KB.
+// URL length limit; 500 uuids was ~18 KB (#222).
 const CHUNK = 200
-const NAME_CHUNK = 50
-// How many reads or single-row writes run at once.
+// How many single-row writes run at once.
 const WRITE_CONCURRENCY = 8
 
 /**
@@ -53,7 +51,7 @@ export function resolveListens(supabase: SupabaseClient, userId: string): Promis
 }
 
 /**
- * select-existing → partition insert-vs-update → batch insert (per-row fallback
+ * read the user's rows → partition insert-vs-update → batch insert (per-row fallback
  * on a 23505 conflict) → play_count write (#C7).
  *
  * play_count (#215): a name's count is stored on insert, and an existing
@@ -71,24 +69,18 @@ async function upsertListened(
   source: ListenSource,
   plays: PlaysByName,
 ): Promise<void> {
-  const keys = [...plays.keys()]
-  if (keys.length === 0) return
+  if (plays.size === 0) return
   const logPrefix = `[history] ingest source=${source}`
   const now = new Date().toISOString()
 
-  const readExisting = (chunk: string[]) =>
-    supabase.from("listened_artists").select("id, lastfm_artist_name, play_count").eq("user_id", userId).filter("lastfm_artist_name", "in", inText(chunk))
-  const chunkResults: Array<Awaited<ReturnType<typeof readExisting>>> = []
-  for (const group of chunked(chunked(keys, NAME_CHUNK), WRITE_CONCURRENCY)) {
-    chunkResults.push(...(await Promise.all(group.map(readExisting))))
-  }
-
+  // Every row the user has, in a few keyset pages: far fewer round trips than reading the names back 50 at a time.
+  const existing = await readAllRows<{ id: string; lastfm_artist_name: string | null; play_count: number | null }>(() =>
+    supabase.from("listened_artists").select("id, lastfm_artist_name, play_count").eq("user_id", userId),
+  )
+  if (existing.error) throw new Error(`${logPrefix} Batch select error: ${existing.error.message}`)
   const existingMap = new Map<string, { id: string; playCount: number }>()
-  for (const { data, error } of chunkResults) {
-    if (error) throw new Error(`${logPrefix} Batch select error: ${error.message}`)
-    for (const row of data ?? []) {
-      if (row.lastfm_artist_name) existingMap.set(row.lastfm_artist_name, { id: row.id, playCount: row.play_count ?? 0 })
-    }
+  for (const row of existing.data) {
+    if (row.lastfm_artist_name) existingMap.set(row.lastfm_artist_name, { id: row.id, playCount: row.play_count ?? 0 })
   }
 
   const toInsert: Array<{
