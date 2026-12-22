@@ -29,14 +29,17 @@ export interface SettingsWriter {
   set(key: string, value: unknown, send: (keepalive: boolean) => Promise<unknown>, debounceMs?: number): Promise<SaveOutcome | undefined>
   /** Send the waiting value of `key` (default: every key) now. */
   flush(key?: string, keepalive?: boolean): void
+  /** The page is closing: send every waiting value now (keepalive), not behind a save still in flight. */
+  flushNow(): void
 }
 
-type Gate = { send: boolean; keepalive: boolean }
+/** `direct`: the save was already sent (the page is closing); the queue waits for its outcome instead of sending it again. */
+type Gate = { send: boolean; keepalive: boolean; direct?: Promise<unknown> }
 
 export function createSettingsWriter(initial: Iterable<[string, unknown]> = []): SettingsWriter {
   const store = createOptimisticStore<unknown>(initial)
   const latest = new Map<string, number>()
-  const waiting = new Map<string, { timer: ReturnType<typeof setTimeout>; open: (g: Gate) => void }>()
+  const waiting = new Map<string, { timer: ReturnType<typeof setTimeout>; open: (g: Gate) => void; send: (keepalive: boolean) => Promise<unknown> }>()
 
   function release(key: string, send: boolean, keepalive = false) {
     const w = waiting.get(key)
@@ -52,8 +55,8 @@ export function createSettingsWriter(initial: Iterable<[string, unknown]> = []):
       const id = (latest.get(key) ?? 0) + 1
       latest.set(key, id)
       release(key, false)
-      const gate = debounceMs > 0
-        ? new Promise<Gate>((open) => waiting.set(key, { open, timer: setTimeout(() => release(key, true), debounceMs) }))
+      const gate: Gate | Promise<Gate> = debounceMs > 0
+        ? new Promise<Gate>((open) => waiting.set(key, { open, send, timer: setTimeout(() => release(key, true), debounceMs) }))
         : { send: true, keepalive: false }
       let replaced = false
       let error: unknown
@@ -61,9 +64,19 @@ export function createSettingsWriter(initial: Iterable<[string, unknown]> = []):
         const g = await gate
         // Replaced while waiting: the store counts the newer value as queued, so this neither confirms nor rolls back.
         if (!g.send) { replaced = true; throw new Error("replaced") }
-        await send(g.keepalive).catch((e: unknown) => { error = e; throw e })
+        await (g.direct ?? send(g.keepalive)).catch((e: unknown) => { error = e; throw e })
       })
       return replaced ? undefined : { ok, newest: latest.get(key) === id, ...(ok ? {} : { error }) }
+    },
+    flushNow() {
+      // shortcut: a save still in flight may land after this one (the server has no write order), so an older genre list could win; upgrade with a sequence column on users.
+      for (const [key, w] of [...waiting]) {
+        waiting.delete(key)
+        clearTimeout(w.timer)
+        const direct = w.send(true)
+        direct.catch(() => {}) // its outcome is read by the queue, which may not have reached it yet
+        w.open({ send: true, keepalive: true, direct })
+      }
     },
     flush(key, keepalive = false) {
       for (const k of key === undefined ? [...waiting.keys()] : [key]) release(k, true, keepalive)
@@ -73,7 +86,7 @@ export function createSettingsWriter(initial: Iterable<[string, unknown]> = []):
 
 /** Closing the tab runs no unmount: send waiting values (keepalive) on `pagehide`. Returns the stop function. */
 export function flushOnPageHide(writer: SettingsWriter, page: EventTarget): () => void {
-  const send = () => writer.flush(undefined, true)
+  const send = () => writer.flushNow()
   page.addEventListener("pagehide", send)
   return () => page.removeEventListener("pagehide", send)
 }
