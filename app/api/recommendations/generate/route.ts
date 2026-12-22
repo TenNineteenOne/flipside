@@ -1,7 +1,6 @@
 import { createServiceClient } from "@/lib/supabase/server"
 import { apiError, apiUnauthorized, dbError } from "@/lib/errors"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
-import { claimCooldown } from "@/lib/cooldown"
 import { FeedQueue } from "@/lib/feed-queue"
 import { formatGenTiming } from "@/lib/recommendation/gen-timing"
 import { fameToEngine } from "@/lib/settings/fame"
@@ -68,9 +67,8 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     }
   }
 
-  // Per-user cooldown: 30 seconds between generate requests (atomic claim —
-  // stamps last_generated_at in the same statement that checks it).
-  if ((await claimCooldown(supabase, userId, "last_generated_at", 30_000)) === "cooling") {
+  // Per-user cooldown: 30 seconds between generate requests (an atomic claim on the build stamp).
+  if (!(await queue.claimBuild(30_000))) {
     return apiError("Please wait before generating more recommendations", 429)
   }
 

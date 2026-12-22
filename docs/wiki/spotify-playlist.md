@@ -38,7 +38,7 @@ the playlist all read it through `FeedQueue.load`, so they can't disagree. The r
 
 ## Triggers
 - **The button** (`PlaylistStrip` on the Feed, `PlaylistPanel` in Settings): **Make my Spotify playlist**, then
-  **Update playlist** whenever the Feed has an artist the playlist was not made from (`feedHasNew`), then **Open
+  **Update playlist** whenever the Feed has an artist the playlist was not made from (`FeedQueue.changedSince` / `listChangedSince`), then **Open
   playlist**. On the Feed **Open** stays, across visits, until it has been pressed once after each update
   (remembered per device, `lib/playlist/opened.ts`), next to **Update playlist** if the Feed changes meanwhile; then
   the strip is hidden. Any link to the playlist in the app counts as opening it. The link is also on the Feed's last page. Making it from the Feed turns the Thursday update on.
@@ -47,7 +47,7 @@ the playlist all read it through `FeedQueue.load`, so they can't disagree. The r
 - All call `POST /api/playlist/send`. `playlist_requested_at` is the per-user lock, released when the run ends
   (kept about 7 minutes if Spotify asked us to back off). A second press during a run, after a reload or on another
   device, waits up to 60 seconds for it and answers with the finished playlist. If the Feed was generated in the last 40 seconds and is not
-  full, the route waits for it. With nothing new it answers without calling Spotify.
+  full, the route waits for it (`FeedQueue.loadWhole`). With nothing new it answers without calling Spotify.
 - **Daily limit**: `DAILY_UPDATES` in `lib/playlist/limit.ts` (5 a person, by Eastern date; the Thursday job does
   not count). `null` turns it off everywhere, including the Regenerate box.
 - **Thursday update** (switch in Settings and onboarding, off until a playlist is made from the Feed):

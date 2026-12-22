@@ -1,5 +1,6 @@
-import type { SupabaseClient } from "@supabase/supabase-js"
+import { FeedQueue } from "@/lib/feed-queue"
 import { updatesLeft, updatesUsed } from "@/lib/playlist/limit"
+import type { createServiceClient } from "@/lib/supabase/server"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 
 export interface PlaylistState {
@@ -14,12 +15,6 @@ export interface PlaylistState {
   updatesLeft: number | null
 }
 
-/** No saved list (a Feed that is being replaced) counts as new. Order alone does not. */
-export function feedHasNew(user: { feed_artist_ids?: string[] | null; playlist_artist_ids?: string[] | null }): boolean {
-  const inPlaylist = new Set(user.playlist_artist_ids)
-  return !user.feed_artist_ids || user.feed_artist_ids.some((id) => !inPlaylist.has(id))
-}
-
 export const playlistUrl = (id: string) => `https://open.spotify.com/playlist/${id}`
 
 /**
@@ -27,21 +22,28 @@ export const playlistUrl = (id: string) => `https://open.spotify.com/playlist/${
  * from getCachedUser on purpose: on a database without migration 0046 or 0047 only this
  * read fails, not every page.
  */
-export async function getPlaylistState(supabase: SupabaseClient, userId: string): Promise<PlaylistState | null> {
+export async function getPlaylistState(supabase: ReturnType<typeof createServiceClient>, userId: string): Promise<PlaylistState | null> {
   if (!isPlaylistConfigured()) return null
   const { data, error } = await supabase
     .from("users")
-    .select("flipside_playlist_id, weekly_playlist_opt_in, weekly_playlist_updated_at, feed_artist_ids, playlist_artist_ids, playlist_day, playlist_day_count")
+    .select("flipside_playlist_id, weekly_playlist_opt_in, weekly_playlist_updated_at, playlist_artist_ids, playlist_day, playlist_day_count")
     .eq("id", userId)
     .maybeSingle()
   if (error) console.error(`[playlist] state read failed (are migrations 0046 and 0047 applied?) err="${error.message}"`)
   if (error || !data) return null
+  let changed: boolean
+  try {
+    changed = (await FeedQueue.changedSince(supabase, [{ id: userId, since: data.playlist_artist_ids }])).has(userId)
+  } catch (err) {
+    console.error(`[playlist] state read failed (is migration 0047 applied?) err="${err instanceof Error ? err.message : err}"`)
+    return null
+  }
   return {
     // Only once songs are in: a playlist whose first fill failed is empty.
     url: data.flipside_playlist_id && data.weekly_playlist_updated_at ? playlistUrl(data.flipside_playlist_id) : null,
     weekly: !!data.weekly_playlist_opt_in,
     updatedAt: data.weekly_playlist_updated_at ?? null,
-    changed: feedHasNew(data),
+    changed,
     artistIds: data.playlist_artist_ids ?? [],
     updatesLeft: updatesLeft(updatesUsed(data)),
   }

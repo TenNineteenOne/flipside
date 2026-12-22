@@ -1,5 +1,5 @@
 import { withCronRoute } from "@/lib/api/with-authed-route"
-import { claimCooldown } from "@/lib/cooldown"
+import { FeedQueue } from "@/lib/feed-queue"
 import { apiError } from "@/lib/errors"
 import { latestWeekday, shareOf, WEDNESDAY } from "@/lib/playlist/state"
 import { regenerateFeed } from "@/lib/recommendation/refresh-feed"
@@ -38,7 +38,8 @@ export const GET = withCronRoute("weekly-feed", async ({ supabase }) => {
   for (const user of due.slice(0, shareOf(due.length, new Date(started), WEDNESDAY, LAST_HOUR))) {
     if (Date.now() - started > START_BUDGET_MS) break
     const stamp = Date.now()
-    if ((await claimCooldown(supabase, user.id, "last_generated_at", stamp - dayStart.getTime(), stamp)) === "cooling") continue
+    const claim = await new FeedQueue(supabase, user.id).claimBuild(stamp - dayStart.getTime(), stamp)
+    if (!claim) continue
     try {
       const result = await regenerateFeed(supabase, user.id, user.fame_level)
       if (result === "fresh") refreshed++
@@ -46,12 +47,7 @@ export const GET = withCronRoute("weekly-feed", async ({ supabase }) => {
       if (result === "down") {
         // Just before today: due again, but behind everyone not reached yet. Only our own stamp: the person may
         // have pressed Regenerate meanwhile.
-        const { error: undoErr } = await supabase
-          .from("users")
-          .update({ last_generated_at: new Date(dayStart.getTime() - 1).toISOString() })
-          .eq("id", user.id)
-          .eq("last_generated_at", new Date(stamp).toISOString())
-        if (undoErr) console.error(`[weekly-feed] retry not booked err="${undoErr.message}"`)
+        await claim.release(new Date(dayStart.getTime() - 1))
       }
     } catch (err) {
       failed++
