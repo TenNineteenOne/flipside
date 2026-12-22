@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { ArtistIdentity, type ArtistsClient } from "."
-import { createFakeSupabase, type Row } from "@/lib/recommendation/__fixtures__/fake-supabase"
+import { createFakeSupabase, parsePostgrestList, type Row } from "@/lib/recommendation/__fixtures__/fake-supabase"
 import type { Artist } from "@/lib/music-provider/types"
 
 // Doorway suite: every test goes through the ArtistIdentity interface against
@@ -34,6 +34,11 @@ function setup(rows: Row[] = []) {
       q.in = (c: string, v: unknown[]) => {
         inSizes.push(v.length)
         return origIn(c, v)
+      }
+      const origFilter = q.filter
+      q.filter = (c: string, op: string, v: string) => {
+        inSizes.push(parsePostgrestList(v)?.length ?? -1)
+        return origFilter(c, op, v)
       }
       return q
     }) as ArtistsClient["from"],
@@ -160,6 +165,21 @@ describe("resolve — names in, Map<inputName, Artist> out", () => {
     const out = await identity.resolve(["RadioHead"], lookup)
     expect(out.get("RadioHead")?.id).toBe(U(1))
     expect(lookup).not.toHaveBeenCalled()
+  })
+
+  it("the lookups of one call run side by side, not one name at a time (#352)", async () => {
+    const { identity } = setup([])
+    let inFlight = 0
+    let peak = 0
+    const lookup = async (name: string) => {
+      peak = Math.max(peak, ++inFlight)
+      await new Promise((r) => setTimeout(r, 5))
+      inFlight--
+      return { name }
+    }
+    const out = await identity.resolve(["A One", "B Two", "C Three", "D Four"], lookup)
+    expect(peak).toBe(4)
+    expect([...out.keys()]).toEqual(["A One", "B Two", "C Three", "D Four"])
   })
 
   it("ambiguous name without evidence → the lookup runs, then the deterministic pick", async () => {

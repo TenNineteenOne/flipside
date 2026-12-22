@@ -6,8 +6,9 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 //   found ({genres, popularity}) → mints by name → artist_id
 //   null                         → genuine not-found → unresolved
 const artistInfo = vi.fn()
+const prefetch = vi.fn(async (..._a: unknown[]) => {})
 vi.mock("@/lib/lastfm", () => ({
-  lastfm: { artistInfo: (...args: unknown[]) => artistInfo(...args) },
+  lastfm: { artistInfo: (...args: unknown[]) => artistInfo(...args), prefetch: (...a: unknown[]) => prefetch(...a) },
 }))
 
 import { resolveUnresolvedArtistIds } from "./id-resolver"
@@ -91,6 +92,11 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
               }))
             return { data, error: null }
           },
+          // The same read for names, as `inText` writes the list (quotes and backslashes escaped).
+          filter(column: string, _op: "in", list: string) {
+            const values = (list.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((v) => v.slice(1, -1).replace(/\\(.)/g, "$1"))
+            return this.in(column, values)
+          },
           // by-name read: .eq("name_lower", v).order("id").limit(20)
           eq(column: string, value: string) {
             return {
@@ -166,7 +172,7 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
             )
             if (!found) return { data: null, error: null }
             if (cols.includes("last_seen_at")) {
-              return { data: { id: found.id, play_count: found.play_count, last_seen_at: found.last_seen_at }, error: null }
+              return { data: { id: found.id, play_count: found.play_count, last_seen_at: found.last_seen_at, lastfm_artist_name: found.lastfm_artist_name }, error: null }
             }
             return { data: found, error: null }
           },
@@ -227,6 +233,7 @@ const baseRow = (over: Partial<ListenedRow>): ListenedRow => ({
 
 beforeEach(() => {
   artistInfo.mockReset()
+  prefetch.mockClear()
 })
 
 describe("resolveUnresolvedArtistIds — tight unresolved filter", () => {
@@ -359,6 +366,17 @@ describe("resolveUnresolvedArtistIds — a failed mint is retried soon too (#284
   })
 })
 
+describe("resolveUnresolvedArtistIds — read-ahead (#352)", () => {
+  it("reads the batch's getInfo cache rows in one go before the lookups", async () => {
+    artistInfo.mockResolvedValue(null)
+    const listened = [baseRow({ id: "a", lastfm_artist_name: "Alpha" }), baseRow({ id: "b", lastfm_artist_name: "Beta" })]
+    await resolveUnresolvedArtistIds({ supabase: makeSupabase(listened, []), userId: "user-1" })
+    expect(prefetch).toHaveBeenCalledTimes(1)
+    expect(prefetch).toHaveBeenCalledWith("getInfo", ["Alpha", "Beta"])
+    expect(prefetch.mock.invocationCallOrder[0]).toBeLessThan(artistInfo.mock.invocationCallOrder[0])
+  })
+})
+
 describe("resolveUnresolvedArtistIds — 23505 merge path on artist_id", () => {
   it("merges into the existing row (higher play_count, not the sum) and deletes the orphan", async () => {
     const orphan = baseRow({ id: "orphan", play_count: 40, lastfm_artist_name: "Radiohead" })
@@ -381,6 +399,16 @@ describe("resolveUnresolvedArtistIds — 23505 merge path on artist_id", () => {
     const merged = listened.find((r) => r.id === "target")!
     expect(merged.play_count).toBe(40) // both rows count the same plays (#215): max, never 50
     expect(merged.last_seen_at).toBe("2026-02-01T00:00:00.000Z")
+    expect(merged.lastfm_artist_name).toBe("Radiohead") // a nameless survivor is named, so the next pull finds it (#352)
+  })
+
+  it("a survivor that already has a name keeps it", async () => {
+    const orphan = baseRow({ id: "orphan", play_count: 5, lastfm_artist_name: "Radiohead" })
+    const target = baseRow({ id: "target", artist_id: "artist-uuid-9", lastfm_artist_name: "radiohead (old spelling)", play_count: 10 })
+    const listened = [orphan, target]
+    const artists: ArtistRow[] = [{ id: "artist-uuid-9", spotify_id: "sp-9", name: "Radiohead", name_lower: "radiohead" }]
+    await resolveUnresolvedArtistIds({ supabase: makeSupabase(listened, artists), userId: "user-1" })
+    expect(listened.find((r) => r.id === "target")!.lastfm_artist_name).toBe("radiohead (old spelling)")
   })
 
   it("merge-miss safeguard: 23505 with no findable target leaves the orphan in place", async () => {

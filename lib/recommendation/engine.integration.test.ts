@@ -429,6 +429,16 @@ describe("buildRecommendations — cold start", () => {
     expect(cacheRows().length).toBeGreaterThan(0)
   })
 
+  it("every genre tag failing, with nothing else to start from, is an outage and not a generic cold-start Feed (#352)", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock", "jazz"] }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.tags = () => { throw new Error("lastfm tag 500") }
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => similarRefs([`${name}-x`, `${name}-y`])) // cold start would build
+    const result = await buildRecommendations(baseInput())
+    expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
+    expect(cacheRows()).toHaveLength(0)
+  })
+
   it("getSimilar failing for every seed, cold start included, is an outage (#349)", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
     vi.spyOn(console, "error").mockImplementation(() => {})

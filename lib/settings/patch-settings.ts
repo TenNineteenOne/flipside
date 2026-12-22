@@ -3,7 +3,8 @@ import type { SourceStatus } from "@/lib/history/source-status"
 
 /** Username formats PATCH /api/settings accepts — shared so onboarding can block a submit the server would 400. */
 export const LASTFM_USERNAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,24}$/
-export const STATSFM_USERNAME_RE = /^[a-zA-Z0-9._-]{1,30}$/
+/** Not only dots: "." and ".." would be read as path segments of stats.fm's /users/<name>/top/artists (#352). */
+export const STATSFM_USERNAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,30}$/
 
 /** Every key PATCH /api/settings accepts (see app/api/settings/route.ts). */
 export interface SettingsPatch {

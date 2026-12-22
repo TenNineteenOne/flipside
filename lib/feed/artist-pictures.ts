@@ -129,7 +129,9 @@ export async function backfillArtistPictures(supabase: Client, deadline: number)
       async (a) => {
         const color = await extractArtistColor(a.image_url)
         // The fallback means the download or read failed: store nothing, so a later night retries.
-        if (color !== NO_COLOUR) await supabase.from("artists").update({ artist_color: color }).eq("id", a.id)
+        if (color === NO_COLOUR) return
+        const { error } = await supabase.from("artists").update({ artist_color: color }).eq("id", a.id)
+        if (error) console.error(`[artist-pictures] backfill colour write failed id=${a.id} err=${error.message}`)
       },
       deadline,
     )

@@ -1,4 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
+import { inText } from '@/lib/supabase/in-text'
 import type { ArtistEnrichment, SimilarArtistRef } from './types'
 
 const TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -63,7 +64,7 @@ async function writeCacheRow(kind: Kind, key: string, payload: unknown): Promise
   if (error) throw new Error(error.message)
 }
 
-/** PostgREST encodes `.in()` into the URL; names are short, but keep chunks modest. */
+/** PostgREST encodes the `in` list into the URL; names are short, but keep chunks modest. */
 const READ_MANY_CHUNK = 100
 
 async function readCacheRows(kind: Kind, keys: string[]): Promise<Map<string, CacheRow>> {
@@ -74,7 +75,7 @@ async function readCacheRows(kind: Kind, keys: string[]): Promise<Map<string, Ca
       .from('lastfm_cache')
       .select('key, payload, fetched_at')
       .eq('kind', kind)
-      .in('key', keys.slice(i, i + READ_MANY_CHUNK))
+      .filter('key', 'in', inText(keys.slice(i, i + READ_MANY_CHUNK)))
     if (error) throw new Error(error.message)
     for (const r of (data ?? []) as Array<CacheRow & { key: string }>) out.set(r.key, r)
   }
@@ -176,10 +177,11 @@ export async function cachedTagArtistNames(
     let fresh: string[]
     try {
       fresh = await fetchFn(tag, limit)
-    } catch {
+    } catch (err) {
       // Transient failure (timeout / non-2xx / network). Do NOT cache — caching
-      // an empty here would suppress a live tag for the negative TTL. An expired answer beats none.
-      return Array.isArray(row?.payload) ? (row.payload as string[]) : []
+      // an empty here would suppress a live tag for the negative TTL. An expired answer beats none, else the caller hears of it.
+      if (Array.isArray(row?.payload)) return row.payload as string[]
+      throw err
     }
     // Cache both hits and genuine empties (negative caching). Empties carry the
     // shorter TTL via the read path above.

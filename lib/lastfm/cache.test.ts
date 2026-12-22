@@ -307,6 +307,16 @@ describe("cachedSimilarArtistNames: a failed call with no stored answer (#349)",
   })
 })
 
+describe("cachedTagArtistNames: a failed call with no stored answer (#352)", () => {
+  it("throws and stores nothing; a stored empty is still an answer", async () => {
+    const s = memStore()
+    await expect(cachedTagArtistNames("new-tag", 20, async () => { throw new Error("500") }, s)).rejects.toThrow("500")
+    expect(s.rows.size).toBe(0)
+    s.rows.set("tag_top:none:20", { payload: [], fetched_at: "2020-01-01T00:00:00Z" })
+    expect(await cachedTagArtistNames("none", 20, async () => { throw new Error("500") }, s)).toEqual([])
+  })
+})
+
 describe("cachedArtistEnrichment: overlapping strict and lenient lookups (#284)", () => {
   const store = (): CacheStore => ({ read: async () => null, write: async () => {} })
   const gate = () => {

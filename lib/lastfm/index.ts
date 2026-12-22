@@ -136,7 +136,7 @@ export interface Lastfm {
    * tag.gettopartists names, rank order, cached (7d; empties 12h). Tries the tag
    * as-is, then retries an empty hyphenated tag once under the genre's real name
    * ("dutch-black-metal" → "dutch black metal", "r-b" → "r&b"). Transient
-   * failure → [] (not cached).
+   * failure with no stored answer THROWS (never cached), so callers can tell "down" from "none" (#352).
    */
   tagTopArtists(tag: string, limit?: number): Promise<string[]>
   /**

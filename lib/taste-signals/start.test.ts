@@ -2,8 +2,42 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@/data/cold-start-seeds.json", () => ({ default: { seeds: ["Melt-Banana", "Two Words & Guest", "Three Words Here", "Four", "Fifth One", "Sixth One", "Seventh One", "Eighth One", "Ninth One"].map((name) => ({ name })) } }))
 
+const tagTopArtists = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/lastfm", () => ({ lastfm: { tagTopArtists } }))
+
 import { artistNameKey } from "@/lib/artist-identity/name-key"
-import { curatedArtists } from "./start"
+import { createFakeSupabase } from "@/lib/recommendation/__fixtures__/fake-supabase"
+import type { createServiceClient } from "@/lib/supabase/server"
+import { curatedArtists, readStart } from "./start"
+
+describe("readStart when Last.fm fails on one genre tag (#352)", () => {
+  it("that tag seeds nothing this build; the other genres still do", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(console, "log").mockImplementation(() => {})
+    tagTopArtists.mockImplementation(async (tag: string) => {
+      if (tag === "jazz") throw new Error("lastfm tag 500")
+      return ["Rock Seed"]
+    })
+    const db = createFakeSupabase({ users: [{ id: "u1", selected_genres: ["jazz", "rock"], lastfm_taste: null, statsfm_taste: null }] })
+    const none = Promise.resolve({ data: [], error: null })
+    const start = await readStart(db.client as unknown as ReturnType<typeof createServiceClient>, "u1", { thumbsUp: none, thumbsDown: none, saved: none } as never)
+    expect(start.names).toContain("Rock Seed")
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('tag_fail tag="jazz"'))
+    expect(start.tagsDown).toBe(false)
+  })
+
+  it("every tag failing with nothing else seeding is reported as down; a pick keeps it up", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(console, "log").mockImplementation(() => {})
+    tagTopArtists.mockRejectedValue(new Error("lastfm tag 500"))
+    const none = Promise.resolve({ data: [], error: null })
+    const read = (tables: Record<string, Record<string, unknown>[]>) =>
+      readStart(createFakeSupabase({ users: [{ id: "u1", selected_genres: ["jazz", "rock"], lastfm_taste: null, statsfm_taste: null }], ...tables }).client as unknown as ReturnType<typeof createServiceClient>, "u1", { thumbsUp: none, thumbsDown: none, saved: none } as never)
+    expect(await read({})).toMatchObject({ names: [], tagsDown: true })
+    expect(await read({ seed_artists: [{ user_id: "u1", name: "Pick" }] })).toMatchObject({ names: ["Pick"], tagsDown: false })
+    tagTopArtists.mockReset()
+  })
+})
 
 describe("curatedArtists (T3, #313)", () => {
   beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.5)) // one draw every time

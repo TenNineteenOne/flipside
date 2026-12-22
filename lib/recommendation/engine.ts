@@ -783,6 +783,13 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
     }))
   }
 
+  if (start.tagsDown) {
+    // Last.fm failed every genre tag and nothing else seeds: a generic cold-start Feed would hide the outage (#352).
+    console.error(`[engine] FAIL tags_down userId=${userId} genres=${start.genres.length}`)
+    const none: PipelineRun = { count: 0, sourceDown: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs: 0 } }
+    return withGather(composeResult(none, [none]))
+  }
+
   console.log(`[engine] cold_start userId=${userId}`)
   const coldSeeds = curatedArtists(start.passed)
   const run = await runPipeline(makeBaseOpts({ seedNames: coldSeeds, source: 'cold_start', userGenres: [] }))

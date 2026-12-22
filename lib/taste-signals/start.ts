@@ -31,6 +31,8 @@ export interface Start {
   genres: string[]
   /** Name keys of the artists passed on: for `curatedArtists`. */
   passed: ReadonlySet<string>
+  /** Every genre tag the build asked Last.fm for failed and nothing else seeds it: a source outage, not "no seeds" (#352). */
+  tagsDown: boolean
 }
 
 /** A credit a passed artist leads ("A B & C" for a passed "A B") is passed too, as in the gate (#290, T4 #313). */
@@ -96,6 +98,7 @@ export async function readStart(
   // the first five alone meant a twelve-genre user was only ever seeded from five.
   const topGenres = shuffle([...userGenres]).slice(0, GENRE_SEEDS_PER_BUILD)
 
+  let tagsFailed = 0
   const [likeNames, genreBatches] = await Promise.all([
     // Resolve sampled like/save IDs → names via the roster (the nightly cron
     // deletes old recommendation_cache rows, so a like would stop seeding).
@@ -111,7 +114,12 @@ export async function readStart(
       ? Promise.resolve([] as string[][])
       : // Default limit (20). Pre-#175 F15 a bare `.map(fn)` passed the array
       // INDEX as the limit, so genre seeds asked Last.fm for 0..4 artists.
-      Promise.all(topGenres.map((tag) => lastfm.tagTopArtists(tag))),
+      Promise.all(topGenres.map((tag) => lastfm.tagTopArtists(tag).catch((err) => {
+        // A tag Last.fm failed on seeds nothing this build (it is not cached); the others still do (#352).
+        tagsFailed++
+        console.error(`[engine] tag_fail tag="${tag}" err=${err instanceof Error ? err.message : err}`)
+        return [] as string[]
+      }))),
   ])
 
   console.log(
@@ -138,7 +146,8 @@ export async function readStart(
     // Their own artists, old favourites too, before a genre's most famous ones.
     filler: [...sampleHistorySeeds(liked.filter((a) => !history.includes(a.name)), cap), ...genreNames(false), ...curated],
   })
-  return { names, picks: dbSeeds, favourites: liked.map((a) => a.name), genres: userGenres, passed: disliked }
+  const tagsDown = topGenres.length > 0 && tagsFailed === topGenres.length && names.length === 0
+  return { names, picks: dbSeeds, favourites: liked.map((a) => a.name), genres: userGenres, passed: disliked, tagsDown }
 }
 
 /**

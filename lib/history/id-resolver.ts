@@ -86,10 +86,12 @@ async function resolveOrMergeRow(params: {
   supabase: ReturnType<typeof createServiceClient>
   userId: string
   orphanId: string
+  /** The orphan's name: the surviving row is given it when it has none (#352). */
+  name: string
   artistId: string
   now: string
 }): Promise<{ merged: boolean; error?: string }> {
-  const { supabase, userId, orphanId, artistId, now } = params
+  const { supabase, userId, orphanId, name, artistId, now } = params
 
   const { error: updateErr } = await supabase
     .from("listened_artists")
@@ -107,7 +109,7 @@ async function resolveOrMergeRow(params: {
 
   const { data: target } = await supabase
     .from("listened_artists")
-    .select("id, play_count, last_seen_at")
+    .select("id, play_count, last_seen_at, lastfm_artist_name")
     .eq("user_id", userId)
     .eq("artist_id", artistId)
     .maybeSingle()
@@ -137,7 +139,8 @@ async function resolveOrMergeRow(params: {
       : orphan.last_seen_at
   const { error: mergeErr } = await supabase
     .from("listened_artists")
-    .update({ play_count: mergedPlays, last_seen_at: mergedLastSeen })
+    // A survivor with no name (an old stats.fm id row) is named now, or every pull would re-make the orphan and repeat this (#352).
+    .update({ play_count: mergedPlays, last_seen_at: mergedLastSeen, ...(target.lastfm_artist_name ? {} : { lastfm_artist_name: name }) })
     .eq("id", target.id)
   if (mergeErr) {
     // Only delete the orphan once its plays are safely folded into the target.
@@ -170,6 +173,8 @@ async function resolveLastFmBatch(params: {
   //     and land on the stable by-name row (minting one if none exists).
   //     spotify_id is backfilled later by the #159 MB worker.
   const identity = new ArtistIdentity(supabase)
+  // One cache SELECT for the whole batch's getInfo answers, ahead of the per-name lookups (#352).
+  await lastfm.prefetch("getInfo", batch.map((r) => r.lastfm_artist_name))
   // Names getInfo confirmed — absent from `resolved` afterwards means the mint failed.
   const confirmed = new Set<string>()
   // Names whose getInfo FAILED, as opposed to answering "not found": not stamped for a week (#284).
@@ -213,6 +218,7 @@ async function resolveLastFmBatch(params: {
         supabase,
         userId,
         orphanId: row.id,
+        name: row.lastfm_artist_name,
         artistId: artist.id,
         now,
       })

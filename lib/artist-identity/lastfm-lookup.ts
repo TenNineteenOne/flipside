@@ -28,11 +28,12 @@ export function mergeEnrichment(artist: Artist, enrichment: ArtistEnrichment | n
  *  - `spotifyId: null` — Last.fm has no Spotify id; the #159 worker backfills it.
  *  - `imageUrl: null` — getInfo's image is a placeholder.
  *
- * Never rate-limits (the Last.fm gate paces it), so never a RateLimited sentinel.
+ * Never rate-limits (the Last.fm gate paces it), so never a RateLimited sentinel. A FAILED call rejects (nothing
+ * stored to answer from): callers must not read it as "not found" (#352).
  */
 export function lastfmResolve(name: string, lf: Lastfm = defaultLastfm): Promise<Artist[]> {
   if (!lf.hasKey()) return Promise.resolve([])
-  return lf.artistInfo(name).then((e) =>
+  return lf.artistInfo(name, { throwOnFailure: true }).then((e) =>
     e
       ? [{ id: "", spotifyId: null, name, genres: e.genres, popularity: e.popularity, imageUrl: null }]
       : [],

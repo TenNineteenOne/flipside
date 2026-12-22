@@ -36,15 +36,16 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
   const connected: Array<{ source: ListenSource; stored: string }> = []
   const supabase = createServiceClient()
   /** A changed username drops the old one's favourites; re-sending the saved one changes nothing. */
-  const setUsername = async (source: ListenSource, username: string) => {
+  const setUsername = async (source: ListenSource, username: string): Promise<Response | null> => {
     const column = `${source}_username`
     const { data, error } = await supabase.from("users").select(column).eq("id", userId).maybeSingle()
-    if (error) throw new Error(error.message)
-    if (username && username === readable((data as Record<string, string | null> | null)?.[column])) return
+    if (error) return dbError(error, "settings/read-username")
+    if (username && username === readable((data as Record<string, string | null> | null)?.[column])) return null
     const stored = encryptUsername(username || null)
     update[column] = stored
     update[`${source}_taste`] = null
     if (stored) connected.push({ source, stored })
+    return null
   }
 
   const retired = RETIRED_KEYS.find((k) => (body as Record<string, unknown>)[k] !== undefined)
@@ -61,7 +62,8 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
     if (lfmUsername && !LASTFM_USERNAME_RE.test(lfmUsername)) {
       return apiError("Invalid Last.fm username format", 400)
     }
-    await setUsername("lastfm", lfmUsername)
+    const failed = await setUsername("lastfm", lfmUsername)
+    if (failed) return failed
   }
 
   if (body.statsfmUsername !== undefined) {
@@ -70,7 +72,8 @@ export const PATCH = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
     if (sfmUsername && !STATSFM_USERNAME_RE.test(sfmUsername)) {
       return apiError("Invalid stats.fm username format", 400)
     }
-    await setUsername("statsfm", sfmUsername)
+    const failed = await setUsername("statsfm", sfmUsername)
+    if (failed) return failed
   }
 
   if (body.selectedGenres !== undefined) {

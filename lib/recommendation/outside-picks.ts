@@ -99,9 +99,20 @@ export async function fetchAdjacentPool(
   const sampled = tags.slice(0, 10)
   if (sampled.length === 0) return null
 
+  let failedTags = 0
   const fetchResults = await Promise.all(
-    sampled.map(async (tag) => ({ tag, names: await opts.fetchTagArtists(tag) }))
+    sampled.map(async (tag) => ({
+      tag,
+      // A tag Last.fm failed on adds no names to this pool (it is not cached); the others still do (#352).
+      names: await opts.fetchTagArtists(tag).catch((err) => {
+        failedTags++
+        console.error(`[engine] tag_fail tag="${tag}" err=${err instanceof Error ? err.message : err}`)
+        return [] as string[]
+      }),
+    }))
   )
+  // An empty bleed is fine for the build, but an outage must show in the log (#352).
+  if (failedTags === sampled.length) console.error(`[engine] bleed_pool_down tags=${sampled.length}`)
   const nameToTag = new Map<string, string>()
   for (const { tag, names } of fetchResults) {
     for (const n of names) {
