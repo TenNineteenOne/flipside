@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { createFakeSupabase, type Row } from "./__fixtures__/fake-supabase"
 import { PreviewStore } from "./preview-store"
+import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 import type { Artist, Track } from "@/lib/music-provider/types"
 
 const UUID_A = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -101,6 +102,13 @@ describe("PreviewStore.readForDisplay", () => {
     expect(out.has("nope")).toBe(false)
   })
 
+  it("reads a long list in chunks of IN_CHUNK, so no request URL passes the 16 KB limit (#349)", async () => {
+    const ids = Array.from({ length: IN_CHUNK * 2 + 1 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`)
+    const fake = createFakeSupabase({ artist_tracks_cache: [cacheRow(ids[0], [track("p")]), cacheRow(ids[IN_CHUNK + 5], [track("q")]), cacheRow(ids[IN_CHUNK * 2], [])] })
+    const out = await new PreviewStore(fake.client).readForDisplay(ids)
+    expect(fake.queries.map((q) => q.in?.length)).toEqual([IN_CHUNK, IN_CHUNK, 1])
+    expect([...out.keys()].sort()).toEqual([ids[0], ids[IN_CHUNK + 5], ids[IN_CHUNK * 2]])
+  })
 })
 
 // ── record outcomes: what lands in the table is checked in preview-store.check.ts ──

@@ -130,12 +130,14 @@ export class PreviewStore {
   async readForDisplay(ids: string[]): Promise<Map<string, Track[]>> {
     const out = new Map<string, Track[]>()
     if (ids.length === 0) return out
-    const { data, error } = await this.client.from(TABLE).select("artist_id, tracks").in("artist_id", ids)
-    if (error) throw new Error(`artist_tracks_cache read failed: ${error.message}`)
-    for (const row of data ?? []) {
-      const id = row.artist_id as string | null
-      if (!id) continue
-      out.set(id, (row.tracks as Track[] | null) ?? [])
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const { data, error } = await this.client.from(TABLE).select("artist_id, tracks").in("artist_id", ids.slice(i, i + CHUNK))
+      if (error) throw new Error(`artist_tracks_cache read failed: ${error.message}`)
+      for (const row of data ?? []) {
+        const id = row.artist_id as string | null
+        if (!id) continue
+        out.set(id, (row.tracks as Track[] | null) ?? [])
+      }
     }
     return out
   }
