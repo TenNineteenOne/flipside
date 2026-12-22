@@ -24,6 +24,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Artist, Track } from "@/lib/music-provider/types"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import type { ConfirmOutcome } from "./confirm-previews"
+import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 
 /** Anything with `.from()` — the real service client or the test fake. */
 export type PreviewStoreClient = Pick<SupabaseClient, "from">
@@ -38,8 +39,8 @@ export type PreviewStoreClient = Pick<SupabaseClient, "from">
 export const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000
 
 const TABLE = "artist_tracks_cache"
-/** Chunk size for `.in()` reads and batch upserts (PostgREST URL limit). */
-const CHUNK = 500
+/** Chunk size for `.in()` reads and batch upserts. */
+const CHUNK = IN_CHUNK
 
 export interface ConfirmCollector {
   /** Wire into confirmPlayableTracks so each live confirm is recorded. */

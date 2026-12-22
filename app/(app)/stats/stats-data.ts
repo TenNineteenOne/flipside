@@ -1,11 +1,9 @@
 import type { createServiceClient } from "@/lib/supabase/server"
 import { FeedQueue } from "@/lib/feed-queue"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
+import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
-
-/** PostgREST encodes `.in()` into the URL: keep id lists well under the 414 limit. */
-const IN_CHUNK = 500
 
 export interface StatsData {
   totalDiscovered: number

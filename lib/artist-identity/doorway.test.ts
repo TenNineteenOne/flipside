@@ -112,10 +112,10 @@ describe("batchRead — exact hits", () => {
     expect((await new ArtistIdentity(failingClient("boom", true)).batchRead(["A"])).size).toBe(0)
   })
 
-  it("chunks .in() lists at 500 so a big batch can't trip URI-too-large", async () => {
+  it("chunks .in() lists at IN_CHUNK (200) so a big batch can't trip the URL limit", async () => {
     const { identity, inSizes } = setup()
     await identity.batchRead(Array.from({ length: 1201 }, (_, i) => `n${i}`))
-    expect(inSizes).toEqual([500, 500, 201])
+    expect(inSizes).toEqual([200, 200, 200, 200, 200, 200, 1])
   })
 })
 

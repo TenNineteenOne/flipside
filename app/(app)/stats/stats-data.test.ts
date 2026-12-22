@@ -41,7 +41,7 @@ describe("loadStats", () => {
     expect((await loadStats(db.client, "u1")).totalDiscovered).toBe(5) // a1, a3, a4, a5, a6
   })
 
-  it("chunks the artists read at ≤500 ids", async () => {
+  it("chunks the artists read at ≤200 ids (IN_CHUNK)", async () => {
     const n = 1200
     const ids = Array.from({ length: n }, (_, i) => `a${i}`)
     const db = createRouteFakeDb({
@@ -53,7 +53,7 @@ describe("loadStats", () => {
     const s = await loadStats(db.client, "u1")
     expect(s.likedArtists).toHaveLength(n)
     expect(s.topGenres).toEqual([{ genre: "g", count: n }])
-    expect(db.log.filter((l) => l.table === "artists")).toHaveLength(3)
+    expect(db.log.filter((l) => l.table === "artists")).toHaveLength(6)
   })
 })
 
