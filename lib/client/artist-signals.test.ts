@@ -152,8 +152,8 @@ describe("feedback: restore (feed undo)", () => {
     ["skip", undefined, ["DELETE /api/dismiss/a"]],
     ["thumbs_down", "thumbs_up", ["POST /api/feedback thumbs_up"]],
     ["thumbs_up", "thumbs_down", ["POST /api/feedback thumbs_down"]],
-    ["skip", "thumbs_up", ["DELETE /api/dismiss/a", "POST /api/feedback thumbs_up"]],
-    ["skip", "thumbs_down", ["DELETE /api/dismiss/a", "POST /api/feedback thumbs_down"]],
+    ["skip", "thumbs_up", ["POST /api/feedback thumbs_up"]],
+    ["skip", "thumbs_down", ["POST /api/feedback thumbs_down"]],
     ["thumbs_up", "skip", ["DELETE /api/feedback/a?signal=thumbs_up"]],
     [undefined, "thumbs_up", ["POST /api/feedback thumbs_up"]],
     [undefined, "skip", ["POST /api/feedback skip"]],
@@ -313,20 +313,19 @@ describe("feedback: restore (feed undo)", () => {
     expect((await drain(calls)).slice(3)).toEqual(["DELETE /api/feedback/a?signal=thumbs_up", "DELETE /api/dismiss/a"])
   })
 
-  it("skip → thumbs: once the DELETE succeeded, a failed POST still counts as undone (no rollback, no toast)", async () => {
+  it("skip → thumbs with the Like's row still under the Dismiss: one POST, never DELETE dismiss (it would clear seen_at)", async () => {
     const { c, calls, sig, toast } = feedback()
-    await seed({ c, calls }, "thumbs_up", "skip") // the Like's row is still under the Dismiss
+    await seed({ c, calls }, "thumbs_up", "skip")
     const p = c.restore("a", "thumbs_up")
     await flush()
-    calls[0].resolve(true) // DELETE /api/dismiss/a
-    await flush()
-    calls[1].resolve(false) // POST thumbs_up (only re-stamps seen_at)
+    expect(calls.map((x) => `${x.init?.method} ${x.url}`)).toEqual(["POST /api/feedback"])
+    calls[0].resolve(true)
     expect(await p).toBe(true)
     expect(sig()).toBe("thumbs_up")
     expect(toast.error).not.toHaveBeenCalled()
   })
 
-  it("skip → thumbs: a failed DELETE rolls back to skip and toasts", async () => {
+  it("skip → thumbs: a failed POST rolls back to skip and toasts; the server still holds the Dismiss", async () => {
     const { c, calls, sig, toast } = feedback()
     await seed({ c, calls }, "skip")
     const p = c.restore("a", "thumbs_up")
@@ -500,18 +499,34 @@ describe("saves", () => {
 
 describe("feedback: random taps, answers, failures and Undo against a fake server", () => {
   type Thumb = "thumbs_up" | "thumbs_down"
-  /** The server's rows for artist "a", changed only by requests it answers ok (as rpc_*_v2 do). */
+  /**
+   * The server's rows for artist "a", changed only by requests it answers ok (as rpc_*_v2 do). `saved`: a save that
+   * landed and was not taken back; `dismissFailed`: a DELETE dismiss failed (the best-effort one may leave seen_at);
+   * `unsaw`: a DELETE dismiss sent after the save landed cleared its seen_at (an Undo of a Dismiss can clear skip_at
+   * only with seen_at).
+   */
   function fakeServer() {
-    const db: { row?: Thumb; skip: boolean; seen: boolean } = { skip: false, seen: false }
-    const pending: Array<(fail: boolean) => void> = []
+    const db: { row?: Thumb; skip: boolean; seen: boolean; saved: boolean; dismissFailed: boolean; unsaw: boolean } = { skip: false, seen: false, saved: false, dismissFailed: false, unsaw: false }
+    /** Requests not answered yet, saves apart from feedback: each queue answers in order, the two in any order. */
+    type Waiting = { sent: number; answer: (fail: boolean) => void }
+    const pending: { saves: Waiting[]; feedback: Waiting[] } = { saves: [], feedback: [] }
+    let sent = 0
     let refusals = 0
     const fetchImpl = ((url: string, init?: RequestInit) =>
       new Promise<Response>((res) => {
-        pending.push((fail) => {
+        const method = init?.method
+        const knewSave = db.saved
+        ;(url === "/api/saves" ? pending.saves : pending.feedback).push({ sent: sent++, answer: (fail) => {
           const answer = (status: number, json: unknown = {}) => res({ ok: status < 300, status, json: async () => json } as Response)
-          if (fail) return answer(500)
-          const method = init?.method
-          if (method === "POST" && url === "/api/saves") return (db.seen = true), answer(200)
+          if (fail) {
+            if (url.startsWith("/api/dismiss/")) db.dismissFailed = true
+            return answer(500)
+          }
+          if (url === "/api/saves") {
+            db.saved = method === "POST"
+            if (method === "POST") (db.seen = true), (db.unsaw = false) // an unsave leaves seen_at
+            return answer(200)
+          }
           if (method === "POST") {
             const { signal } = body(init)
             if (signal === "skip") db.skip = true
@@ -519,18 +534,25 @@ describe("feedback: random taps, answers, failures and Undo against a fake serve
             db.seen = true
             return answer(200)
           }
-          if (url.startsWith("/api/dismiss/")) return (db.skip = false), (db.seen = false), answer(204)
+          if (url.startsWith("/api/dismiss/")) return (db.skip = false), (db.seen = false), (db.unsaw ||= knewSave), answer(204)
           const shown = new URL(url, "http://x").searchParams.get("signal")
           if (shown !== null && db.row !== shown) return refusals++, answer(409, { error: "changed", signal: db.row ?? null })
           db.row = undefined
           return answer(204)
-        })
+        } })
       })) as unknown as typeof fetch
-    return { db, pending, fetchImpl, refusals: () => refusals }
+    const waiting = () => pending.saves.length + pending.feedback.length
+    return { db, pending, waiting, fetchImpl, refusals: () => refusals }
   }
-  /** What the visible verdict says the server holds. */
-  const agrees = (v: Signal | undefined, db: ReturnType<typeof fakeServer>["db"]) =>
-    v === undefined ? !db.row && !db.skip : v === "skip" ? db.skip : db.row === v
+  type Db = ReturnType<typeof fakeServer>["db"]
+  /**
+   * What the visible verdict says the server holds, seen_at included: a rated card is out of the Feed, and so is a
+   * saved one; an undecided one is back in it unless a save or an un-like stamped seen_at (or the best-effort DELETE
+   * dismiss that clears it failed).
+   */
+  const agrees = (v: Signal | undefined, db: Db, unliked: boolean) =>
+    (v === undefined ? !db.row && !db.skip : v === "skip" ? db.skip : db.row === v) &&
+    (v !== undefined ? db.seen : db.saved ? db.seen || db.unsaw : unliked || db.dismissFailed || !db.seen)
   function rng(seed: number) {
     return () => {
       seed = (seed + 0x6d2b79f5) | 0
@@ -542,7 +564,10 @@ describe("feedback: random taps, answers, failures and Undo against a fake serve
 
   const settle = () => new Promise((r) => setImmediate(r))
 
-  it("the server always ends where the last visible verdict says; no request is refused; one toast per failure at most", async () => {
+  it.each([
+    ["in order", false],
+    ["saves and feedback answered out of order", true],
+  ])("the server always ends where the last visible verdict says (%s); no request is refused; one toast per failure at most", async (_name, shuffled) => {
     for (let seed = 1; seed <= 400; seed++) {
       const random = rng(seed)
       const pick = <T,>(xs: readonly T[]) => xs[Math.floor(random() * xs.length)]
@@ -553,17 +578,22 @@ describe("feedback: random taps, answers, failures and Undo against a fake serve
       const log: string[] = []
       let undo: { previous: Signal | undefined } | null = null
       let failures = 0
+      let unliked = false
       const answer = () => {
+        const { saves: s, feedback: f } = server.pending
+        // In order: the one sent first. Out of order: either queue's next.
+        const from = !f.length || (s.length && (shuffled ? random() < 0.5 : s[0].sent < f[0].sent)) ? s : f
         const fail = random() < 0.3
         if (fail) failures++
-        log.push(fail ? "fail" : "ok")
-        server.pending.shift()!(fail)
+        log.push(`${from === s ? "save " : ""}${fail ? "fail" : "ok"}`)
+        from.shift()!.answer(fail)
       }
       for (let step = 0; step < 14; step++) {
         const r = random()
         if (r < 0.4) {
           const s = pick(["thumbs_up", "thumbs_down", "skip"] as const)
           undo = { previous: c.store.get("a") }
+          if (s === "thumbs_up" && c.store.get("a") === "thumbs_up") unliked = true
           log.push(s)
           void c.setSignal("a", s)
         } else if (r < 0.5 && undo) {
@@ -573,16 +603,16 @@ describe("feedback: random taps, answers, failures and Undo against a fake serve
         } else if (r < 0.55 && saves.store.get("a") !== true) {
           log.push("save")
           c.markSeen("a", saves.toggleSave("a"))
-        } else if (server.pending.length) answer()
+        } else if (server.waiting()) answer()
         await settle()
       }
-      for (let i = 0; i < 40 && (server.pending.length || i < 3); i++) {
-        if (server.pending.length) answer()
+      for (let i = 0; i < 40 && (server.waiting() || i < 3); i++) {
+        if (server.waiting()) answer()
         await settle()
       }
       const where = `seed ${seed}: ${log.join(" ")} → shows ${c.store.get("a")}, server ${JSON.stringify(server.db)}`
-      expect(server.pending, where).toHaveLength(0)
-      expect(agrees(c.store.get("a"), server.db), where).toBe(true)
+      expect(server.waiting(), where).toBe(0)
+      expect(agrees(c.store.get("a"), server.db, unliked), where).toBe(true)
       expect(c.store.confirmed("a"), where).toBe(c.store.get("a"))
       expect(server.refusals(), where).toBe(0)
       expect(toast.error.mock.calls.length, where).toBeLessThanOrEqual(failures)
