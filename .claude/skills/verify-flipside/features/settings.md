@@ -12,7 +12,8 @@ panels: Where do you listen?, Connected sources (Last.fm, stats.fm), Seeds and D
 - `set-delete-accept` accepting deletes the `users` row and everything under it, signs out and goes to `/`.
 - `set-platform` the `Preferred music platform` radio group saves the platform. Mapped, not yet driven.
 - `set-sources` Last.fm / stats.fm usernames and `Sync now`. stats.fm driven by hand 2026-12-20 (#242), no scripted journey yet.
-- `set-seeds`, `set-fame` the seed artist / genre editor and the `How famous?` slider. Mapped, not yet driven.
+- `set-seeds`, `set-fame` the seed artist / genre editor and the `How famous?` slider. Genres driven by `settings-retired-genre` and `back-after-change`; the rest mapped, not yet driven.
+- `set-back` leaving Settings after any change drops the router cache, so browser Back shows the changed values and the next genre pick keeps the earlier one (#349; journey `back-after-change`).
 
 ## How to get to it (user POV)
 
@@ -25,7 +26,7 @@ panels: Where do you listen?, Connected sources (Last.fm, stats.fm), Seeds and D
 Preconditions:
 
 - An onboarded account (seeded or not). Deleting it is final: use an account made for this journey.
-- Journey: `settings-delete`.
+- Journeys: `settings-delete`, `settings-retired-genre`, `back-after-change` (pick Bebop, leave for Feed, Back, pick Shoegaze: both saved).
 
 - **Open.** `p.goto(".../settings")`, wait for `p.get_by_role("button", name="Forget my account permanently")`.
 - **Click and dismiss.** `r.dialog_action = "dismiss"`, click the button. `r.dialogs` is exactly `["confirm: Permanently delete your account? This cannot be undone."]`, the URL still ends `/settings`, the button is enabled, no `DELETE .../api/account` is in `r.requests`, and the `users` row is still there.

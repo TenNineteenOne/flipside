@@ -2,16 +2,19 @@
 
 import { createContext, createElement, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { createSettingsWriter, type SettingsWriter } from "@/lib/client/settings-writer"
+import { useRefreshOnLeave } from "@/lib/hooks/use-refresh-on-leave"
 
 const SettingsWriterContext = createContext<SettingsWriter | null>(null)
 
 /**
  * The Settings page's one writer, for every panel under it. Leaving the page sends waiting values
- * at once (keepalive).
+ * at once (keepalive), and after any change drops the router cache, so Back doesn't show Settings
+ * as first loaded, where the next genre pick would undo the earlier one (#349).
  */
 export function SettingsWriterProvider({ initial, children }: { initial?: Iterable<[string, unknown]>; children: ReactNode }) {
   const [writer] = useState(() => createSettingsWriter(initial))
   useEffect(() => () => writer.flush(undefined, true), [writer])
+  useRefreshOnLeave(useSyncExternalStore(writer.store.subscribe, writer.store.snapshot, writer.store.snapshot))
   return createElement(SettingsWriterContext.Provider, { value: writer }, children)
 }
 

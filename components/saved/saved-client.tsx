@@ -8,6 +8,7 @@ import { hexToRgba } from "@/lib/color-utils"
 import { artworkAt } from "@/lib/feed/artwork"
 import { resolveArtistColor } from "@/lib/color-utils"
 import { useArtistSaves } from "@/lib/hooks/use-artist-saves"
+import { useRefreshOnLeave } from "@/lib/hooks/use-refresh-on-leave"
 import {
   PLATFORM_META,
   getArtistLink,
@@ -40,6 +41,8 @@ export function SavedClient({ artists, musicPlatform }: SavedClientProps) {
   })
 
   const visible = artists.filter((a) => savedIds.has(a.artistId))
+  // Else Back shows the page as first loaded, an unsaved artist still listed.
+  useRefreshOnLeave(savedIds)
 
   return (
     <div>
