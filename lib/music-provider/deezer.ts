@@ -1,12 +1,17 @@
 import type { Track } from "./types"
-import { runDeezer } from "@/lib/deezer-limit"
 import { incDeezer } from "@/lib/metrics/api-call-counter"
-import { PreviewSourceBreaker } from "@/lib/preview-source-breaker"
+import { createOutbound } from "@/lib/outbound-call"
 
 const BASE = "https://api.deezer.com"
 
-/** Separate from iTunes: one source being down must not blank the other. */
-const deezerBreaker = new PreviewSourceBreaker({ failureThreshold: 5, cooldownMs: 60_000 })
+/** Own breaker, separate from iTunes: one source being down must not blank the other. 4 in flight, 100 ms apart. */
+const deezer = createOutbound({
+  maxConcurrency: 4,
+  minIntervalMs: 100,
+  looseSpacing: true,
+  breaker: { failureThreshold: 5, cooldownMs: 60_000 },
+  count: incDeezer,
+})
 
 interface DeezerTrack {
   id: number
@@ -28,34 +33,31 @@ type DeezerGet<T> = { ok: true; data: T } | { ok: false; noData: boolean }
  * Never throws.
  */
 async function deezerGet<T>(path: string, { gateOnly = false, timeoutMs = 8000 } = {}): Promise<DeezerGet<T>> {
-  const breaker = gateOnly ? null : deezerBreaker
-  if (breaker && !breaker.canRequest()) return { ok: false, noData: false }
-  return runDeezer(async (): Promise<DeezerGet<T>> => {
-    if (!gateOnly) incDeezer()
+  return deezer.run<DeezerGet<T>>(async (breaker) => {
     try {
       const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(timeoutMs) })
       if (!res.ok) {
-        breaker?.recordFailure()
+        breaker.failure()
         return { ok: false, noData: false }
       }
       const body = (await res.json()) as (T & { error?: { code?: number } }) | null
       if (!body || typeof body !== "object") {
-        breaker?.recordFailure()
+        breaker.failure()
         return { ok: false, noData: false }
       }
       if (body.error) {
         const code = body.error.code
         if (code === 800) return { ok: false, noData: true }
-        if (code === 4) breaker?.recordFailure() // quota; the only code confirmed as a rate limit
+        if (code === 4) breaker.failure() // quota; the only code confirmed as a rate limit
         return { ok: false, noData: false }
       }
-      breaker?.recordSuccess()
+      breaker.success()
       return { ok: true, data: body }
     } catch {
-      breaker?.recordFailure()
+      breaker.failure()
       return { ok: false, noData: false }
     }
-  })
+  }, { gateOnly, ifOpen: () => ({ ok: false, noData: false }) })
 }
 
 const fold = (s: string) => s.normalize("NFC").toLowerCase().trim()

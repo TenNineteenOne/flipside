@@ -130,7 +130,7 @@ graph TD
 | `client/` | framework-free UI controllers (feed generation, artist signals) under thin hooks in `hooks/` |
 | `history/` | Last.fm / stats.fm listening history → `pullHistory` (favourites) + `saveListens` (known artists) |
 | `metrics/api-call-counter.ts` | per-upstream live-call counters for `[gen-timing]`, per build (`withCallCounts`) |
-| `limiter.ts` | generic gate (`createLimiter`) behind the Last.fm and iTunes limiters |
+| `outbound-call.ts` | the one outbound-call module (`createOutbound`: gate, breaker, counter, gate-only) behind iTunes, Deezer, MusicBrainz and the Last.fm gate |
 | `cooldown.ts` | atomic per-user generation cooldown claim |
 | `feed-queue/` | `FeedQueue`: the Feed's queue and saved list (see [[generation-engine]]) |
 | `external-links.ts` | `linkFor`: "Open in Apple Music" link resolution |

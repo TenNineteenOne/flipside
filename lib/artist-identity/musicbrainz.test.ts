@@ -177,51 +177,6 @@ describe("searchArtistMbid", () => {
   })
 })
 
-describe("createMbLimiter (1 req/s)", () => {
-  function fakeTime() {
-    let t = 0
-    return {
-      now: () => t,
-      sleep: (ms: number) => {
-        t += ms
-        return Promise.resolve()
-      },
-      elapsed: () => t,
-    }
-  }
-
-  it("enforces at least minIntervalMs between successive call starts", async () => {
-    const ft = fakeTime()
-    const limiter = createMbLimiter({ minIntervalMs: 1000, now: ft.now, sleep: ft.sleep })
-
-    const starts: number[] = []
-    await Promise.all(
-      Array.from({ length: 3 }, () => limiter.run(async () => { starts.push(ft.now()) })),
-    )
-    // First runs immediately; each subsequent waits a full second.
-    expect(starts).toEqual([0, 1000, 2000])
-  })
-
-  it("keeps the chain alive when a task throws, so later tasks still run on schedule", async () => {
-    const ft = fakeTime()
-    const limiter = createMbLimiter({ minIntervalMs: 1000, now: ft.now, sleep: ft.sleep })
-
-    await expect(limiter.run(async () => { throw new Error("boom") })).rejects.toThrow("boom")
-    const result = await limiter.run(async () => "ok")
-    expect(result).toBe("ok")
-    // The second call still waited out the interval from the first call's start.
-    expect(ft.elapsed()).toBe(1000)
-  })
-
-  it("runs a single call with no initial delay", async () => {
-    const ft = fakeTime()
-    const limiter = createMbLimiter({ minIntervalMs: 1000, now: ft.now, sleep: ft.sleep })
-    const out = await limiter.run(async () => 42)
-    expect(out).toBe(42)
-    expect(ft.elapsed()).toBe(0)
-  })
-})
-
 describe("lookupArtistExternalIds status classification", () => {
   const limiter = { run: <T,>(fn: () => Promise<T>) => fn() } as unknown as ReturnType<typeof createMbLimiter>
   const respond = (status: number) => (async () => new Response("{}", { status })) as unknown as typeof fetch

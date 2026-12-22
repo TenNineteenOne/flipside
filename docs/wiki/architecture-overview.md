@@ -70,7 +70,7 @@ app/ ─▶ lib/cards (card assembly) · lib/client (framework-free UI controlle
      ─▶ lib/recommendation (engines, PlayableCandidates, PreviewStore) · lib/taste-signals (start, gate)
      ─▶ lib/lastfm (one Last.fm adapter) · lib/music-provider (iTunes, Spotify)
         · lib/artist-identity (the doorway)
-     ─▶ lib/limiter · lib/metrics · lib/supabase
+     ─▶ lib/outbound-call · lib/metrics · lib/supabase
 ```
 
 See [[index]] for the full module map.

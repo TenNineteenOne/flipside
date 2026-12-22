@@ -14,7 +14,7 @@
  */
 import { PAGE_SIZE, knownArtistPages } from "@/lib/history/pages"
 import { RecentPlaysError, SourceError } from "@/lib/history/source-status"
-import type { Limiter } from "@/lib/limiter"
+import type { LastfmLimiter as Limiter } from "./limit"
 import {
   incLastfmGetInfo,
   incLastfmSearch,
