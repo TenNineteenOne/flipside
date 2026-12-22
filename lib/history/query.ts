@@ -1,6 +1,7 @@
 import { createServiceClient } from "@/lib/supabase/server"
 import { FeedQueue } from "@/lib/feed-queue"
 import { liftArtistColor } from "@/lib/cards/card-artist"
+import type { HistorySignal } from "@/lib/signal"
 
 export interface HistoryEntry {
   artist_id: string
@@ -15,7 +16,7 @@ export interface HistoryEntry {
   why: { sourceArtists: string[]; genres: string[]; friendBoost: string[] }
   artist_color: string | null
   seen_at: string
-  signal: string
+  signal: HistorySignal
   bookmarked: boolean
 }
 

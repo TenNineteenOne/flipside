@@ -3,7 +3,7 @@
 import "./feed.css"
 import { useEffect, useRef } from "react"
 import { Heart, X } from "lucide-react"
-import { Art, artistVar, EndState, LoadMore, VERDICT, type FeedLayoutProps } from "@/components/feed/feed-parts"
+import { Art, artistVar, EndState, LoadMore, verdictOf, type FeedLayoutProps } from "@/components/feed/feed-parts"
 import { PlayerBar, TopBarProgress } from "@/components/feed/feed-bars"
 import { SnapCard } from "@/components/feed/snap-card"
 import { artworkFor } from "@/lib/feed/artwork"
@@ -61,7 +61,7 @@ export function FeedTablet({ triage, onLoadMore, generating, playlist, playlistL
         <ol className="ev-m-rail" ref={listRef}>
           {triage.ids.map((id) => {
             const a = triage.byId.get(id)!
-            const v = VERDICT[signals.get(id) ?? ""]
+            const v = verdictOf(signals.get(id))
             return (
               <li key={id} data-id={id}>
                 <button

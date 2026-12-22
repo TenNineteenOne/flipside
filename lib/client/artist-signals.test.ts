@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest"
 import { createArtistFeedback, createArtistSaves } from "./artist-signals"
+import type { Signal } from "@/lib/signal"
 
 /** A fetch whose calls resolve only when the test says so, in any order. */
 function controlledFetch() {
@@ -21,7 +22,7 @@ function feedback(extra: Partial<Parameters<typeof createArtistFeedback>[0]> = {
   return { ...f, toast, c, sig: (id = "a") => c.store.get(id) }
 }
 /** Start artist "a" at a confirmed verdict, with no network call. */
-const seed = (c: ReturnType<typeof feedback>["c"], v: string) => c.store.confirmedOp("a", v, async () => {})
+const seed = (c: ReturnType<typeof feedback>["c"], v: Signal) => c.store.confirmedOp("a", v, async () => {})
 
 describe("feedback: optimistic before queue", () => {
   it("both taps show immediately; calls go out one at a time in tap order", async () => {

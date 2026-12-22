@@ -7,6 +7,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 import { AudioProvider } from "@/lib/audio-context"
 import { useFeedTriage, type FeedTriage } from "@/lib/hooks/use-feed-triage"
 import { counts, visibleQueue } from "@/lib/feed/triage-queue"
+import type { Signal } from "@/lib/signal"
 import { tuning } from "@/lib/feed/tuning"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import { FeedDesktop } from "./feed-desktop"
@@ -26,7 +27,7 @@ function artist(id: string, name: string, imageUrl: string | null = `https://is1
 }
 
 /** The real hook, optionally with every artist already decided (as the signals map would hold). */
-function Desktop({ artists, decided, challenge }: { artists: CardArtist[]; decided?: Map<string, string>; challenge?: React.ReactNode }) {
+function Desktop({ artists, decided, challenge }: { artists: CardArtist[]; decided?: Map<string, Signal>; challenge?: React.ReactNode }) {
   const t = useFeedTriage(artists, "spotify")
   const triage: FeedTriage = decided
     ? {
@@ -44,7 +45,7 @@ function Desktop({ artists, decided, challenge }: { artists: CardArtist[]; decid
 }
 
 // Text only: drop React's <!-- --> separators between adjacent text nodes.
-const render = (artists: CardArtist[], decided?: Map<string, string>) =>
+const render = (artists: CardArtist[], decided?: Map<string, Signal>) =>
   renderToString(<AudioProvider><Desktop artists={artists} decided={decided} /></AudioProvider>).replaceAll("<!-- -->", "")
 
 describe("FeedDesktop server render", () => {

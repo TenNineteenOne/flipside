@@ -1,4 +1,5 @@
 import { createKeyedSerializer } from "@/lib/keyed-serializer"
+import type { Signal } from "@/lib/signal"
 
 /**
  * Framework-free artist-signal controllers (feedback thumbs/skip, saves) under
@@ -112,8 +113,8 @@ export function buildFeedbackDeleteUrl(artistId: string): string {
  * "post"   — normal signal (thumbs_up first time, thumbs_down, etc.)
  */
 export function classifyFeedbackOp(
-  signal: string,
-  currentSignal: string | undefined,
+  signal: Signal,
+  currentSignal: Signal | undefined,
 ): "delete" | "post" {
   if (signal === "thumbs_up" && currentSignal === "thumbs_up") return "delete"
   return "post"
@@ -126,14 +127,14 @@ export interface ArtistFeedbackDeps {
 }
 
 export interface ArtistFeedback {
-  store: OptimisticStore<string>
+  store: OptimisticStore<Signal>
   /**
    * Set a signal (optimistic, serialized per artist). thumbs_up on an already
    * thumbs_up artist → DELETE /api/feedback/{id} (undo; seen_at stays set, so
    * session-only); else POST. Resolves to
    * success; failures toast.
    */
-  setSignal(artistId: string, signal: string): Promise<boolean>
+  setSignal(artistId: string, signal: Signal): Promise<boolean>
   /**
    * Tell the controller that seen_at was stamped outside it while the artist
    * shows as undecided (a save: POST /api/saves), so `restore` leaves it stamped.
@@ -181,7 +182,7 @@ export interface ArtistFeedback {
    *   thumbs → skip             DELETE feedback (skip_at is still set)
    *   anything else             POST previous; same value: no request
    */
-  restore(artistId: string, previous: string | undefined): Promise<boolean>
+  restore(artistId: string, previous: Signal | undefined): Promise<boolean>
 }
 
 export function createArtistFeedback({
@@ -189,7 +190,7 @@ export function createArtistFeedback({
   toast,
   messages,
 }: ArtistFeedbackDeps): ArtistFeedback {
-  const store = createOptimisticStore<string>()
+  const store = createOptimisticStore<Signal>()
   // Artists shown as undecided here whose seen_at is stamped anyway: saved
   // (markSeen) or un-liked (DELETE feedback leaves seen_at). Kept per request
   // answer, read when Undo is tapped.
@@ -201,7 +202,7 @@ export function createArtistFeedback({
     const res = await fetchImpl(url, { method: "DELETE" })
     if (!res.ok && res.status !== 204) throw new Error("Server error")
   }
-  async function post(artistId: string, signal: string) {
+  async function post(artistId: string, signal: Signal) {
     const res = await fetchImpl("/api/feedback", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

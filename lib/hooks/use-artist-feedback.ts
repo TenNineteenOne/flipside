@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { createArtistFeedback, type ArtistFeedback } from "@/lib/client/artist-signals"
+import type { Signal } from "@/lib/signal"
 
 export interface UseArtistFeedbackOptions {
   /** Read once at mount. */
@@ -16,7 +17,7 @@ export interface UseArtistFeedbackOptions {
 
 export interface UseArtistFeedbackResult {
   /** Visible signal per artist (optimistic). */
-  signals: ReadonlyMap<string, string>
+  signals: ReadonlyMap<string, Signal>
   setSignal: ArtistFeedback["setSignal"]
   removeSignal: ArtistFeedback["removeSignal"]
   dismiss: ArtistFeedback["dismiss"]

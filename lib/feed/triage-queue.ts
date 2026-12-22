@@ -2,11 +2,13 @@
  * Pure "what next" logic for the Evolved feed (PRD #182, Modules 1).
  * Verdicts are always derived from the artist-feedback hook's signals map:
  * thumbs_up = liked (stays in the queue), thumbs_down = passed and
- * skip = dismissed (both leave it); any other or missing value = undecided.
+ * skip = dismissed (both leave it); missing = undecided.
  */
 
-export type Signal = "thumbs_up" | "thumbs_down" | "skip"
-export type Signals = ReadonlyMap<string, string>
+import type { Signal } from "@/lib/signal"
+
+export type { Signal }
+export type Signals = ReadonlyMap<string, Signal>
 
 const isDecided = (signals: Signals, id: string) => {
   const s = signals.get(id)

@@ -66,6 +66,9 @@
 - **Pick**: an artist chosen in onboarding or Settings (`seed_artists`).
 - **Like**: a thumbs-up or a save.
 - **Pass**: "Less like this" (a thumbs-down). **Dismiss**: hidden for good, neither positive nor negative.
+- **Signal** (`Signal`, `lib/signal.ts`): a verdict as the Feed posts and holds it: `thumbs_up` Like, `thumbs_down` Pass,
+  `skip` Dismiss. A History row's state (`HistorySignal`) reuses the strings differently: `skip` there is *Unrated*
+  (seen, no verdict) and a Dismiss is `dismissed`.
 - **Favourite**: an artist their listening history says they like, *current* (played this year) or *old*.
 - **Known**: played more than the threshold (5, or 10 once a build softens), a favourite, or a pick. Never recommended.
 - **Starting artist**: one a build asks Last.fm about first.

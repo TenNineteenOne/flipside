@@ -9,6 +9,7 @@ import { hexToRgba, resolveArtistColor } from "@/lib/color-utils"
 import { artworkAt } from "@/lib/feed/artwork"
 import { isRepeatActivation } from "@/lib/feed/double-activation"
 import { useArtistFeedback } from "@/lib/hooks/use-artist-feedback"
+import type { HistorySignal, Signal } from "@/lib/signal"
 
 interface HistoryEntry {
   artist_id: string
@@ -23,7 +24,7 @@ interface HistoryEntry {
   why: { sourceArtists: string[]; genres: string[]; friendBoost: string[] }
   artist_color?: string | null
   seen_at: string
-  signal: string
+  signal: HistorySignal
   bookmarked: boolean
 }
 
@@ -199,7 +200,7 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
 
   const lastChange = useRef<{ key: string; at: number } | null>(null)
   /** `now`: the click's `timeStamp`. */
-  function handleChangeSignal(artistId: string, newSignal: string, now: number) {
+  function handleChangeSignal(artistId: string, newSignal: Signal, now: number) {
     // The tapped button becomes its opposite under the finger: a double tap would change the row straight back.
     const repeat = isRepeatActivation(lastChange.current, artistId, now)
     lastChange.current = { key: artistId, at: now }

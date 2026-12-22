@@ -13,7 +13,7 @@ function entry(id: string, seenAt: string) {
     score: 0,
     why: { sourceArtists: [], genres: [], friendBoost: [] },
     seen_at: seenAt,
-    signal: "thumbs_up",
+    signal: "thumbs_up" as const,
     bookmarked: false,
   }
 }
@@ -53,7 +53,7 @@ describe("Return to feed", () => {
 describe("#248 one name per action", () => {
   it("labels rows and filters with the Feed's words: Less, Unrated, Dismissed", () => {
     const at = new Date().toISOString()
-    const rows = ["thumbs_down", "skip", "dismissed"].map((signal, i) => ({ ...entry(String(i), at), signal }))
+    const rows = (["thumbs_down", "skip", "dismissed"] as const).map((signal, i) => ({ ...entry(String(i), at), signal }))
     const html = renderToString(createElement(HistoryClient, { history: rows })).replaceAll("<!-- -->", "")
     for (const label of [">Less like this<", ">Unrated<", ">Dismissed<", ">Less<", 'title="Change to Less like this"']) expect(html).toContain(label)
     expect(html).not.toMatch(/Passed|Skipped/)

@@ -4,7 +4,7 @@ import "./feed.css"
 import { useRef, useState } from "react"
 import { motion, useMotionValue, useReducedMotion, useTransform, type PanInfo } from "framer-motion"
 import { Heart, Pause, Play, ThumbsDown, X } from "lucide-react"
-import { Art, artistVar, CardActions, TrackList, VERDICT, WhyLine } from "@/components/feed/feed-parts"
+import { Art, artistVar, CardActions, TrackList, verdictOf, WhyLine } from "@/components/feed/feed-parts"
 import { artworkFor } from "@/lib/feed/artwork"
 import { SWIPE_THRESHOLD, swipeDirection } from "@/lib/feed/swipe"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
@@ -67,7 +67,7 @@ export function SnapCard({ a, triage, eager = false, enter = false }: {
   const playable = tracks.some((t) => t.previewUrl)
   const playing = triage.isPlaying(a)
 
-  const v = VERDICT[triage.signals.get(a.id) ?? ""]
+  const v = verdictOf(triage.signals.get(a.id))
   const sw = useSwipe((dir) => triage.judge(a.id, dir > 0 ? "thumbs_up" : "thumbs_down", { toggle: false, advance: true }))
 
   return (

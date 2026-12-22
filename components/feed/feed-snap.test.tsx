@@ -6,6 +6,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 import { AudioProvider } from "@/lib/audio-context"
 import { useFeedTriage } from "@/lib/hooks/use-feed-triage"
 import { counts } from "@/lib/feed/triage-queue"
+import type { Signal } from "@/lib/signal"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import { FeedSnap } from "./feed-snap"
 import { ChallengeSlot, type ChallengePayload } from "./challenge-strip"
@@ -24,7 +25,7 @@ function artist(id: string, name: string, imageUrl: string | null = `https://is1
 }
 
 /** The real hook; `decided` overrides its signals (as the feedback hook's map would hold them). */
-function Snap({ artists, decided }: { artists: CardArtist[]; decided?: Map<string, string> }) {
+function Snap({ artists, decided }: { artists: CardArtist[]; decided?: Map<string, Signal> }) {
   const t = useFeedTriage(artists, "spotify")
   const triage = decided
     ? { ...t, signals: decided, selectedId: null, selected: null, remaining: artists.filter((a) => !decided.has(a.id)).length, counts: counts(t.ids, decided) }
@@ -32,7 +33,7 @@ function Snap({ artists, decided }: { artists: CardArtist[]; decided?: Map<strin
   return <FeedSnap triage={triage} onLoadMore={() => {}} generating={false} />
 }
 
-const render = (artists: CardArtist[], decided?: Map<string, string>) =>
+const render = (artists: CardArtist[], decided?: Map<string, Signal>) =>
   renderToString(<AudioProvider><Snap artists={artists} decided={decided} /></AudioProvider>).replaceAll("<!-- -->", "")
 
 describe("FeedSnap server render", () => {
