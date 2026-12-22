@@ -1,7 +1,6 @@
 "use client"
 
 import dynamic from "next/dynamic"
-import type { SpotifyArtist } from "@/components/onboarding/artist-search"
 
 // Client-only and split out: LibraryEditor pulls in the genre picker tree
 // (data/genres-picker.json, ~66 kB gzip), which shouldn't block Settings'
@@ -20,20 +19,13 @@ const LibraryEditor = dynamic(
   },
 )
 
-interface SeedsPanelProps {
-  initialSelectedGenres: string[]
-  initialSeedArtists: SpotifyArtist[]
-}
-
-export function SeedsPanel({ initialSelectedGenres, initialSeedArtists }: SeedsPanelProps) {
+/** The saved seed artists are in the page's settings writer (SettingsForm). */
+export function SeedsPanel({ initialSelectedGenres }: { initialSelectedGenres: string[] }) {
   return (
     <div>
       <div className="eyebrow" style={{ marginBottom: 10 }}>Seeds</div>
       <div className="fs-card">
-        <LibraryEditor
-          initialGenreTags={initialSelectedGenres}
-          initialSeedArtists={initialSeedArtists}
-        />
+        <LibraryEditor initialGenreTags={initialSelectedGenres} />
       </div>
     </div>
   )

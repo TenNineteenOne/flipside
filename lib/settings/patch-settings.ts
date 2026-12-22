@@ -42,18 +42,18 @@ export interface PatchResult {
  * The one client writer for user settings: PATCH /api/settings.
  *
  * Rejects with `SettingsSaveError` when the server answers non-2xx; a network
- * failure or abort (`signal`) rejects with fetch's own error (an abort is
- * `name === "AbortError"`), so callers can tell the three apart.
+ * failure rejects with fetch's own error, so callers can tell the two apart.
+ * `keepalive`: the request outlives the page (sent while leaving it).
  */
 export async function patchSettings(
   payload: SettingsPatch,
-  opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+  opts: { keepalive?: boolean; fetchImpl?: typeof fetch } = {},
 ): Promise<PatchResult> {
   const res = await (opts.fetchImpl ?? fetch)("/api/settings", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-    signal: opts.signal,
+    keepalive: opts.keepalive,
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))

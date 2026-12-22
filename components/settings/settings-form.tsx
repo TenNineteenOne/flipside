@@ -10,6 +10,8 @@ import { PlaylistPanel } from "@/components/settings/panels/playlist-panel"
 import type { PlaylistState } from "@/lib/playlist/state"
 import type { SpotifyArtist } from "@/components/onboarding/artist-search"
 import type { MusicPlatform } from "@/lib/music-links"
+import { SettingsWriterProvider } from "@/lib/hooks/use-settings-writer"
+import { SEED_KEY } from "@/lib/client/settings-writer"
 
 interface SettingsFormProps {
   initialFameLevel: number
@@ -36,7 +38,7 @@ export function SettingsForm({
   playlist,
 }: SettingsFormProps) {
   return (
-    <>
+    <SettingsWriterProvider initial={initialSeedArtists.map((a) => [SEED_KEY + a.id, a])}>
       <style>{`
         .obs-slider {
           -webkit-appearance: none;
@@ -78,10 +80,7 @@ export function SettingsForm({
           {/* Discovery changes apply to the next batch; nothing is rebuilt (#205). */}
           <DiscoveryPanel initialFameLevel={initialFameLevel} />
 
-          <SeedsPanel
-            initialSelectedGenres={initialSelectedGenres}
-            initialSeedArtists={initialSeedArtists}
-          />
+          <SeedsPanel initialSelectedGenres={initialSelectedGenres} />
 
           <ConnectedSourcesPanel
             initialLastfmUsername={initialLastfmUsername}
@@ -97,6 +96,6 @@ export function SettingsForm({
           <AccountPanel />
         </div>
       </div>
-    </>
+    </SettingsWriterProvider>
   )
 }

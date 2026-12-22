@@ -634,9 +634,56 @@ def onboarding_seeds_fail():
         return r.passed(allow=("500 (Internal Server Error)  (https://localhost:3947/api/onboarding/seeds)",))
 
 
+def back_after_change():
+    """Back to Settings after a genre change, and to Saved after an unsave, shows the change; the next genre pick keeps it (#349)."""
+    with Run(f"back-after-change-{STAMP}") as r:
+        p = r.page
+        name, u = new_account_with(r, "back", "feed")
+        r.seed(name, "history")
+        r.seed(name, "saved")
+        genres = lambda: r.sql(f"select selected_genres from users where id = '{u}'")
+        nav = p.get_by_role("navigation", name="Main")
+        leave = lambda: (nav.get_by_role("link", name=re.compile("^Feed")).first.click(), p.wait_for_url(at("/feed")))
+
+        def pick(genre):
+            p.get_by_placeholder("Search genres").fill(genre)
+            with p.expect_response(lambda s: "/api/settings" in s.url and s.request.method == "PATCH") as saved:
+                p.get_by_role("button", name=re.compile(f"^{genre}", re.I)).first.click()
+            return saved.value.ok
+
+        nav.get_by_role("link", name=re.compile("^Settings")).first.click()
+        p.wait_for_url(at("/settings"))
+        click_hydrated(p.get_by_role("button", name=re.compile("^Genres")))
+        r.expect(pick("bebop") and "bebop" in genres(), f"picking Bebop saves it ({genres()})")
+        leave()
+        p.go_back()
+        p.wait_for_url(at("/settings"))
+        section = p.get_by_role("button", name=re.compile("^Genres"))
+        click_hydrated(section)
+        r.shot("settings-after-back")
+        r.expect(section.inner_text().split() == ["Genres", "1"], f"after Back the picker still counts Bebop ({section.inner_text()!r})")
+        r.expect(pick("shoegaze") and '["bebop","shoegaze"]' in genres(), f"the next pick keeps Bebop ({genres()})")
+
+        nav.get_by_role("link", name=re.compile("^Saved")).first.click()
+        p.wait_for_url(at("/saved"))
+        p.get_by_text("3 artists", exact=True).wait_for(timeout=10000)
+        with p.expect_response(lambda s: "/api/saves" in s.url and s.request.method == "DELETE") as resp:
+            click_hydrated(p.get_by_role("button", name="Remove Low"))
+        r.expect(resp.value.ok, f"Remove Low sent DELETE /api/saves ({resp.value.status})")
+        leave()
+        p.go_back()
+        p.wait_for_url(at("/saved"))
+        p.wait_for_timeout(1500)
+        r.shot("saved-after-back")
+        r.expect(p.get_by_role("button", name="Remove Low").count() == 0 and p.get_by_text("2 artists", exact=True).count() == 1,
+                 "after Back, Saved no longer lists Low and reads 2 artists")
+        return r.passed()
+
+
 JOURNEYS = {
     "signin": signin, "disabled-buttons": disabled_buttons, "feed-render": feed_render, "feed-triage": feed_triage, "feed-landscape": feed_landscape, "feed-save": feed_save, "history-return": history_return,
     "history-filters": history_filters, "saved": saved, "settings-delete": settings_delete, "settings-retired-genre": settings_retired_genre, "onboarding-seeds-fail": onboarding_seeds_fail,
+    "back-after-change": back_after_change,
 }
 from journeys_promises import PROMISES  # noqa: E402  (#287: need `FV_FAKES=1 fv launch`)
 JOURNEYS.update(PROMISES)
