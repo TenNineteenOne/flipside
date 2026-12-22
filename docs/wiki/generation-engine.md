@@ -203,8 +203,14 @@ far pool (step 10; always on).
     too (same `buildRecommendations`). A wider rule (fill any short Feed up to the slots) was left out, awaiting the owner's decision. Then flush every soften
     run's confirm outcomes to `artist_tracks_cache` (even if the secondary pass threw).
 
-**Replace mode** (`POST /api/recommendations/generate?replace=true`, the Feed's Regenerate):
-the route drops the old queue only after `buildRecommendations` returns, and only if the
+**One Feed build entry** (`buildFeed(supabase, user, mode)` in `lib/recommendation/refresh-feed.ts`): every caller
+(Generate, the weekly Feed job, the weekly playlist's top-up) builds through it, so the play threshold, fame setting
+and order live in one place. Its `finish()` runs the background tiers, then the replacement settles, then the colour
+pass. Modes: `"append"`, `"replace now"` (Regenerate: set aside before the background tiers) and `"replace if full"`
+(the weekly Feed job: `FeedQueue.replaceIfFull` once the whole build is in; a failed background half stops there).
+
+**Replace mode** (`POST /api/recommendations/generate?replace=true`, the Feed's Regenerate, `"replace now"`):
+the old queue goes only after `buildRecommendations` returns, and only if the
 build wrote or re-queued something (`count > 0` or `requeued > 0`). It expires (never
 deletes, so a card still open on a screen can be rated) the user's rows with no `seen_at`, no
 `skip_at` and a `created_at` before the build started; every row the build wrote carries a later
