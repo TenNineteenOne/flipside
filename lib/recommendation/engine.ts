@@ -241,6 +241,8 @@ export interface PipelineRun {
   seedsFailed?: boolean
   /** A zero-card run that did find names (they were all kept out): the lookups worked, so an empty result is not an outage (#349). */
   namesFound?: boolean
+  /** Some of this zero-card run's lookups failed (not all of them): a hint that a source is struggling, which `keepQueue` heeds (#349). */
+  partlyFailed?: boolean
   /** Persist this run's confirm outcomes. Never throws. */
   flush: () => Promise<void>
   /**
@@ -359,7 +361,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     // A run whose own seeds all failed (similarFailed) still softens to cold start first: those lists are usually cached.
     const sourceDown = lfmTotal === 0 && source.endsWith('cold_start')
     const seedsFailed = capSeedNames.length > 0 && similarFailed === capSeedNames.length
-    return { count: 0, sourceDown, seedsFailed, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs } }
+    return { count: 0, sourceDown, seedsFailed, partlyFailed: similarFailed > 0, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs } }
   }
 
   const gate = await gatePromise
@@ -478,7 +480,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     const lookupsDown = resolved.resolved.size === 0 && resolved.lookupFail > 0 && resolved.searchOk === 0
     // Only the cold-start seeds (often in the name cache) can still work: the user's own run goes on to them.
     const sourceDown = lookupsDown && source.endsWith('cold_start')
-    return { count: 0, sourceDown, seedsFailed: lookupsDown && !sourceDown, namesFound: resolved.resolved.size > 0, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, similarMs, exclusionsMs } }
+    return { count: 0, sourceDown, seedsFailed: lookupsDown && !sourceDown, namesFound: resolved.resolved.size > 0, partlyFailed: resolved.lookupFail > 0, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, similarMs, exclusionsMs } }
   }
 
   // The secondary resolve starts once the run has a pick (a zero-top run never
@@ -738,6 +740,7 @@ export async function runWithSoftening(
   const softened: SoftenedFilters = { playThreshold: false, coldStart: false }
   const originalPlayThreshold = baseOpts.playThreshold
 
+  let last = primary
   // Soften 1: bump play threshold. Not when the seeds themselves failed: the same lookups would fail again.
   if (!primary.seedsFailed) {
     console.log(`[engine] soften_play_threshold userId=${baseOpts.userId} from=${originalPlayThreshold} to=${originalPlayThreshold + 5}`)
@@ -749,11 +752,13 @@ export async function runWithSoftening(
     })
     if (done(r1)) return composeResult(r1, runs, softened)
     r1.discard?.()
+    last = r1
   }
 
   // The user's own lookups failed (an outage): a cold-start Feed would replace their queue with strangers.
-  if (primary.seedsFailed && deps.keepQueue) {
-    console.error(`[engine] cold_start_withheld userId=${baseOpts.userId} outage=seeds_failed`)
+  // Some failing lookups and nothing written are the same warning, in part: with a queue to keep, say so rather than guess.
+  if (deps.keepQueue && (primary.seedsFailed || primary.partlyFailed || last.partlyFailed)) {
+    console.error(`[engine] cold_start_withheld userId=${baseOpts.userId} seedsFailed=${!!primary.seedsFailed} partly=${!!(primary.partlyFailed || last.partlyFailed)}`)
     return { ...composeResult(primary, runs), sourceDown: true }
   }
 
