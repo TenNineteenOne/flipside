@@ -138,7 +138,9 @@ far pool (step 10; always on).
    lead artist (`leadArtistName`, #290; a one-word lead before "&" / "," is not read as a
    credit, so "Earth, Wind & Fire" survives). One rule differs by pool (#313, T16): a joint
    credit led by a starting artist passes among similar artists only. A pick is known by its name
-   key (other spelling, joint credit) in every pool. Cards already queued are not re-checked.
+   key (other spelling, joint credit) in every pool. A favourite left out because a passed artist leads it
+   ("Pa Ss, Guest" for a passed "Pa Ss") is hidden as passed under any spelling, also at few plays (#313, T18).
+   Cards already queued are not re-checked.
    Exclusions start loading before the seed gather: every exclusion read (listened,
    thumbs-down, cooldown seen/skipped, thumbs-up, saves) runs once per build
    (`readTasteSignals`) and is shared by every soften run; the gather reuses the same
@@ -156,7 +158,8 @@ far pool (step 10; always on).
    day 90, then not at all; its date is `recommendation_cache.seen_at` (`feedback.created_at` keeps the
    first verdict's date, so it is only used when there is no such row). The cut is halved for an artist also similar to a liked or saved one (#313, T2; a save is dated by
    `seen_at` like a like, else by its own `created_at`; an artist both liked and saved takes the newer
-   date; a saved artist passed on later is a pass). Only the 20 newest
+   date; a saved artist passed on later is a pass, and so is a liked or saved one that is another spelling of a
+   passed artist or a credit one leads, T17: names of the 30 newest likes and saves are read, passed ones known from the start). Only the 20 newest
    passes and the 10 newest likes and saves together are looked up, through the 7-day `lastfm_cache`; without passes nothing is
    read. The lookups start after the similarity hops; a list slower than 1.5 s is left out of that build. Undoing a pass takes effect in the next build;
    queued cards keep their score. Dismiss (`skip`) has no such effect.

@@ -65,6 +65,49 @@ describe("loadPassCut", () => {
     expect(cut("Near")).toBe(0.3)
   })
 
+  it("does not let a saved credit a passed artist leads, or another spelling of one, halve the cut (T17, #313)", async () => {
+    const cut = await load([
+      ["Pa Ss", "thumbs_down", 1, ["Near", "Close", "Other"]],
+      ["Pa Ss & Guest", "saved", 1, ["Near"]],
+      ["PA SS!", "thumbs_up", 1, ["Close"]],
+      ["Pa Ssx & Guest", "saved", 1, ["Other"]],
+    ])
+    expect([cut("Near"), cut("Close")]).toEqual([0.3, 0.3])
+    expect(cut("Other")).toBe(0.15) // "Pa Ssx" is someone else: that save still halves it
+  })
+
+  it("names a passed artist by the start's keys, also one too old to look up (T17, #313)", async () => {
+    lf.similars.set("A", [{ name: "Near", match: 1 }])
+    lf.similars.set("Pa Ss & Guest", [{ name: "Near", match: 1 }])
+    const { client } = createFakeSupabase({
+      artists: ["A", "Pa Ss", "Pa Ss & Guest"].map((name) => ({ id: name, name })),
+      feedback: ["A", "Pa Ss"].map((name) => ({ id: name, user_id: "u1", artist_id: name, signal: "thumbs_down", deleted_at: null, created_at: daysAgo(400) })),
+      saves: [{ id: "S", user_id: "u1", artist_id: "Pa Ss & Guest", created_at: daysAgo(1) }],
+      recommendation_cache: [{ id: "A", user_id: "u1", artist_id: "A", seen_at: daysAgo(1) }],
+    })
+    const cut = await loadPassCut(client, "u1", preloadExclusionRows(client, "u1", NOW), NOW, Promise.resolve(new Set(["a", "pa ss"])))
+    expect(cut("Near")).toBe(0.3)
+  })
+
+  it("reads names in one request however many likes there are, newest first", async () => {
+    const likes = Array.from({ length: 3000 }, (_, i) => `L${i}`)
+    lf.similars.set("A", [{ name: "Near", match: 1 }])
+    lf.similars.set("L2999", [{ name: "Near", match: 1 }])
+    const { client } = createFakeSupabase({
+      artists: ["A", ...likes].map((name) => ({ id: name, name })),
+      feedback: [
+        { id: "A", user_id: "u1", artist_id: "A", signal: "thumbs_down", deleted_at: null, created_at: daysAgo(1) },
+        ...likes.map((l, i) => ({ id: l, user_id: "u1", artist_id: l, signal: "thumbs_up", deleted_at: null, created_at: daysAgo(3000 - i) })),
+      ],
+    })
+    const from = client.from.bind(client)
+    let artistReads = 0
+    client.from = ((t: string) => (t === "artists" && artistReads++, from(t))) as typeof client.from
+    const cut = await loadPassCut(client, "u1", preloadExclusionRows(client, "u1", NOW), NOW)
+    expect(artistReads).toBe(1)
+    expect(cut("Near")).toBe(0.15) // the newest like is among those read
+  })
+
   it("looks a liked and saved artist up once, and reads the 10 newest likes and saves together", async () => {
     const likes: [string, "thumbs_up" | "saved", number, string[]][] = Array.from({ length: 12 }, (_, i) => [`L${i}`, i % 2 ? "saved" : "thumbs_up", i + 1, [`N${i}`]])
     const cut = await load([["A", "thumbs_down", 1, [...likes.map((l) => `N${l[0].slice(1)}`), "Other"]], ...likes, ["L0", "saved", 1, ["N0"]]])
