@@ -32,9 +32,15 @@ const LAST_HOUR = 7
 /** Someone whose Feed is short (a failed or cut-short build) gets a fresh batch first. */
 async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: number, by: number): Promise<void> {
   if (!(await new FeedQueue(supabase, userId).load()).filling) return
-  // A build that blocks longer than BLOCKING_MS is left running: the Feed is used as it stands.
-  const build = await withinBudget(buildFeed(supabase, { id: userId, fame_level: fameLevel }, "append"), BLOCKING_MS)
-  if (!build) throw new Error(`top-up blocked for more than ${BLOCKING_MS / 1000} s`)
+  // A build that blocks longer than BLOCKING_MS is given up on: the Feed is used as it stands, and the build is stopped
+  // (background aborted, confirms flushed) as soon as it returns, so it does not run on beside the next user's.
+  const pending = buildFeed(supabase, { id: userId, fame_level: fameLevel }, "append")
+  const build = await withinBudget(pending, BLOCKING_MS)
+  if (!build) {
+    // shortcut: tier 1 has no abort, so it runs on until it returns; an abort for it would go through the engine.
+    void pending.then((late) => late.stop(), () => {})
+    throw new Error(`top-up blocked for more than ${BLOCKING_MS / 1000} s`)
+  }
   // No colour pass: it has no time limit of its own, and the nightly job paints what is left.
   await build.finish(by, { colours: false })
 }

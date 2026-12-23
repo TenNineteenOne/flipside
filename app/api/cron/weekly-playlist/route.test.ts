@@ -24,19 +24,21 @@ const playlistMs = { value: 0 }
 vi.mock("@/lib/playlist/assemble", () => ({ assemblePlaylist: async () => (order.push("assemble"), vi.setSystemTime(Date.now() + playlistMs.value), { ok: true }) }))
 /** How long the faked top-up takes. */
 const topUpMs = { value: 0 }
-/** The blocking part of the build, and whether it ever ends. */
-const blocking = { ms: 0, hangs: false }
+/** The blocking part of the build, whether it ever ends, and a wait on the fake timers (so a cap can pass meanwhile). */
+const blocking = { ms: 0, hangs: false, waitMs: 0 }
 /** `until`: a background part that uses every ms it is given (the worst case), up to its deadline. */
 const finish = vi.fn(async (by?: number, _opts?: { colours?: boolean }) => {
   order.push("topup")
   vi.setSystemTime(Math.max(Date.now() + topUpMs.value, topUpMs.value === 0 && by ? by : 0))
   return { failed: false, fresh: false, cut: false }
 })
+const stop = vi.fn(async () => void order.push("stop"))
 vi.mock("@/lib/recommendation/refresh-feed", () => ({
   buildFeed: async () => {
     if (blocking.hangs) return new Promise(() => {})
+    if (blocking.waitMs) await new Promise((r) => setTimeout(r, blocking.waitMs))
     vi.setSystemTime(Date.now() + blocking.ms)
-    return { finish }
+    return { finish, stop }
   },
 }))
 const feed = { filling: true, cards: Array.from({ length: 20 }), ids: [], unrated: [] }
@@ -57,6 +59,8 @@ beforeEach(() => {
   process.env.CRON_SECRET = "s3cret"
   vi.spyOn(console, "log").mockImplementation(() => {})
   finish.mockClear()
+  stop.mockClear()
+  blocking.waitMs = 0
   stamps.length = 0
   order.length = 0
   topUpMs.value = 0
@@ -130,6 +134,18 @@ describe("GET /api/cron/weekly-playlist", () => {
       await vi.advanceTimersByTimeAsync(90_000)
       await done
       expect(order).toEqual(["assemble"])
+    })
+
+    it("a build given up on is stopped when it returns (aborted, its confirms flushed), not left running unawaited", async () => {
+      vi.useFakeTimers()
+      blocking.waitMs = 120_000
+      const done = call()
+      await vi.advanceTimersByTimeAsync(90_000)
+      await done
+      expect(stop).not.toHaveBeenCalled() // it has not returned yet
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(order).toEqual(["assemble", "stop"])
+      expect(finish).not.toHaveBeenCalled()
     })
   })
 })
