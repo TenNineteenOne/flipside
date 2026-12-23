@@ -154,6 +154,23 @@ describe("the resolve pass merging into a row that holds no name (#352)", () => 
     await ingest("lastfm", [listen("Radiohead", 40)])
     expect((await rows()).map(shape)).toEqual([["Radiohead", "statsfm", 90, id]])
   })
+
+  it("a newer last_seen_at that lands on the survivor during the merge is kept, and the survivor is still named", async () => {
+    const id = crypto.randomUUID()
+    await admin.from("artists").insert({ id, name: n("Radiohead"), name_lower: n("radiohead"), genres: ["indie"], popularity: 30 })
+    await seed("Survivor", "statsfm", 10, { artist_id: id, lastfm_artist_name: null })
+    const target = (await admin.from("listened_artists").select("id").eq("user_id", u.id).eq("artist_id", id).single()).data!.id as string
+    const later = new Date(Date.now() + 3_600_000).toISOString()
+    // Another sync marks the survivor seen after the merge read it at OLD, before the merge writes.
+    kit.before({ table: "listened_artists", method: "PATCH", has: `id=eq.${target}` }, async () => {
+      const { error } = await admin.from("listened_artists").update({ last_seen_at: later }).eq("id", target)
+      if (error) throw new Error(error.message)
+    })
+    await ingest("lastfm", [listen("Radiohead", 40)])
+    const [row] = await rows()
+    expect(shape(row)).toEqual(["Radiohead", "statsfm", 40, id])
+    expect(Date.parse(row.last_seen_at as string)).toBe(Date.parse(later))
+  })
 })
 
 describe("real play counts (#215)", () => {
