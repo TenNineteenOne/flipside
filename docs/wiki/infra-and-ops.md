@@ -44,7 +44,7 @@ Five jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
   service was down (`sourceDown`), the stamp is moved to just before that Wednesday (`BuildClaim.release`), so a later hourly run tries again,
   after everyone not reached yet (#285). A build that merely found few artists is not tried again. The old queue is dropped only once at least
   `MIN_FRESH_CARDS` new artists are in, so an outage cannot empty a Feed.
-  No new user starts after 150 s, and each build's background tiers are stopped by 270 s from the run's start, an absolute time that includes the blocking part (#352); the log's
+  No new user starts after 150 s, and each build is stopped by 270 s from the run's start, an absolute time that includes the blocking part (#352): a blocking part still running then is given up on (the user is released, like an outage, and the build is stopped when it returns), and the colour pass starts no batch after it (one batch takes up to 13 s); the log's
   `deferred=` counts the users of the run's share it did not reach. If a Regenerate began after this build, its list is left alone.
 - `GET /api/cron/weekly-playlist`, hourly 05:00 to 07:00 UTC on Thursdays (midnight to 3 am Eastern in winter,
   1 to 4 am in summer) plus 05:00 UTC daily for leftovers ([[spotify-playlist]]).
@@ -57,7 +57,7 @@ See [[api-routes]].
 ## Artist pictures — `lib/feed/artist-pictures.ts`
 Last.fm has no artist images, so an artist without one gets the album cover of a confirmed
 preview, written to `artists.image_url` only while it is null. Two writers: the post-generation
-colour pass (live queue) and the last step of the 03:00 `/api/cron/recommendations` run, which
+colour pass (live queue; a build on a clock starts no batch of it after its deadline) and the last step of the 03:00 `/api/cron/recommendations` run, which
 fills the stored backlog and up to 300 missing colours (none stored, or the fallback stored before #349), read from a random id onward so ones that fail every night cannot hold the front. A failed
 extraction stores nothing, so a later pass or night retries it. History reads the `artists` row over the
 card's older copy; Saved and artist search read it directly.

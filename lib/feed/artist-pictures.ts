@@ -22,8 +22,8 @@ async function inBatches<T>(items: T[], run: (item: T) => Promise<unknown>, dead
   }
 }
 
-/** Returns id → picture for those of `ids` that have one afterwards. Never throws: a picture is decoration. */
-export async function fillArtistPictures(supabase: Client, ids: string[]): Promise<Map<string, string>> {
+/** Returns id → picture for those of `ids` that have one afterwards. Never throws: a picture is decoration. No batch of writes starts after `deadline`. */
+export async function fillArtistPictures(supabase: Client, ids: string[], deadline = Infinity): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const store = new PreviewStore(supabase)
   try {
@@ -45,7 +45,7 @@ export async function fillArtistPictures(supabase: Client, ids: string[]): Promi
         const { error: writeErr } = await supabase.from("artists").update({ image_url: cover }).eq("id", id).is("image_url", null)
         if (writeErr) console.error(`[artist-pictures] write failed id=${id} err=${writeErr.message}`)
         else out.set(id, cover)
-      })
+      }, deadline)
     }
   } catch (err) {
     console.error("[artist-pictures] fill failed", err instanceof Error ? err.message : err)
@@ -56,12 +56,13 @@ export async function fillArtistPictures(supabase: Client, ids: string[]): Promi
 /**
  * Artist id → cover colour for these Feed rows, worked out and stored on `artists` where it is missing. `pictures` is
  * what `fillArtistPictures` answered for them. Never throws; an unreadable colour map gives an empty map (missing
- * colours fall back to a hue).
+ * colours fall back to a hue). No batch of extractions starts after `deadline` (one takes up to 13 s: download, parse).
  */
 export async function fillArtistColours(
   supabase: Client,
   rows: Array<{ artist_id: string; artist_data: unknown }>,
   pictures: Map<string, string>,
+  deadline = Infinity,
 ): Promise<Map<string, string | null>> {
   const ids = rows.map((r) => r.artist_id)
   const { data, error } = await supabase.from("artists").select("id, artist_color").in("id", ids)
@@ -90,7 +91,7 @@ export async function fillArtistColours(
     } catch (err) {
       console.error(`[artist-pictures] colour task failed id=${r.artist_id}`, err instanceof Error ? err.message : err)
     }
-  })
+  }, deadline)
   return colours
 }
 
