@@ -35,9 +35,11 @@ describe("POST /api/recommendations/generate", () => {
   })
 
   it("says when the build kept the queue over failed lookups (X-Feed-Kept), and only then", async () => {
-    buildFeed.mockResolvedValue(built({ count: 0, replaced: false, kept: true }))
+    buildFeed.mockResolvedValue(built({ count: 0, replaced: false, kept: true, pending: false }))
     const kept = await call("?replace=true")
     expect([kept.status, kept.headers.get("X-Feed-Kept")]).toEqual([200, "true"])
+    // Not pending: the client shows "Your Feed is unchanged" at once instead of waiting for cards (and a playlist update).
+    expect(await kept.json()).toMatchObject({ count: 0, pending: false })
     buildFeed.mockResolvedValue(built({ count: 0, replaced: false }))
     expect((await call("?replace=true")).headers.get("X-Feed-Kept")).toBeNull()
   })
