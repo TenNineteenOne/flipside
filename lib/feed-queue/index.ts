@@ -63,7 +63,7 @@ export interface Feed {
   filling: boolean
   /**
    * When the oldest card in `unrated` was written (a build stamps every row it writes, re-picked waiting rows
-   * included); null with none. A Regenerate whose answer was lost compares it with the press (lib/client/regenerate.ts).
+   * included); null with none. A Regenerate whose answer was lost compares it with the press (lib/client/feed-list.ts).
    */
   builtAt: string | null
 }

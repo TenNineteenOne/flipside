@@ -12,7 +12,7 @@ export const GET = withAuthedRoute(async ({ userId, supabase }): Promise<Respons
   }
 
   // X-Feed-Built-At (Feed.builtAt): a Regenerate whose answer was lost compares it with the press, on this clock
-  // (X-Server-Now), to tell the new Feed from the old one (lib/client/regenerate.ts). Absent with no unrated card.
+  // (X-Server-Now), to tell the new Feed from the old one (lib/client/feed-list.ts). Absent with no unrated card.
   // Headers, not body fields: the feed-queue checks record the bodies.
   // Return empty — client will trigger POST /api/recommendations/generate via useEffect
   const headers: Record<string, string> = { "X-Server-Now": new Date().toISOString() }
