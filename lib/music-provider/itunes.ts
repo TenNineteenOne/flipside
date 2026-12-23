@@ -1,7 +1,7 @@
 import type { Track } from "./types"
 import { incItunes } from "@/lib/metrics/api-call-counter"
 import { createOutbound } from "@/lib/outbound-call"
-import { fold } from "./name-fold"
+import { fold, foldAccents } from "./name-fold"
 
 const ITUNES_BASE = "https://itunes.apple.com/search"
 
@@ -81,7 +81,8 @@ export async function itunesFetch<T>(
 
 /**
  * Search iTunes for top tracks by an artist name. Free, no auth, no key.
- * Filters results to tracks whose artistName matches case-insensitively (NFC-normalised) and
+ * Filters results to tracks whose artistName matches case-insensitively (NFC-normalised; an exact
+ * spelling wins, else one that differs only by accents, as Deezer does) and
  * de-dupes by track name (iTunes often returns album + single versions).
  *
  * Returns `null` on network / parse failure or when the circuit breaker is
@@ -105,7 +106,7 @@ export async function searchTracksByArtist(
   return retry && retry.tracks
 }
 
-/** One search request: `total` raw results, `tracks` those by exactly this artist. Null on failure. */
+/** One search request: `total` raw results, `tracks` those by this artist. Null on failure. */
 async function searchOnce(
   url: string,
   artistName: string,
@@ -130,12 +131,15 @@ async function searchOnce(
   }
   const items: ITunesResult[] = r.data.results ?? []
 
+  const named = items.filter((it) => it?.trackName && it?.artistName)
   const target = fold(artistName)
+  const plain = foldAccents(artistName)
+  // An exact (folded) spelling wins; only without one does a spelling that differs by accents count (#325).
+  const exact = named.filter((it) => fold(it.artistName) === target)
+  const byArtist = exact.length > 0 ? exact : named.filter((it) => foldAccents(it.artistName) === plain)
   const seen = new Set<string>()
   const out: Track[] = []
-  for (const it of items) {
-    if (!it?.trackName || !it?.artistName) continue
-    if (fold(it.artistName) !== target) continue
+  for (const it of byArtist) {
     const key = it.trackName.toLowerCase().trim()
     if (seen.has(key)) continue
     seen.add(key)

@@ -131,10 +131,26 @@ describe("searchTracksByArtist", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it("P4: an accent makes it another artist (Deezer's search does not mind, see deezer.test.ts)", async () => {
-    mockITunes([{ trackId: 1, trackName: "Halo", artistName: "Beyoncé", collectionName: "A", artworkUrl100: null, previewUrl: "https://a/1", trackTimeMillis: 1 }])
-    expect(await searchTracksByArtist("Beyonce")).toEqual([])
-    expect(await searchTracksByArtist("Beyoncé")).toHaveLength(1)
+  describe("accents (#325, same rule as Deezer)", () => {
+    const t = (trackId: number, artistName: string) =>
+      ({ trackId, trackName: `Song ${trackId}`, artistName, collectionName: "A", artworkUrl100: null, previewUrl: "https://a/1", trackTimeMillis: 1 })
+
+    it("finds the spelling that differs only by accents, either way round", async () => {
+      mockITunes([t(1, "Beyoncé")])
+      expect((await searchTracksByArtist("Beyonce"))!.map((x) => x.id)).toEqual(["1"])
+      mockITunes([t(2, "Henryk Gorecki")])
+      expect((await searchTracksByArtist("Henryk Górecki"))!.map((x) => x.id)).toEqual(["2"])
+    })
+
+    it("an exact spelling wins: the accent-only namesake is left out", async () => {
+      mockITunes([t(1, "Gorecki"), t(2, "Górecki"), t(3, "GÓRECKI")])
+      expect((await searchTracksByArtist("Górecki"))!.map((x) => x.id)).toEqual(["2", "3"])
+    })
+
+    it("letters that don't decompose stay apart (Bjørk is not Bjork)", async () => {
+      mockITunes([t(1, "Bjørk Band")])
+      expect(await searchTracksByArtist("Bjork Band")).toEqual([])
+    })
   })
 
   it("returns [] without retrying when iTunes has zero results", async () => {
