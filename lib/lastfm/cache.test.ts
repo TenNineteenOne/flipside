@@ -305,14 +305,20 @@ describe("reads asked together, on a store that fails", () => {
   const settles = (p: Promise<unknown>) => Promise.race([p.then((v) => ({ v }), (e: Error) => ({ e: e.message })), new Promise((r) => setTimeout(() => r("hung"), 200))])
   const live = async () => ["live"]
 
+  it("a store whose read rejects rejects cached(), as without batching, alone or in a batch", async () => {
+    const s: CacheStore = { read: async () => { throw new Error("read down") }, write: async () => {}, readMany: async () => { throw new Error("many down") } }
+    expect(await settles(cached("tag_top", "lone:20", live, s))).toEqual({ e: "read down" })
+    expect(await Promise.all([settles(cached("tag_top", "x:20", live, s)), settles(cached("tag_top", "y:20", live, s))])).toEqual([{ e: "read down" }, { e: "read down" }])
+  })
+
   it("a read or readMany that throws before returning a promise leaves no waiter hanging", async () => {
     const s: CacheStore = {
       read: (() => { throw new Error("sync read") }) as unknown as CacheStore["read"],
       write: async () => {},
       readMany: (() => { throw new Error("sync many") }) as unknown as NonNullable<CacheStore["readMany"]>,
     }
-    expect(await settles(cached("tag_top", "slone:20", live, s))).not.toBe("hung")
-    expect(await Promise.all([settles(cached("tag_top", "sx:20", live, s)), settles(cached("tag_top", "sy:20", live, s))])).not.toContain("hung")
+    expect(await settles(cached("tag_top", "slone:20", live, s))).toEqual({ e: "sync read" })
+    expect(await Promise.all([settles(cached("tag_top", "sx:20", live, s)), settles(cached("tag_top", "sy:20", live, s))])).toEqual([{ e: "sync read" }, { e: "sync read" }])
   })
 })
 

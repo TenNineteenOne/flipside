@@ -182,11 +182,15 @@ function batchedRead(store: CacheStore, kind: Kind, key: string): Promise<CacheR
 }
 
 /**
- * One key reads on its own, as before; a failed readMany leaves each key it did not answer to its own read.
+ * One key reads on its own, as before; a failed readMany leaves each key it did not answer to its own read. A key's
+ * own read that fails (or throws) rejects its waiters, as the store's read did without batching.
  */
 async function flushReads(store: CacheStore, kind: Kind, batch: Map<string, Waiter[]>): Promise<void> {
   const answer = (key: string, row: CacheRow | null) => { for (const w of batch.get(key)!) w.resolve(row) }
-  const own = (key: string) => Promise.resolve().then(() => store.read(kind, key)).catch(() => null).then((row) => answer(key, row))
+  const own = (key: string) => Promise.resolve().then(() => store.read(kind, key)).then(
+    (row) => answer(key, row),
+    (err) => { for (const w of batch.get(key)!) w.reject(err) },
+  )
   if (batch.size === 1) return own([...batch.keys()][0])
   let rows: Map<string, CacheRow>
   try {
