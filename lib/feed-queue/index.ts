@@ -195,6 +195,26 @@ export class FeedQueue {
     return error ? true : (data?.length ?? 0) > 0
   }
 
+  /**
+   * Is an unrated card waiting that the Feed shows: a listed one not rated or dismissed (whatever its expiry), or a live
+   * waiting row? Unlike `hasLive`, a list of only rated cards says no. Unknown (a failed read) counts as yes.
+   */
+  async hasWaiting(): Promise<boolean> {
+    const { data: user, error: userErr } = await this.supabase.from("users").select("feed_artist_ids").eq("id", this.userId).maybeSingle()
+    if (userErr) return true
+    const listed = (user?.feed_artist_ids as string[] | null) ?? []
+    const live = `expires_at.gt."${new Date().toISOString()}"`
+    const { data, error } = await this.supabase
+      .from("recommendation_cache")
+      .select("id")
+      .eq("user_id", this.userId)
+      .is("seen_at", null)
+      .is("skip_at", null)
+      .or(listed.length ? `${live},artist_id.in.(${listed.join(",")})` : live)
+      .limit(1)
+    return error ? true : (data?.length ?? 0) > 0
+  }
+
   /** Every artist the person rated, saved or dismissed, since `since` when given. */
   met(since?: Date): Rows<{ id: string; artist_id: string; seen_at: string }> {
     return readAllRows<{ id: string; artist_id: string; seen_at: string }>(() => {

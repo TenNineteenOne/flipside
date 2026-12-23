@@ -14,6 +14,8 @@ const engine = vi.hoisted(() => ({
   sourceDown: false,
   /** Whether the queue holds cards. */
   live: true,
+  /** Whether unrated cards wait in it. */
+  waiting: true,
   /** What "replace if full" answers. */
   full: true,
 }))
@@ -24,6 +26,7 @@ vi.mock("@/lib/recommendation/engine", () => ({
 vi.mock("@/lib/feed-queue", () => ({
   FeedQueue: class {
     async hasLive() { return engine.live }
+    async hasWaiting() { return engine.waiting }
     async replacing(mode: string) {
       if (mode === "replace now") return { replaced: true, settle: async () => (events.push("settle"), false) }
       return { replaced: false, settle: async () => (events.push("replaceIfFull"), engine.full) }
@@ -58,6 +61,7 @@ beforeEach(() => {
   afterCalls.outside = false
   engine.full = true
   engine.live = true
+  engine.waiting = true
   engine.inputs.length = 0
   engine.count = 5
   engine.sourceDown = false
@@ -208,6 +212,16 @@ describe("buildFeed and outages (#349)", () => {
     engine.live = false
     await buildFeed(db, user, "replace now")
     expect(engine.inputs.map((i) => (i as { keepQueue: boolean }).keepQueue)).toEqual([true, true, false, false])
+    // Whether unrated cards wait is asked only for a replacing build, and passed as it is.
+    engine.live = true
+    engine.waiting = false
+    engine.inputs.length = 0
+    await buildFeed(db, user, "replace now")
+    await buildFeed(db, user, "append")
+    expect(engine.inputs.map((i) => (i as { cardsWaiting: boolean }).cardsWaiting)).toEqual([false, false])
+    engine.waiting = true
+    await buildFeed(db, user, "replace if full")
+    expect((engine.inputs.at(-1) as { cardsWaiting: boolean }).cardsWaiting).toBe(true)
   })
 
   it("the weekly job: an outage that left nothing is down (its claim is released), not thin (#349)", async () => {

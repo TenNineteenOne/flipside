@@ -55,21 +55,23 @@ export type BuildStep = "done" | "soften" | "cold start" | "withhold" | "keep" |
 
 /**
  * The step after `runs` (the user's own run first, then a soften run, then the cold start; each a `RunTallies`).
- * `keepQueue`: the build would replace a queue that has cards. With no runs (the start found no starting artists),
+ * `keepQueue`: the build would replace a queue that has cards. `waiting`: unrated cards are waiting in it (a list of
+ * only rated cards has none, so it is not worth keeping unchanged). With no runs (the start found no starting artists),
  * `tags` decides between a cold start and withholding it.
  *
  * With a queue to keep, an empty build that saw failures never runs the generic cold start over it: failures that
  * explain the empty run (nothing found, at least half the lookups failed) withhold it as an outage (Regenerate 503, the
  * weekly job tries again); any lesser failure, where the lookups that failed could still have held the picks, keeps
- * the queue without an outage (Regenerate's "no new artists", the weekly job is done for the week). So a single blip
+ * the queue without an outage (Regenerate says its Feed is unchanged, the weekly job is done for the week), but only
+ * while unrated cards are waiting in it: a queue of only rated cards gets the cold start. So a single blip
  * never answers 503, and a partial outage never swaps a good queue for strangers. With no failures the cold start runs.
  */
-export function nextStep(runs: readonly RunTallies[], o: { keepQueue: boolean; tags?: TagTallies }): BuildStep {
+export function nextStep(runs: readonly RunTallies[], o: { keepQueue: boolean; waiting?: boolean; tags?: TagTallies }): BuildStep {
   if (runs.length === 0) {
     // Last.fm failed every genre tag and nothing else seeds the build: a generic cold-start Feed would replace their queue (#352).
     const tagsDown = !!o.tags && o.tags.asked > 0 && o.tags.failed === o.tags.asked
     if (!o.keepQueue || !o.tags || o.tags.failed === 0) return "cold start"
-    return tagsDown ? "withhold" : "keep"
+    return tagsDown ? "withhold" : o.waiting ? "keep" : "cold start"
   }
   const first = runs[0]
   const last = runs[runs.length - 1]
@@ -84,7 +86,7 @@ export function nextStep(runs: readonly RunTallies[], o: { keepQueue: boolean; t
   // Re-running seeds whose lookups all failed can only fail the same way: straight on to the cold start.
   if (runs.length === 1 && !allFailed(first)) return "soften"
   if (o.keepQueue && (failuresExplain(first) || failuresExplain(last))) return "withhold"
-  if (o.keepQueue && (someFailed(first) || someFailed(last))) return "keep"
+  if (o.keepQueue && o.waiting && (someFailed(first) || someFailed(last))) return "keep"
   return "cold start"
 }
 

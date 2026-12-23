@@ -6,6 +6,8 @@ export interface RecommendationInput {
   popularityCurve: number // from users.fame_level via fameToEngine — base `k` of k^popularity scoring
   /** The build replaces a queue the user has: during an outage it must not swap it for a cold-start Feed (#349). */
   keepQueue?: boolean
+  /** Unrated cards are waiting in that queue (`FeedQueue.hasWaiting`): only then does a lesser failure keep it unchanged. */
+  cardsWaiting?: boolean
   undergroundMode?: boolean // fame_level 0: hard pop<=50 cap + discoveryScore penalty
 }
 
@@ -50,6 +52,8 @@ export interface BuildResult {
   requeued?: number
   /** Nothing came back because Last.fm or iTunes is down, not because nothing fits. */
   sourceDown?: boolean
+  /** The build verdict's "keep": some lookups failed, so the queue with unrated cards waiting stayed as it was (no outage). */
+  kept?: boolean
   /**
    * True when background work remains (the tier-2 + secondary confirm/write
    * pass); false only when the pipeline failed early (empty pool).

@@ -10,7 +10,8 @@ const keptOut = (over: Partial<RunTallies> = {}) => empty({ picked: 0, previews:
 /** Every starting artist's similar-artists lookup failed: the run stopped before looking names up. */
 const seedsDown = (over: Partial<RunTallies> = {}): RunTallies => ({ ...NO_TALLIES, seeds: 3, seedsFailed: 3, ...over })
 const cold = (over: Partial<RunTallies> = {}) => empty({ coldStart: true, ...over })
-const step = (runs: RunTallies[], keepQueue = false) => nextStep(runs, { keepQueue })
+/** `waiting`: unrated cards are waiting in the queue to keep (a list of only rated cards has none). */
+const step = (runs: RunTallies[], keepQueue = false, waiting = keepQueue) => nextStep(runs, { keepQueue, waiting })
 
 describe("nextStep: the soften cascade", () => {
   it("a run that wrote or re-queued is never an outage, whatever failed on the way (a replacing build has set the old queue aside)", () => {
@@ -116,6 +117,11 @@ describe("nextStep: a queue to keep (#349)", () => {
       expect([why, step([run, run], false)]).toEqual([why, "cold start"])
       expect([why, isOutage(step([run, run], true))]).toEqual([why, false])
     }
+    // A queue with no unrated card waiting (every listed card rated) is not kept unchanged: the cold start runs.
+    for (const [why, run] of blips) expect([why, step([run, run], true, false)]).toEqual([why, "cold start"])
+    // Failures that explain the empty run still withhold it, as an outage (the weekly job tries again).
+    expect(step([seedsDown(), cold()], true, false)).toBe("outage")
+    expect(step([empty(), keptOut({ found: 0, lookupsFailed: 15, lookups: 30 })], true, false)).toBe("withhold")
     // No failure at all: an ordinary empty build, so the cold start runs over the queue as before.
     expect(step([keptOut(), keptOut()], true)).toBe("cold start")
   })
@@ -123,7 +129,8 @@ describe("nextStep: a queue to keep (#349)", () => {
   it("no starting artists: every genre tag failing withholds the cold start over a queue to keep; some failing keeps the queue", () => {
     expect(nextStep([], { keepQueue: true, tags: { asked: 2, failed: 2 } })).toBe("withhold")
     expect(nextStep([], { keepQueue: false, tags: { asked: 2, failed: 2 } })).toBe("cold start")
-    expect(nextStep([], { keepQueue: true, tags: { asked: 2, failed: 1 } })).toBe("keep")
+    expect(nextStep([], { keepQueue: true, waiting: true, tags: { asked: 2, failed: 1 } })).toBe("keep")
+    expect(nextStep([], { keepQueue: true, waiting: false, tags: { asked: 2, failed: 1 } })).toBe("cold start")
     expect(nextStep([], { keepQueue: false, tags: { asked: 2, failed: 1 } })).toBe("cold start")
     expect(nextStep([], { keepQueue: true, tags: { asked: 0, failed: 0 } })).toBe("cold start")
     expect(nextStep([], { keepQueue: true })).toBe("cold start")

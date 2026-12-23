@@ -671,6 +671,8 @@ export interface SoftenDeps {
   coldStartSeeds: () => string[]
   /** A queue is there that this build would replace: an outage must not swap it for a cold-start Feed (#349). */
   keepQueue?: boolean
+  /** Unrated cards are waiting in it: a lesser failure keeps it unchanged rather than run the cold start. */
+  waiting?: boolean
 }
 
 /**
@@ -705,7 +707,7 @@ export async function runWithSoftening(
   const originalPlayThreshold = baseOpts.playThreshold
 
   for (;;) {
-    const step = nextStep(runs.map((r) => r.tallies), { keepQueue: !!deps.keepQueue })
+    const step = nextStep(runs.map((r) => r.tallies), { keepQueue: !!deps.keepQueue, waiting: deps.waiting })
     const last = runs[runs.length - 1]
     if (step === 'done' || step === 'outage') {
       if (step === 'outage') console.error(`[engine] source_down userId=${baseOpts.userId} runs=${runs.length} tallies=${JSON.stringify(last.tallies)}`)
@@ -715,7 +717,7 @@ export async function runWithSoftening(
     if (step === 'withhold' || step === 'keep') {
       // Lookups failed: a cold-start Feed would replace their queue with strangers. An outage only for "withhold".
       console.error(`[engine] cold_start_${step === 'keep' ? 'kept_queue' : 'withheld'} userId=${baseOpts.userId} tallies=${JSON.stringify(runs.map((r) => r.tallies))}`)
-      return composeResult(runs[0], runs, isOutage(step))
+      return { ...composeResult(runs[0], runs, isOutage(step)), ...(step === 'keep' ? { kept: true } : {}) }
     }
     if (step === 'soften') {
       console.log(`[engine] soften_play_threshold userId=${baseOpts.userId} from=${originalPlayThreshold} to=${originalPlayThreshold + 5}`)
@@ -781,15 +783,16 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
       run: runPipeline,
       coldStartSeeds: () => curatedArtists(start.passed),
       keepQueue: input.keepQueue,
+      waiting: input.cardsWaiting,
     }))
   }
 
-  const noStart = nextStep([], { keepQueue: !!input.keepQueue, tags: start.tags })
+  const noStart = nextStep([], { keepQueue: !!input.keepQueue, waiting: input.cardsWaiting, tags: start.tags })
   if (noStart !== 'cold start') {
     // Last.fm failed genre tags and nothing else seeds: a generic cold-start Feed would replace the queue they have (#352, #349).
     console.error(`[engine] FAIL tags_down userId=${userId} genres=${start.genres.length} failed=${start.tags.failed}/${start.tags.asked}`)
     const none: PipelineRun = { tallies: NO_TALLIES, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs: 0 } }
-    return withGather(composeResult(none, [none], isOutage(noStart)))
+    return withGather({ ...composeResult(none, [none], isOutage(noStart)), ...(noStart === 'keep' ? { kept: true } : {}) })
   }
 
   console.log(`[engine] cold_start userId=${userId}`)

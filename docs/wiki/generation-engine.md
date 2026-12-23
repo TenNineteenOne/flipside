@@ -83,10 +83,13 @@ far pool (step 10; always on).
    run stopped at failed. It answers
    `sourceDown` and the old queue stays (the route answers 503, the weekly job answers "down" and releases its claim).
    A lesser failure over a queue to keep (one blip, or 40% of the lookups failing while the rest were known or kept out,
-   or some genre tags failing) is the verdict's "keep": the cold start is not run either, because the lookups that
-   failed could have held the picks and a generic Feed must not replace a good queue, but it is no outage (the route
-   answers 200 with count 0, which the Feed shows as "No new artists found" over the cards it has; the weekly job is
-   done for the week). So a single blip never answers 503, and a partial outage never swaps a queue for strangers.
+   or some genre tags failing) is the verdict's "keep", when unrated cards are waiting in that queue
+   (`RecommendationInput.cardsWaiting`, from `FeedQueue.hasWaiting`: a listed card not rated or dismissed, or a live
+   waiting row; a failed read counts as yes): the cold start is not run either, because the lookups that failed could
+   have held the picks and a generic Feed must not replace a good queue, but it is no outage (the route answers 200
+   with count 0 and `X-Feed-Kept: true`, which the Feed shows as "Couldn't reach the music source for new artists. Your
+   Feed is unchanged." over the cards it has; the weekly job is done for the week). A queue of only rated cards has
+   nothing to keep unchanged, so the cold start runs. So a single blip never answers 503, and a partial outage never swaps a queue for strangers.
    An empty build with no failure at all still falls back to the cold start.
    Someone with nothing queued, and every "append" build, still gets the cold-start Feed. Only a lookup that threw
    (`ResolveResult.lookupFail`) can say "Last.fm is down", and only when nothing was found and at least half the

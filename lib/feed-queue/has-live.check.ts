@@ -50,3 +50,39 @@ describe("FeedQueue.hasLive", () => {
     expect(await has(u)).toBe(true)
   })
 })
+
+const waiting = (u: U) => new FeedQueue(countingClient(), u.id).hasWaiting()
+
+describe("FeedQueue.hasWaiting: an unrated card the Feed shows (a kept queue is worth keeping unchanged)", () => {
+  it("nothing queued: no; a live waiting row: yes; one rated or dismissed: no", async () => {
+    expect(await waiting(await newUser())).toBe(false)
+    const u = await newUser()
+    await seedRows(u, [{ key: "w", expires: 5 }])
+    expect(await waiting(u)).toBe(true)
+    await admin.from("recommendation_cache").update({ skip_at: new Date().toISOString() }).eq("user_id", u.id)
+    expect(await waiting(u)).toBe(false)
+    const r = await newUser()
+    await seedRows(r, [{ key: "r", seen: -1 }])
+    expect(await waiting(r)).toBe(false)
+  })
+
+  it("a list of only rated cards: no (hasLive says yes); a listed unrated card, expired or not: yes", async () => {
+    const u = await newUser()
+    await seedRows(u, [{ key: "a", created: -2, seen: -1 }, { key: "b", created: -2, seen: -1 }])
+    await list(u, ["a", "b"])
+    expect([await has(u), await waiting(u)]).toEqual([true, false])
+    const e = await newUser()
+    await seedRows(e, [{ key: "a", created: -5, seen: -1 }, { key: "l", created: -5, expires: -1 }])
+    await list(e, ["a", "l"])
+    expect(await waiting(e)).toBe(true)
+  })
+
+  it("a failed read counts as yes, whichever read fails", async () => {
+    const u = await newUser()
+    kit.failing({ table: "users", method: "GET" })
+    expect(await waiting(u)).toBe(true)
+    kit.reset()
+    kit.failing({ table: "recommendation_cache", method: "GET" })
+    expect(await waiting(u)).toBe(true)
+  })
+})

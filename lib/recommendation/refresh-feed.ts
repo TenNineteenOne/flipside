@@ -41,8 +41,8 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
   const queue = new FeedQueue(supabase, user.id)
   const genStart = Date.now()
   // A replacing build in an outage must not swap a queue they have for a cold-start Feed (#349).
-  const keepQueue = mode !== "append" && (await queue.hasLive())
-  const build = await buildRecommendations({ userId: user.id, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode, keepQueue })
+  const [keepQueue, cardsWaiting] = mode === "append" ? [false, false] : await Promise.all([queue.hasLive(), queue.hasWaiting()])
+  const build = await buildRecommendations({ userId: user.id, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode, keepQueue, cardsWaiting })
   // Only if this build wrote or re-queued something, so a failed or empty build never leaves the user with nothing.
   const replacement = await queue.replacing(mode, genStart, build.count > 0 || (build.requeued ?? 0) > 0)
   return {
