@@ -93,6 +93,28 @@ describe("outbound call — gate", () => {
   })
 })
 
+describe("outbound call — a caller that gives up while queued", () => {
+  it("is neither sent nor counted, and leaves its token to the next caller", async () => {
+    vi.useFakeTimers()
+    const count = vi.fn()
+    const out = createOutbound({ maxConcurrency: 5, bucket: { capacity: 1, ratePerSec: 1 }, count })
+    await out.run(async () => {}) // the burst is spent
+    const stop = new AbortController()
+    const fn = vi.fn(async () => "sent")
+    const gaveUp = out.run(fn, { signal: stop.signal }).catch((e: Error) => e.message)
+    setTimeout(() => stop.abort(new Error("gave up")), 500)
+    let nextAt = 0
+    const next = out.run(async () => { nextAt = Date.now() })
+    const t0 = Date.now()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await gaveUp).toBe("gave up")
+    await next
+    expect(fn).not.toHaveBeenCalled()
+    expect(count).toHaveBeenCalledTimes(2) // the first call and `next`
+    expect(nextAt - t0).toBeLessThanOrEqual(1000) // the token the quitter waited for
+  })
+})
+
 describe("outbound call — breaker, counter, gate-only", () => {
   function source() {
     let t = 0

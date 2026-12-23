@@ -58,6 +58,8 @@ export interface RunOptions<T> {
   gateOnly?: boolean
   /** The answer while the breaker is open (no request is made). */
   ifOpen?: () => T
+  /** Once aborted, a call still waiting for its turn leaves the queue with the abort reason: not sent, not counted, no token taken. */
+  signal?: AbortSignal
 }
 
 export interface Outbound {
@@ -66,7 +68,7 @@ export interface Outbound {
 
 /** What a gate-only user (no breaker report) needs; every `Outbound` is one. */
 export interface Gate {
-  run<T>(fn: () => Promise<T>): Promise<T>
+  run<T>(fn: () => Promise<T>, opts?: { signal?: AbortSignal }): Promise<T>
 }
 
 /** Pure token bucket: tokens refill continuously at `ratePerSec` up to `capacity`. */
@@ -114,14 +116,14 @@ export function createOutbound(opts: OutboundOptions): Outbound {
 
   // Tokens are taken one acquirer at a time, FIFO, so waiters don't race for a single token.
   let tokenTail: Promise<void> = Promise.resolve()
-  async function acquireToken(): Promise<void> {
+  async function acquireToken(signal?: AbortSignal): Promise<void> {
     if (!bucket) return
     const prior = tokenTail
     let done!: () => void
     tokenTail = new Promise<void>((resolve) => (done = resolve))
     await prior
     try {
-      while (!bucket.tryConsume()) await sleep(bucket.msUntilNext())
+      while (!signal?.aborted && !bucket.tryConsume()) await sleep(bucket.msUntilNext())
     } finally {
       done()
     }
@@ -194,11 +196,14 @@ export function createOutbound(opts: OutboundOptions): Outbound {
         if (!runOpts.ifOpen) throw new Error("outbound breaker open")
         return runOpts.ifOpen()
       }
-      await acquireToken()
+      const { signal } = runOpts
+      await acquireToken(signal)
+      signal?.throwIfAborted()
       await awaitLooseSpacing()
       await acquireSlot()
       try {
         await awaitSpacing()
+        signal?.throwIfAborted() // gave up while waiting for a slot: its token is spent, but nothing is sent or counted
         if (!runOpts.gateOnly) opts.count?.()
         return await fn(guarded ? breakerReport : noReport)
       } finally {
