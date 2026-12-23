@@ -93,6 +93,8 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
   // This poller run is a wait (a Regenerate whose new list wasn't there yet: the old cards wait on screen for it).
   // Every run (re)sets it, so it never outlives its poller.
   let replacing = false
+  /** Poller runs started: a look-again whose read outlived its run (a newer Regenerate) is dropped. */
+  let runs = 0
   function append(fresh: A[]) {
     const replace = replacing
     replacing = false
@@ -142,6 +144,7 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
    * found nothing new.
    */
   function poll(next: { ids?: string[]; target?: number; replace?: boolean; onIdle?: () => void } = {}) {
+    runs++
     if (next.ids) seen = new Set(next.ids)
     replacing = next.replace ?? false
     target = next.target ?? FEED_SIZE
@@ -163,8 +166,9 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
    * from the unrated cards on screen is the new Feed; else say so, rather than leave silence.
    */
   async function lookAgain(p: RegeneratePorts<A>) {
+    const run = runs
     const again = await readList()
-    if (!alive) return
+    if (!alive || run !== runs) return
     const rated = o.rated()
     const unrated = new Set(cards.filter((a) => !rated.has(a.id)).map((a) => a.id))
     const list = again?.list ?? []

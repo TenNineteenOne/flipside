@@ -240,6 +240,26 @@ describe("Regenerate", () => {
     expect(some.shown()).toBe("r1,n1")
   })
 
+  it("a look-again still reading when a newer Regenerate swaps is dropped: the newer list stays", async () => {
+    const answer = (ids: string[]) => new Response(JSON.stringify({ recommendations: ids.map(card) }))
+    const f = regenFeed([["o1", "o2", "o3"]])
+    await f.run(DROPPED)
+    await f.ticks(7)
+    let release!: () => void
+    f.fetchImpl
+      .mockImplementationOnce(async () => answer(["o1", "o2", "o3"])) // the 8th idle poll
+      .mockImplementationOnce(() => new Promise<Response>((r) => { release = () => r(answer(["x1"])) })) // look again
+    await f.ticks(1)
+    expect(f.fetchImpl).toHaveBeenCalledTimes(10)
+    f.fetchImpl.mockImplementationOnce(async () => answer(["n1", "n2"]))
+    await f.list.regenerate("only", { ...f.ports, requestMore: async () => READY })
+    expect(f.shown()).toBe("n1,n2")
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(f.shown()).toBe("n1,n2")
+    expect(f.calls).toEqual(["refresh", "swapped n1,n2", "refresh"])
+  })
+
   it("a lost request's wait superseded by a top-up: its look-again never runs", async () => {
     const f = regenFeed([["o1", "o2", "o3"]])
     await f.run(DROPPED)
