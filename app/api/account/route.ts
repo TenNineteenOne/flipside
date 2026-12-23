@@ -3,7 +3,7 @@ import { signedOutCookie } from "@/lib/auth-sign-out"
 import { createServiceClient } from "@/lib/supabase/server"
 import { apiError } from "@/lib/errors"
 import { clearPlaylist } from "@/lib/playlist/assemble"
-import { claimTurn } from "@/lib/playlist/lock"
+import { claimTurn, type PlaylistTurn } from "@/lib/playlist/lock"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 import { runClock } from "@/lib/run-clock"
@@ -21,10 +21,11 @@ export const DELETE = withAuthedCsrfRoute(async ({ userId, request }): Promise<R
 
   // Wait for a running playlist update, so its songs can't land after the clear. One that outlives the wait is not
   // stopped: shortcut: a run over 60 s can still refill the playlist, when updates can end sooner than a minute and a half.
-  let locked = false
+  let turn: PlaylistTurn | undefined
   const configured = isPlaylistConfigured()
   if (configured) {
-    locked = (await claimTurn(supabase, userId)) === "claimed"
+    const claimed = await claimTurn(supabase, userId, { wait: true })
+    if (typeof claimed !== "string") turn = claimed
     // needs the row we are about to delete; Spotify retries and waits can run long, and the account must go
     await withinBudget(clearPlaylist(supabase, userId), Math.max(0, Math.min(CLEAR_MS, clock.by(DELETE_MS) - Date.now())))
   }
@@ -37,7 +38,8 @@ export const DELETE = withAuthedCsrfRoute(async ({ userId, request }): Promise<R
   if (error) {
     console.error("[account/delete] failed:", error.message)
     // They stay and can update. The playlist was just emptied, so it no longer matches the Feed it was made from.
-    if (configured) await supabase.from("users").update({ playlist_artist_ids: null, ...(locked && { playlist_requested_at: null }) }).eq("id", userId)
+    if (configured) await supabase.from("users").update({ playlist_artist_ids: null }).eq("id", userId)
+    await turn?.release("done")
     return apiError("Failed to delete account", 500)
   }
 

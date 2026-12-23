@@ -1,7 +1,7 @@
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 import { apiError, apiUnauthorized } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
-import { backoffStamp, claimTurn } from "@/lib/playlist/lock"
+import { claimTurn, type TurnOutcome } from "@/lib/playlist/lock"
 import { DAILY_UPDATES, easternDay, updatesLeft, updatesUsed } from "@/lib/playlist/limit"
 import { playlistUrl } from "@/lib/playlist/state"
 import { FeedQueue, listChangedSince } from "@/lib/feed-queue"
@@ -19,10 +19,11 @@ const FAILURES = {
 
 export const POST = withAuthedCsrfRoute(async ({ userId, supabase }) => {
   if (!isPlaylistConfigured()) return apiError("Spotify playlists are not set up", 503)
-  const turn = await claimTurn(supabase, userId)
+  const turn = await claimTurn(supabase, userId, { wait: true })
   if (turn === "gone") return apiUnauthorized() // deleted on another device: the client signs out
   if (turn === "busy") return apiError("Your playlist can't update right now. Try again in a few minutes.", 429)
-  let backOff = false
+  // A failure the person sees is theirs to retry: "done" frees the button and keeps their place in the weekly queue.
+  let outcome: TurnOutcome = "done"
   try {
     const { data: user, error } = await supabase
       .from("users")
@@ -48,7 +49,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, supabase }) => {
 
     const result = await assemblePlaylist(supabase, userId, feed)
     if (!result.ok) {
-      backOff = result.reason === "busy"
+      if (result.reason === "busy") outcome = "back off" // Spotify asked us to: the button must not hammer it
       const [status, message] = FAILURES[result.reason]
       return apiError(message, status)
     }
@@ -62,9 +63,6 @@ export const POST = withAuthedCsrfRoute(async ({ userId, supabase }) => {
     console.error(`[playlist/send] failed err="${err instanceof Error ? err.message : err}"`)
     return apiError(FAILURES.failed[1], FAILURES.failed[0])
   } finally {
-    // Spotify asked us to back off: keep the lock for the rest of LOCK_MS, dated so that nobody waits for it.
-    const stamp = backOff ? backoffStamp() : null
-    const { error } = await supabase.from("users").update({ playlist_requested_at: stamp }).eq("id", userId)
-    if (error) console.error(`[playlist/send] lock release failed err="${error.message}"`)
+    await turn.release(outcome)
   }
 })

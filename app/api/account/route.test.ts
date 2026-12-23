@@ -8,7 +8,7 @@ vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" }
 vi.mock("@/lib/spotify/owner", () => ({ isPlaylistConfigured: () => true }))
 /** How long the wait for a running playlist update takes. */
 const waitMs = { value: 0 }
-vi.mock("@/lib/playlist/lock", () => ({ claimTurn: async () => (await new Promise((r) => setTimeout(r, waitMs.value)), "claimed") }))
+vi.mock("@/lib/playlist/lock", () => ({ claimTurn: async () => (await new Promise((r) => setTimeout(r, waitMs.value)), { keepAlive: async () => true, release: async () => {} }) }))
 /** A clear that never ends (Spotify retrying). */
 vi.mock("@/lib/playlist/assemble", () => ({ clearPlaylist: () => new Promise(() => {}) }))
 

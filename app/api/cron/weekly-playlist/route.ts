@@ -1,9 +1,8 @@
 import { withCronRoute, type ServiceClient } from "@/lib/api/with-authed-route"
-import { claimCooldown } from "@/lib/cooldown"
 import { apiError } from "@/lib/errors"
 import { assemblePlaylist } from "@/lib/playlist/assemble"
 import { MAX_SEARCH_MS } from "@/lib/playlist/match"
-import { backoffStamp, freedStamp, LOCK_MS } from "@/lib/playlist/lock"
+import { claimTurn } from "@/lib/playlist/lock"
 import { latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
 import { withinBudget } from "@/lib/within-budget"
 import { runClock } from "@/lib/run-clock"
@@ -91,7 +90,8 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
   const share = shareOf(due.length, new Date(started), THURSDAY, LAST_HOUR)
   for (const user of due.slice(0, share)) {
     if (clock.past(START_MS)) break
-    if ((await claimCooldown(supabase, user.id, "playlist_requested_at", LOCK_MS)) === "cooling") continue
+    const turn = await claimTurn(supabase, user.id, { wait: false })
+    if (typeof turn === "string") continue // someone's update is running
     try {
       await topUpFeed(supabase, user.id, user.fame_level, clock.by(AFTER_TOPUP_MS))
     } catch (err) {
@@ -101,33 +101,27 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
     const feed = await new FeedQueue(supabase, user.id).load().catch(() => null)
     if (!feed || (user.flipside_playlist_id && feed.cards.length < MIN_FRESH_CARDS)) {
       failed.thin_feed = (failed.thin_feed ?? 0) + 1
-      await supabase.from("users").update({ playlist_requested_at: freedStamp() }).eq("id", user.id)
+      await turn.release("failed")
       continue
     }
-    // The top-up may have run long: the lock must be younger than lib/playlist/lock RUN_MS for the whole playlist step, or a
-    // deleted account would see it as stale (#349).
-    const { error: restampErr } = await supabase.from("users").update({ playlist_requested_at: new Date().toISOString() }).eq("id", user.id)
-    if (restampErr) {
-      // Without a fresh stamp an account delete could see the lock as stale while the playlist is built: leave this user for tomorrow.
-      console.error(`[weekly-playlist] restamp failed err="${restampErr.message}"`)
+    // The top-up may have run long: the lock must stay fresh for the whole playlist step, or a deleted account would
+    // see it as stale (#349). Without a fresh stamp, leave this user for tomorrow.
+    if (!(await turn.keepAlive())) {
       failed.restamp = (failed.restamp ?? 0) + 1
-      await supabase.from("users").update({ playlist_requested_at: freedStamp() }).eq("id", user.id)
+      await turn.release("failed")
       continue
     }
     const result = await assemblePlaylist(supabase, user.id, feed)
     if (result.ok) {
       updated++
-      // Only after success: the stamp is what puts a failing user last in the queue.
-      await supabase.from("users").update({ playlist_requested_at: null }).eq("id", user.id)
+      await turn.release("done")
     } else {
       failed[result.reason] = (failed[result.reason] ?? 0) + 1
       if (result.reason === "grant" || result.reason === "busy") {
-        // The same for everyone. The lock stays for 10 minutes (the button must not hammer Spotify), dated so nobody waits for it.
-        await supabase.from("users").update({ playlist_requested_at: backoffStamp() }).eq("id", user.id)
+        await turn.release("back off") // the same for everyone: stop here
         break
       }
-      // The button works again at once; the old stamp still sorts this user behind those never tried.
-      await supabase.from("users").update({ playlist_requested_at: freedStamp() }).eq("id", user.id)
+      await turn.release("failed")
     }
   }
   console.log(`[weekly-playlist] due=${due.length} updated=${updated} failed=${JSON.stringify(failed)}`)
