@@ -40,8 +40,8 @@ describe("POST /api/recommendations/generate", () => {
     const kept = await call("?replace=true")
     // The set-aside deadline: 30 s before maxDuration, so a late Regenerate never strands the old queue.
     const settleBy = buildFeed.mock.calls[0][3] as number
-    expect(settleBy - t0).toBeGreaterThan(260_000)
-    expect(settleBy - t0).toBeLessThanOrEqual(270_000)
+    expect(settleBy).toBeGreaterThanOrEqual(t0 + 270_000)
+    expect(settleBy).toBeLessThanOrEqual(Date.now() + 270_000)
     expect([kept.status, kept.headers.get("X-Feed-Kept")]).toEqual([200, "true"])
     // Not pending: the client shows "Your Feed is unchanged" at once instead of waiting for cards (and a playlist update).
     expect(await kept.json()).toMatchObject({ count: 0, pending: false })
