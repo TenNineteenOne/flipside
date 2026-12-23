@@ -9,7 +9,7 @@
 // feedback / seen_at / skip_at mirror rpc_record_feedback_v2 (migration 0036).
 //
 // Previews and artwork come from the fake iTunes (FV_FAKE_URL; the real answers recorded in fakes/recorded/itunes.json
-// by fakes/record.mjs, which records every name below) and are cached in ~/.cache/flipside-verify/itunes-cache.json.
+// by fakes/record.mjs, which records every name below) and are written to ~/.cache/flipside-verify/itunes-cache.json for the journeys to read. An older entry there is never used as an answer, so every machine seeds the same.
 // An artist the fake cannot answer for is seeded without tracks and reported; the Feed drops cards without a
 // playable preview, exactly as in production. Nothing here reaches the internet.
 const crypto = require("node:crypto")
@@ -37,7 +37,6 @@ const HISTORY_FILLER = 55 // seen-only rows named "Verify Filler NN", older than
 const SAVED = ["Low", "Radiohead", "Slowdive"] // Radiohead + Slowdive are also unrated Feed cards
 
 async function itunes(name, cache) {
-  if (cache[name]) return cache[name]
   const fake = process.env.FV_FAKE_URL
   if (!fake) throw new Error("FV_FAKE_URL is not set: seed answers previews from the fake iTunes (fv seed sets it)")
   try {

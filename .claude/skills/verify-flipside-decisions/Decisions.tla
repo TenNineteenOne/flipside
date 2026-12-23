@@ -102,6 +102,7 @@ RestoreSteps(cur, prev, kept) ==
                            ELSE IF kept \/ Variant = "undoLeavesSeen" THEN <<"delFeedback">>
                            ELSE <<"delFeedback", "delDismiss">>)
   ELSE IF cur = "skip" THEN <<Post(prev)>>   \* over a Dismiss: skip stays under the row (artist-signals.ts `plan`, 2026-12)
+  \* Over-approximation (F10): the code sends nothing when the row on record equals the one before the last Like (`rowBefore`); the model does not track it.
   ELSE IF prev = "skip" /\ cur # "U" THEN <<"delFeedback">>
   ELSE <<Post(prev)>>
 \* The second request of thumbs -> no verdict is best-effort: its failure is swallowed.

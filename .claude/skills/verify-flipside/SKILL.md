@@ -208,7 +208,7 @@ every failed attempt too. `.next/` stays (see "Cost" above).
 | `scripts/journeys.py` | `python3 journeys.py list \| <name>... \| all` | scripted journeys with DB checks |
 | `scripts/feed_shots.py` | `python3 feed_shots.py take`, then `compare <commit> <commit>` | screenshots and timings of the Feed on two commits, outside the repo |
 | `scripts/fvdrive.py` | `from fvdrive import Run, PHONE, DESKTOP` | Playwright helper (see its docstring) |
-| `scripts/seed.cjs` | via `fv seed <username> [feed\|history\|saved\|all]` | seeds a user's queue, history, saves; previews from the fake iTunes, cached |
+| `scripts/seed.cjs` | via `fv seed <username> [feed\|history\|saved\|all]` | seeds a user's queue, history, saves; previews from the fake iTunes (always asked; itunes-cache.json is output only) |
 | `scripts/pg.cjs` | via `fv sql -c "..."` / `fv sql -f file.sql` | SQL client (there is no psql) |
 | `scripts/bootstrap.sql` | applied by launch | Supabase stand-ins: roles, `auth.uid()`, default grants |
 | `scripts/rest-proxy.mjs`, `scripts/tls-proxy.mjs` | started by launch | the `/rest/v1` and HTTPS proxies |

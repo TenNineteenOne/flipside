@@ -2,7 +2,6 @@
 // must come out as the honest failure, not as "no results" and not as a hang. Runs the real fake-services.mjs
 // on a free port and sends the adapters' fetches to it the way fakes/preload.mjs does.
 import { spawn, type ChildProcess } from "node:child_process"
-import { createServer } from "node:net"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest"
 
@@ -15,16 +14,18 @@ const control = (path: string, body?: unknown) =>
 const state = () => control("/__state") as Promise<{ counts: Record<string, number>; modes: Record<string, unknown> }>
 
 beforeAll(async () => {
-  const port = await new Promise<number>((res) => {
-    const s = createServer().listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => res(p)) })
+  // Port 0: the fake binds a free port itself and prints it, so nothing races for it.
+  proc = spawn("node", [fileURLToPath(new URL("./fake-services.mjs", import.meta.url)), "0"], { stdio: ["ignore", "pipe", "inherit"] })
+  const port = await new Promise<number>((res, rej) => {
+    const timer = setTimeout(() => rej(new Error("the fake did not report its port within 10 s")), 10_000)
+    proc.once("exit", (code) => rej(new Error(`the fake exited at startup (code ${code})`)))
+    proc.stdout!.on("data", (d: Buffer) => {
+      const m = /fake services on (\d+)/.exec(String(d))
+      if (m) { clearTimeout(timer); res(Number(m[1])) }
+    })
   })
   fake = `http://127.0.0.1:${port}`
-  proc = spawn("node", [fileURLToPath(new URL("./fake-services.mjs", import.meta.url)), String(port)], { stdio: "ignore" })
-  for (let i = 0; i < 50; i++) {
-    if (await realFetch(fake + "/__state").then((r) => r.ok, () => false)) break
-    await new Promise((r) => setTimeout(r, 100))
-  }
-})
+}, 15_000)
 afterAll(() => { proc.kill() })
 
 // Same rewrite as fakes/preload.mjs.

@@ -1,5 +1,5 @@
 // A local stand-in for Last.fm, stats.fm, iTunes and Deezer, for the verify stack only.
-//   node fake-services.mjs <port>
+//   node fake-services.mjs <port>   (0 = any free port; the first line printed names it)
 // iTunes and Deezer answer from real recordings (recorded/*.json, made by record.mjs). Last.fm and stats.fm
 // answer in the real response shapes from the hand-made world in world.mjs. Anything it cannot answer is
 // refused with HTTP 599 and listed at GET /__unknown, so a request outside the recorded world is never
@@ -166,4 +166,4 @@ createServer((req, res) => {
     if (service === "itunes") return itunesAnswer(target, res)
     return deezerAnswer(target, res)
   }, LATENCY[service] + (modes.delay[service] ?? 0))
-}).listen(port, "127.0.0.1", () => console.log(`fake services on ${port}`))
+}).listen(port, "127.0.0.1", function () { console.log(`fake services on ${this.address().port}`) }) // port 0: the OS picks one, and this line says which
