@@ -8,6 +8,7 @@ import { withinBudget } from "@/lib/within-budget"
 import { runClock } from "@/lib/run-clock"
 import { buildFeed, stopWhenBack } from "@/lib/recommendation/refresh-feed"
 import { FeedQueue, MIN_FRESH_CARDS, type Feed } from "@/lib/feed-queue"
+import { inChunks } from "@/lib/supabase/list-read"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 
 export const maxDuration = 300
@@ -85,8 +86,8 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
   const isDue = (u: NonNullable<typeof data>[number]) => !u.flipside_playlist_id || changed.has(u.id)
   const due = (data ?? []).filter(isDue)
   const current = (data ?? []).filter((u) => !isDue(u)).map((u) => u.id)
-  for (let i = 0; i < current.length; i += 100) { // the ids go in the URL
-    const { error: checkErr } = await supabase.from("users").update({ weekly_playlist_checked_at: new Date(started).toISOString() }).in("id", current.slice(i, i + 100))
+  for (const list of inChunks(current)) { // the ids go in the URL
+    const { error: checkErr } = await supabase.from("users").update({ weekly_playlist_checked_at: new Date(started).toISOString() }).filter("id", "in", list)
     if (checkErr) console.error(`[weekly-playlist] check write failed err="${checkErr.message}"`)
   }
 
