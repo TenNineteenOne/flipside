@@ -1,4 +1,5 @@
 # What the model check is expected to say at the sync commit (see SKILL.md).
+# Re-run 2026-12-23: the model half reports exactly these rows. The conformance and replay half cannot run (SKILL.md, "State on 2026-12-23"), so "broken" here means broken in the model, not confirmed on today's code.
 # config        rule                      result   variant (default: code)
 solo            NoQueuedVerdict           broken
 solo            UndoRestores              broken

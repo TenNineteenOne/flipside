@@ -15,6 +15,8 @@ One artist's state for one user is spread over three tables (`feedback`, `recomm
 
 About 50 seconds. It needs `mise` on PATH (it installs a pinned TLC and Java through it the first time) and `npm` (it installs a pinned `embedded-postgres` into `~/.cache/flipside-formal/` the first time; it starts a throwaway Postgres on port 54611 and stops it when done). It writes nothing in the repo. To check another copy of the repo, pass its root: `check.sh /path/to/copy`.
 
+**State on 2026-12-23 (main 019150c): the check exits 1.** Part 1 (the model) matches `expected.txt` row for row: the findings below still show as `broken`. Parts 2 and 3 do not run: 24 of 27 tests stop with `createArtistFeedback is not a function`, because `lib/client/artist-signals.ts` now exports `createArtistSignals` (ratings and saves in one controller, #288) and the harness (`harness/world.ts`, `conformance.check.ts`, `replay.check.ts`) still calls `createArtistFeedback`, `createArtistSaves`, `markSeen`, `removeSignal` and `dismiss`, and asserts source lines of `handleUndo` and the Feed's Save that have moved. The model is not read from the code, so its result says nothing about the real code until the harness is ported: which of F2 to F11 still happen on main is **not known**. Port the harness to `createArtistSignals` (`setSignal`, `restore`, `toggleSave`, `returnToFeed`, `verdicts`, `saved`), then re-read the coverage table below against the code.
+
 It does three things and exits 0 only if all three match what is recorded:
 
 1. **Model.** TLC checks each rule of `Decisions.tla` in each config and compares with `expected.txt`.
@@ -36,7 +38,7 @@ It does three things and exits 0 only if all three match what is recorded:
 
 "Settled" means: nothing of that tab in flight, all its requests succeeded, and no other tab has written since it loaded.
 
-## Known findings (all replayed against the real code)
+## Known findings (replayed against the real code until the harness broke; see the state note above)
 
 These are recorded as `broken` in `expected.txt`. They are product decisions waiting for the owner, not noise: do not "fix" the model to hide them.
 
