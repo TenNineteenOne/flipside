@@ -94,4 +94,31 @@ describe("the stats.fm gate", () => {
       vi.useRealTimers()
     }
   })
+
+  it("a slow answer is not cut short: page 0, the windows and a sent later page at 7 s each still land", async () => {
+    vi.useFakeTimers()
+    try {
+      const full = Array.from({ length: 500 }, (_, i) => item(`A${i}`, 1000))
+      const run = async (slow: (url: string) => boolean) => {
+        const urls: string[] = []
+        const f = (async (input: RequestInfo | URL) => {
+          const url = String(input)
+          urls.push(url)
+          if (slow(url)) await new Promise((r) => setTimeout(r, 7_000))
+          return json({ items: url.includes("range=lifetime") ? full : [item("A0", 20)] })
+        }) as unknown as typeof fetch
+        const read = fetchStatsFmPlays("me", { fetch: f, limiter: createOutbound(STATSFM_GATE) })
+        await vi.advanceTimersByTimeAsync(20_000)
+        const plays = await read
+        return { plays, lifetime: urls.filter((u) => u.includes("range=lifetime")).length, all: urls.length }
+      }
+      // Everything at 7 s: page 0 lands (past 4 s, so no later batch), and each window on its first try.
+      expect(await run(() => true)).toMatchObject({ lifetime: 1, all: 3, plays: expect.arrayContaining([expect.objectContaining({ name: "A0", year: 20 })]) })
+      // Page 0 at once, the later pages at 7 s: the batch sent before 4 s lands.
+      expect(await run((u) => !u.includes("offset=0&"))).toMatchObject({ lifetime: 5 })
+    } finally {
+      await vi.runAllTimersAsync()
+      vi.useRealTimers()
+    }
+  })
 })
