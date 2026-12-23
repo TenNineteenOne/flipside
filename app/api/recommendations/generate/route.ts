@@ -73,9 +73,12 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
   }
 
   // Per-user cooldown: 30 seconds between generate requests (an atomic claim on the build stamp).
-  if (!(await queue.claimBuild(30_000))) {
+  const claim = await queue.claimBuild(30_000)
+  if (!claim) {
     return apiError("Please wait before generating more recommendations", 429)
   }
+  // A build that failed gives the cooldown back: Try again is not refused over a build that is not running (#256).
+  const failed = (res: Response) => claim.release(new Date(0)).then(() => res)
 
   try {
     // Note: For the normal append path, we no longer delete the unseen cache entries.
@@ -139,7 +142,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // The build verdict's outage (lib/recommendation/build-verdict.ts). Never once something was written or re-queued:
     // a Regenerate has then already set the old queue aside, and the cards are there to show.
     if (sourceDown && recCount === 0 && !requeued) {
-      return apiError("Our music source isn't answering right now. Try again in a few minutes.", 503)
+      return failed(apiError("Our music source isn't answering right now. Try again in a few minutes.", 503))
     }
     // X-Feed-Replaced: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of
     // re-picked waiting rows). A header, not a body field: the feed-queue checks record the bodies.
@@ -147,6 +150,6 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(build.replaced), ...(build.kept && { "X-Feed-Kept": "true" }) } })
   } catch (err) {
     console.error(`[generate] fail err=${err instanceof Error ? err.message : err}`)
-    return apiError("Recommendation generation failed", 500)
+    return failed(apiError("Recommendation generation failed", 500))
   }
 })
