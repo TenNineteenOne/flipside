@@ -34,7 +34,7 @@ export const POST = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
   if (saveError) return dbError(saveError, "saves/upsert")
 
   // markSeen is independent of the challenge credit: run them together.
-  await Promise.all([
+  const settled = await Promise.allSettled([
     new FeedQueue(supabase, userId).markSeen(artistId),
     (async () => {
       if (created.length > 0) {
@@ -57,6 +57,8 @@ export const POST = withAuthedJsonRoute(async ({ userId, body: rawBody }) => {
       }
     })(),
   ])
+  // Both always finish (serverless can cut an unawaited credit off); then the first failure fails the save.
+  for (const r of settled) if (r.status === "rejected") throw r.reason
 
   // playlistId is always null: the Spotify-playlist branch was removed with the
   // dead user-token surface (#175 A1). Kept in the body for response-shape parity.
