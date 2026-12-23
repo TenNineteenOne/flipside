@@ -11,6 +11,7 @@ const engine = vi.hoisted(() => ({
   blockingWaitMs: 0,
   inputs: [] as unknown[],
   count: 5,
+  requeued: 0,
   sourceDown: false,
   /** Whether the queue holds cards. */
   live: true,
@@ -21,13 +22,13 @@ const engine = vi.hoisted(() => ({
 }))
 
 vi.mock("@/lib/recommendation/engine", () => ({
-  buildRecommendations: async (input: unknown) => (engine.inputs.push(input), vi.advanceTimersByTime(engine.blockingMs), engine.blockingWaitMs && await new Promise((r) => setTimeout(r, engine.blockingWaitMs)), { count: engine.count, sourceDown: engine.sourceDown, pending: true, metrics: {}, finish: (signal?: AbortSignal) => engine.finish!(signal) }),
+  buildRecommendations: async (input: unknown) => (engine.inputs.push(input), vi.advanceTimersByTime(engine.blockingMs), engine.blockingWaitMs && await new Promise((r) => setTimeout(r, engine.blockingWaitMs)), { count: engine.count, requeued: engine.requeued, sourceDown: engine.sourceDown, pending: true, metrics: {}, finish: (signal?: AbortSignal) => engine.finish!(signal) }),
 }))
 vi.mock("@/lib/feed-queue", () => ({
   FeedQueue: class {
     async queueState() { return { live: engine.live, waiting: engine.waiting } }
-    async replacing(mode: string) {
-      if (mode === "replace now") return { replaced: true, settle: async () => (events.push("settle"), false) }
+    async replacing(mode: string, _since: number, wrote: boolean) {
+      if (mode === "replace now") return { replaced: wrote, settle: async () => (events.push("settle"), false) }
       return { replaced: false, settle: async () => (events.push("replaceIfFull"), engine.full) }
     }
     async paint(coloursFor: (rows: unknown[]) => Promise<unknown>) { events.push("paint"); await coloursFor([]); return null }
@@ -63,6 +64,7 @@ beforeEach(() => {
   engine.waiting = true
   engine.inputs.length = 0
   engine.count = 5
+  engine.requeued = 0
   engine.sourceDown = false
   vi.useFakeTimers()
   vi.spyOn(console, "error").mockImplementation(() => {})
@@ -79,6 +81,19 @@ function slowBackground() {
       }, 20_000)
     })
 }
+
+describe("buildFeed: a Regenerate sets the old queue aside only once it wrote or re-queued cards", () => {
+  it("an empty build leaves it; one that wrote, or only re-queued, replaces it", async () => {
+    engine.finish = async () => {}
+    engine.count = 0
+    expect((await buildFeed(db, user, "replace now")).replaced).toBe(false)
+    engine.requeued = 2
+    expect((await buildFeed(db, user, "replace now")).replaced).toBe(true)
+    engine.requeued = 0
+    engine.count = 3
+    expect((await buildFeed(db, user, "replace now")).replaced).toBe(true)
+  })
+})
 
 describe("FeedBuild.finish with a budget", () => {
   it("stops the background part at the budget and settles only after it has stopped", async () => {
