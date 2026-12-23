@@ -141,17 +141,25 @@ async function upsertListened(
   for (const list of inChunks(seenIds)) {
     writes.push(() => table().update({ last_seen_at: now }).eq("user_id", userId).filter("id", "in", list))
   }
+  const raises: Write[] = []
   for (const [count, ids] of raiseIds) {
     for (const list of inChunks(ids)) {
-      writes.push(() => table().update({ play_count: count }).eq("user_id", userId).filter("id", "in", list).lt("play_count", count))
+      raises.push(() => table().update({ play_count: count }).eq("user_id", userId).filter("id", "in", list).lt("play_count", count))
     }
   }
 
-  for (let i = 0; i < writes.length; i += WRITE_CONCURRENCY) {
-    const results = await Promise.all(writes.slice(i, i + WRITE_CONCURRENCY).map((write) => write()))
-    for (const { error } of results) {
-      // Soft: the rows exist; throwing would 500 a sync whose inserts landed.
-      if (error) console.error(`${logPrefix} Batch update error:`, error.message)
+  // The raises go after every last_seen_at write: the two touch the same rows, and side by side Postgres locked
+  // them in different orders and answered "deadlock detected". Within a round no two writes share a row.
+  for (const round of [writes, raises]) {
+    for (let i = 0; i < round.length; i += WRITE_CONCURRENCY) {
+      await Promise.all(
+        round.slice(i, i + WRITE_CONCURRENCY).map(async (write) => {
+          // One more try: a deadlock or a dropped connection passes, and a lost raise stays lost until the count grows.
+          const { error } = (await write()).error ? await write() : { error: null }
+          // Soft: the rows exist; throwing would 500 a sync whose inserts landed.
+          if (error) console.error(`${logPrefix} Batch update error:`, error.message)
+        }),
+      )
     }
   }
 
