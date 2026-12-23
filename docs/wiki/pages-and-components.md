@@ -136,7 +136,7 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   action. The plan's undo records the verdict the artist had before (undecided, thumbs_up,
   thumbs_down or skip); `undoLast()` puts it back with `useArtistSignals`' `restore`
   (optimistic, queued behind any in-flight call, so a later decision still wins) and
-  reselects, only while that toast is up. Undo of a Like or Pass on an undecided card removes
+  reselects, only while that toast is up (a Regenerate swap dismisses it with the old cards). Undo of a Like or Pass on an undecided card removes
   the feedback and then clears `seen_at` (`DELETE /api/feedback`, then `DELETE /api/dismiss`),
   so the card is still in the feed after a reload; when the card was saved or un-liked in this
   tab first (`seen_at` already stamped; the signal controller's `toggleSave` sends a save after the artist's queued verdict requests and an Undo waits for its answer), it

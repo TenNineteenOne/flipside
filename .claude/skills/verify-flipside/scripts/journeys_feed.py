@@ -190,16 +190,21 @@ class F(P):
                 out[d["name"]] = state
         return out
 
-    def rebuild(self, old, shown, unrated, between=None):
+    def rebuild(self, old, shown, unrated, between=None, keys=False):
         """Answer the open Regenerate dialog with Yes and wait for a full Feed of other artists (`shown()` = names on screen);
-        `between` runs right after the Yes."""
+        `between` runs right after the Yes; `keys`: Yes by keyboard, so the mouse stays where it is."""
         p = self.page
         sql(f"insert into seed_artists (user_id, name) values {', '.join(f'''('{self.uid}', '{n}')''' for n in jp.PICKS)} on conflict do nothing")
         sql(f"update users set last_generated_at = null where id = '{self.uid}'")   # no 30 s cooldown
         fake("/__mode", {"lastfm": "ok"})
         dialog = p.get_by_role("dialog", name="Regenerate your feed?")
         self.expect(f"Your {unrated} unrated artists will be replaced." in dialog.inner_text(), f"the dialog counts the {unrated} unrated artists")
-        dialog.get_by_role("button", name="Yes, regenerate").click()
+        yes = dialog.get_by_role("button", name="Yes, regenerate")
+        if keys:
+            yes.focus()
+            p.keyboard.press("Enter")
+        else:
+            yes.click()
         if between:
             between()
         self.until(shown, lambda v: len(v) == 20 and not set(v) & set(old), "Regenerate: 20 other artists take the old ones' place", timeout=40)
@@ -824,9 +829,20 @@ def feed_regenerate_edges():
             route.fetch()
             route.abort("connectionreset")
         p.route(generate, lost)
-        head.click()
-        r.rebuild(FEED, rows, 12)
+        # A rating's Undo toast, held up by the mouse resting on it (sonner pauses it), goes with the cards it could undo.
+        r.ready()
+        pane.get_by_role("button", name="More like this", exact=True).click()
+        r.toast(f"More like {FEED[0]}")
+        r.until(lambda: p.locator("[data-sonner-toast]").evaluate("e => e.getBoundingClientRect().bottom <= innerHeight && getComputedStyle(e).transform"), lambda v: v in ("none", "matrix(1, 0, 0, 1, 0, 0)"), "the toast has slid into place")
+        box = p.locator("[data-sonner-toast]").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        p.mouse.move(x, y)
+        head.focus()
+        p.keyboard.press("Enter")
+        # The modal dialog covers the toast (its timer runs again); once it closes, the mouse moves on the toast again.
+        r.rebuild(FEED, rows, 11, keys=True, between=lambda: p.mouse.move(x + 2, y))
         r.until(r.toasts, lambda t: "Lost the connection. Looking for your new Feed." in t and not any("Failed to fetch" in x for x in t), "a lost answer says so in plain words")
+        r.expect(not any("More like" in t for t in r.toasts()), f"the swap took the old Undo toast away: {r.toasts()}")
         r.until(lambda: head.get_attribute("aria-disabled"), None, "its button is usable again")
         p.unroute(generate, lost)
 
@@ -845,7 +861,7 @@ def feed_regenerate_edges():
         r.shot("regen-empty")
         p.unroute(generate, empty)
         first = before[0]
-        return r.done([GENERATE, f"POST feedback {first} thumbs_up", GENERATE], allow=("net::ERR_CONNECTION_RESET",))
+        return r.done([f"POST feedback {FEED[0]} thumbs_up", GENERATE, f"POST feedback {first} thumbs_up", GENERATE], allow=("net::ERR_CONNECTION_RESET",))
 
 
 FEED_JOURNEYS = {"feed-phone": feed_phone, "feed-tablet": feed_tablet, "feed-keys": feed_keys, "feed-offline": feed_offline, "feed-regenerate-edges": feed_regenerate_edges}

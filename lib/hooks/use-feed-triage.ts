@@ -152,6 +152,8 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
     playTrack,
     judge,
     undoLast: c.undoLast,
+    /** A Regenerate swapped the cards: the toast and its Undo go with the old ones. */
+    dismissToast: c.dispose,
     save,
     musicPlatform,
     artistLink,
