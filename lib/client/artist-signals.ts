@@ -36,7 +36,7 @@ export function buildFeedbackDeleteUrl(artistId: string, shown?: Signal): string
  * "delete" — undo (thumbs_up toggled off)
  * "post"   — normal signal (thumbs_up first time, thumbs_down, etc.)
  */
-export function classifyFeedbackOp(
+function classifyFeedbackOp(
   signal: Signal,
   currentSignal: Signal | undefined,
 ): "delete" | "post" {

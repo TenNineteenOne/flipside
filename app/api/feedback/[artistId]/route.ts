@@ -1,4 +1,3 @@
-import { createServiceClient } from "@/lib/supabase/server"
 import { apiError, dbError } from "@/lib/errors"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
@@ -14,14 +13,15 @@ import { isSignal } from "@/lib/signal"
  * there instead of going on to clear seen_at, and shows that verdict.
  */
 export const DELETE = withAuthedCsrfRoute(
-  async ({ userId, request }, { params }: { params: Promise<{ artistId: string }> }) => {
+  async (ctx, { params }: { params: Promise<{ artistId: string }> }) => {
+    const { userId, request } = ctx
     const { artistId } = await params
 
     if (!isValidArtistId(artistId)) return apiError("Invalid artist ID", 400)
     const shown = new URL(request.url).searchParams.get("signal")
     if (shown !== null && !isSignal(shown)) return apiError("signal must be thumbs_up, thumbs_down, or skip", 400)
 
-    const supabase = createServiceClient()
+    const supabase = ctx.supabase
     let update = supabase
       .from("feedback")
       .update({ deleted_at: new Date().toISOString() })
