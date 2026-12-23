@@ -1,7 +1,7 @@
 "use client"
 
 import "./feed.css"
-import { useRef, useState } from "react"
+import { memo, useRef, useState } from "react"
 import { motion, useMotionValue, useReducedMotion, useTransform, type PanInfo } from "framer-motion"
 import { Heart, Pause, Play, ThumbsDown, X } from "lucide-react"
 import { Art, artistVar, CardActions, TrackList, verdictOf, WhyLine } from "@/components/feed/feed-parts"
@@ -56,11 +56,28 @@ function useSwipe(onCommit: (dir: 1 | -1) => void) {
  * row (CardActions); up to three previews as rows (TrackList). Sized against the nearest size
  * container (a Snap page; the tablet stage). Presentation only.
  */
-export function SnapCard({ a, triage, eager = false, enter = false }: {
+interface SnapCardProps {
   a: CardArtist; triage: FeedTriage; eager?: boolean
   /** Tablet stage: the card arrives with a small scale-up (never from transparent). */
   enter?: boolean
-}) {
+}
+
+/**
+ * Whether a card would draw and act the same: one artist's verdict re-renders that card, not every card on the
+ * page. Lists every `triage` read of SnapCard, CardActions and TrackList: a new read there goes here too.
+ * Exported for its test.
+ */
+export function sameCard(p: SnapCardProps, n: SnapCardProps) {
+  const { a } = n
+  const [t, u] = [p.triage, n.triage]
+  return p.a === a && p.eager === n.eager && p.enter === n.enter &&
+    t.signals.get(a.id) === u.signals.get(a.id) && t.savedIds.has(a.id) === u.savedIds.has(a.id) &&
+    t.isPlaying(a) === u.isPlaying(a) && a.topTracks.every((x) => t.isCurrentTrack(a, x) === u.isCurrentTrack(a, x)) &&
+    t.musicPlatform === u.musicPlatform && t.artistLink === u.artistLink && t.share === u.share &&
+    t.judge === u.judge && t.togglePlay === u.togglePlay && t.playTrack === u.playTrack && t.save === u.save
+}
+
+export const SnapCard = memo(function SnapCard({ a, triage, eager = false, enter = false }: SnapCardProps) {
   const tracks = a.topTracks
   const art = artworkFor({ imageUrl: a.imageUrl, topTracks: tracks })
 
@@ -121,7 +138,7 @@ export function SnapCard({ a, triage, eager = false, enter = false }: {
       </div>
     </motion.article>
   )
-}
+}, sameCard)
 
 /** "Liked" / "Less like this" / "Dismissed" on a decided card. */
 function Badge({ v }: { v: "liked" | "passed" | "dismissed" }) {

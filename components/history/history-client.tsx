@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useMemo, useRef, useSyncExternalStore } from "react"
+import { memo, useCallback, useEffect, useState, useMemo, useRef, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
 import { toast } from "sonner"
@@ -181,7 +181,8 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
   const changed = useRef(false)
   useEffect(() => () => { if (changed.current) router.refresh() }, [router])
 
-  async function handleUndo(artistId: string, signal: HistorySignal) {
+  // Stable (every dependency is), so the memoized rows skip a re-render their own entry didn't ask for.
+  const handleUndo = useCallback(async (artistId: string, signal: HistorySignal) => {
     setUndoingIds((prev) => new Set(prev).add(artistId))
     try {
       const outcome = await returnToFeed(artistId, signal)
@@ -201,18 +202,18 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
         return next
       })
     }
-  }
+  }, [returnToFeed])
 
   const lastChange = useRef<{ key: string; at: number } | null>(null)
   /** `now`: the click's `timeStamp`. */
-  function handleChangeSignal(artistId: string, newSignal: Signal, now: number) {
+  const handleChangeSignal = useCallback((artistId: string, newSignal: Signal, now: number) => {
     // The tapped button becomes its opposite under the finger: a double tap would change the row straight back.
     const repeat = isRepeatActivation(lastChange.current, artistId, now)
     lastChange.current = { key: artistId, at: now }
     if (repeat) return
     changed.current = true
     void setSignal(artistId, newSignal)
-  }
+  }, [setSignal])
 
   async function handleLoadMore() {
     setIsLoadingMore(true)
@@ -306,111 +307,17 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
                   overflow: "hidden",
                 }}
               >
-                {items.map((entry, i) => {
-                  const artistColor = resolveArtistColor(entry.artist_color, entry.artist_data.name)
-                  const sig = entry.bookmarked
-                    ? SIG_STYLES.bookmarked
-                    : (SIG_STYLES[entry.signal] ?? SIG_STYLES.skip)
-                  const { Icon } = sig
-                  const isUndoing = undoingIds.has(entry.artist_id)
-
-                  return (
-                    <div
-                      key={entry.artist_id}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 14,
-                        padding: "12px 16px",
-                        borderTop: i === 0 ? 0 : "1px solid var(--border)",
-                      }}
-                    >
-                      {/* 36px art square */}
-                      <div
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 10,
-                          overflow: "hidden",
-                          flexShrink: 0,
-                          background: hexToRgba(artistColor, 0.2),
-                        }}
-                      >
-                        {entry.artist_data.imageUrl ? (
-                          <Image
-                            src={artworkAt(entry.artist_data.imageUrl, 36)}
-                            alt={entry.artist_data.name}
-                            width={36}
-                            height={36}
-                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                            unoptimized
-                          />
-                        ) : null}
-                      </div>
-
-                      {/* Name + time */}
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {entry.artist_data.name}
-                        </div>
-                        <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                          {/* nbsp keeps the line's height until the client-only time renders */}
-                          {mounted ? timeAgo(entry.seen_at) : "\u00a0"}
-                          {entry.artist_data.popularity > 0 && ` · popularity ${entry.artist_data.popularity}`}
-                        </div>
-                      </div>
-
-                      {/* Signal label — no emoji */}
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, color: sig.color, flexShrink: 0 }}>
-                        <Icon size={14} />
-                        <span style={{ fontSize: 12, fontWeight: 600 }}>{sig.label}</span>
-                      </div>
-
-                      {/* Quick actions */}
-                      <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
-                        {entry.signal !== "thumbs_up" && entry.signal !== "dismissed" && !entry.bookmarked && (
-                          <button
-                            onClick={(e) => handleChangeSignal(entry.artist_id, "thumbs_up", e.timeStamp)}
-                            title="Change to Liked"
-                            style={{
-                              width: 32, height: 32, borderRadius: 8,
-                              background: "transparent", border: 0, cursor: "pointer",
-                              color: "var(--text-faint)", display: "grid", placeItems: "center",
-                            }}
-                          >
-                            <ThumbsUp size={13} />
-                          </button>
-                        )}
-                        {entry.signal !== "thumbs_down" && entry.signal !== "dismissed" && !entry.bookmarked && (
-                          <button
-                            onClick={(e) => handleChangeSignal(entry.artist_id, "thumbs_down", e.timeStamp)}
-                            title="Change to Less like this"
-                            style={{
-                              width: 32, height: 32, borderRadius: 8,
-                              background: "transparent", border: 0, cursor: "pointer",
-                              color: "var(--text-faint)", display: "grid", placeItems: "center",
-                            }}
-                          >
-                            <ThumbsDown size={13} />
-                          </button>
-                        )}
-                        <button
-                          onClick={() => handleUndo(entry.artist_id, entry.signal)}
-                          disabled={isUndoing}
-                          title={entry.signal === "dismissed" ? "Allow in feed again" : "Return to feed"}
-                          style={{
-                            width: 32, height: 32, borderRadius: 8,
-                            background: "transparent", border: 0, cursor: "pointer",
-                            color: "var(--text-faint)", display: "grid", placeItems: "center",
-                            opacity: isUndoing ? 0.4 : 1,
-                          }}
-                        >
-                          <Undo2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })}
+                {items.map((entry, i) => (
+                  <HistoryRow
+                    key={entry.artist_id}
+                    entry={entry}
+                    first={i === 0}
+                    isUndoing={undoingIds.has(entry.artist_id)}
+                    mounted={mounted}
+                    onChangeSignal={handleChangeSignal}
+                    onUndo={handleUndo}
+                  />
+                ))}
               </div>
             </div>
           ))}
@@ -427,3 +334,118 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
     </div>
   )
 }
+
+/**
+ * One History row. Memoized: a verdict change, an undo or a Load more re-renders only the rows it changes (`shown`
+ * keeps an unchanged row's entry object, and the handlers are stable).
+ */
+const HistoryRow = memo(function HistoryRow({ entry, first, isUndoing, mounted, onChangeSignal, onUndo }: {
+  entry: HistoryEntry
+  first: boolean
+  isUndoing: boolean
+  mounted: boolean
+  onChangeSignal: (artistId: string, newSignal: Signal, now: number) => void
+  onUndo: (artistId: string, signal: HistorySignal) => void
+}) {
+  const artistColor = resolveArtistColor(entry.artist_color, entry.artist_data.name)
+  const sig = entry.bookmarked
+    ? SIG_STYLES.bookmarked
+    : (SIG_STYLES[entry.signal] ?? SIG_STYLES.skip)
+  const { Icon } = sig
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        padding: "12px 16px",
+        borderTop: first ? 0 : "1px solid var(--border)",
+      }}
+    >
+      {/* 36px art square */}
+      <div
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: 10,
+          overflow: "hidden",
+          flexShrink: 0,
+          background: hexToRgba(artistColor, 0.2),
+        }}
+      >
+        {entry.artist_data.imageUrl ? (
+          <Image
+            src={artworkAt(entry.artist_data.imageUrl, 36)}
+            alt={entry.artist_data.name}
+            width={36}
+            height={36}
+            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            unoptimized
+          />
+        ) : null}
+      </div>
+
+      {/* Name + time */}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {entry.artist_data.name}
+        </div>
+        <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
+          {/* nbsp keeps the line's height until the client-only time renders */}
+          {mounted ? timeAgo(entry.seen_at) : "\u00a0"}
+          {entry.artist_data.popularity > 0 && ` · popularity ${entry.artist_data.popularity}`}
+        </div>
+      </div>
+
+      {/* Signal label — no emoji */}
+      <div style={{ display: "flex", alignItems: "center", gap: 6, color: sig.color, flexShrink: 0 }}>
+        <Icon size={14} />
+        <span style={{ fontSize: 12, fontWeight: 600 }}>{sig.label}</span>
+      </div>
+
+      {/* Quick actions */}
+      <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+        {entry.signal !== "thumbs_up" && entry.signal !== "dismissed" && !entry.bookmarked && (
+          <button
+            onClick={(e) => onChangeSignal(entry.artist_id, "thumbs_up", e.timeStamp)}
+            title="Change to Liked"
+            style={{
+              width: 32, height: 32, borderRadius: 8,
+              background: "transparent", border: 0, cursor: "pointer",
+              color: "var(--text-faint)", display: "grid", placeItems: "center",
+            }}
+          >
+            <ThumbsUp size={13} />
+          </button>
+        )}
+        {entry.signal !== "thumbs_down" && entry.signal !== "dismissed" && !entry.bookmarked && (
+          <button
+            onClick={(e) => onChangeSignal(entry.artist_id, "thumbs_down", e.timeStamp)}
+            title="Change to Less like this"
+            style={{
+              width: 32, height: 32, borderRadius: 8,
+              background: "transparent", border: 0, cursor: "pointer",
+              color: "var(--text-faint)", display: "grid", placeItems: "center",
+            }}
+          >
+            <ThumbsDown size={13} />
+          </button>
+        )}
+        <button
+          onClick={() => onUndo(entry.artist_id, entry.signal)}
+          disabled={isUndoing}
+          title={entry.signal === "dismissed" ? "Allow in feed again" : "Return to feed"}
+          style={{
+            width: 32, height: 32, borderRadius: 8,
+            background: "transparent", border: 0, cursor: "pointer",
+            color: "var(--text-faint)", display: "grid", placeItems: "center",
+            opacity: isUndoing ? 0.4 : 1,
+          }}
+        >
+          <Undo2 size={13} />
+        </button>
+      </div>
+    </div>
+  )
+})

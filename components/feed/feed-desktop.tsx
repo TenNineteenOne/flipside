@@ -1,7 +1,7 @@
 "use client"
 
 import "./feed.css"
-import { useEffect, useRef } from "react"
+import { memo, useEffect, useRef } from "react"
 import { Bookmark, Heart, Pause, Play } from "lucide-react"
 import { MiniPlayer } from "@/components/player/mini-player"
 import { Art, artistVar, CardActions, EndState, LoadMore, Segments, TrackList, WhyLine, type FeedLayoutProps } from "@/components/feed/feed-parts"
@@ -77,59 +77,21 @@ export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlist
         {/* no labels floating above an emptied queue */}
         {rows.shown.length > 0 && <QueueColumns />}
         <ul className="ev-rows" aria-label="Artist queue">
-          {rows.shown.map(({ item: a, leaving }, i) => {
-            const sel = a.id === selectedId
-            const liked = signals.get(a.id) === "thumbs_up"
-            const playing = triage.isPlaying(a)
-            return (
-              <li
-                key={a.id}
-                id={leaving ? undefined : `ev-row-${a.id}`}
-                className="ev-row"
-                data-sel={(sel && !leaving) || undefined}
-                data-liked={liked || undefined}
-                data-leaving={leaving || undefined}
-                inert={leaving}
-                style={artistVar(a)}
-                onAnimationEnd={leaving ? (e) => { if (e.target === e.currentTarget) rows.done(a.id) } : undefined}
-              >
-                <button type="button" className="ev-row-select" onClick={() => triage.select(a.id)} aria-label={`Select ${a.name}`} aria-current={sel || undefined} />
-                <button
-                  type="button"
-                  className="ev-row-art"
-                  onClick={() => { triage.select(a.id); triage.togglePlay(a) }}
-                  aria-label={playing ? `Pause ${a.name}` : `Play ${a.name}`}
-                  data-playing={playing || undefined}
-                >
-                  <Art a={a} src={artworkFor(a)} size={48} className="ev-row-img" eager={i === 0} />
-                  <span className="ev-row-art-icon" aria-hidden>
-                    {playing ? <Pause size={16} fill="currentColor" strokeWidth={0} /> : <Play size={16} fill="currentColor" strokeWidth={0} />}
-                  </span>
-                </button>
-                <div className="ev-row-text">
-                  <span className="ev-row-name">
-                    <span className="ev-row-name-t">{a.name}</span>
-                    {playing && <span className="ev-eq" aria-label="Playing"><i /><i /><i /></span>}
-                  </span>
-                  <span className="ev-row-why" data-far={whyParts(a.why)?.far}>{whyText(a.why)}</span>
-                </div>
-                <span className="ev-row-genre" title={a.genres[0]}>{a.genres[0] && <><span className="sr-only">Genre: </span>{a.genres[0]}</>}</span>
-                <span className="ev-row-pop">
-                  <span className="sr-only">Popularity: </span>
-                  <span className="ev-meter" aria-hidden><span style={{ width: `${a.popularity}%` }} /></span>
-                  <span className="ev-row-pop-n">{a.popularity}</span>
-                  <span className="sr-only"> out of 100</span>
-                </span>
-                <span className="ev-row-state">
-                  {liked ? (
-                    <span className="ev-liked-tag"><Heart size={13} fill="currentColor" strokeWidth={0} aria-hidden />Liked</span>
-                  ) : triage.savedIds.has(a.id) ? (
-                    <span className="ev-saved-tag"><Bookmark size={13} fill="currentColor" strokeWidth={0} aria-hidden />Saved</span>
-                  ) : null}
-                </span>
-              </li>
-            )
-          })}
+          {rows.shown.map(({ item: a, leaving }, i) => (
+            <QueueRow
+              key={a.id}
+              a={a}
+              leaving={leaving}
+              sel={a.id === selectedId}
+              liked={signals.get(a.id) === "thumbs_up"}
+              saved={triage.savedIds.has(a.id)}
+              playing={triage.isPlaying(a)}
+              eager={i === 0}
+              select={triage.select}
+              togglePlay={triage.togglePlay}
+              done={rows.done}
+            />
+          ))}
         </ul>
         {visible.length > 0 && remaining === 0 && <p className="ev-queue-foot">Queue clear.</p>}
         <div className="ev-queue-more"><LoadMore onLoadMore={onLoadMore} generating={generating} /></div>
@@ -150,6 +112,63 @@ export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlist
     </div>
   )
 }
+
+/**
+ * One queue row. Memoized on plain values (the triage actions are stable), so a verdict re-renders the rows it
+ * changed, not the whole queue.
+ */
+const QueueRow = memo(function QueueRow({ a, leaving, sel, liked, saved, playing, eager, select, togglePlay, done }: {
+  a: CardArtist; leaving: boolean; sel: boolean; liked: boolean; saved: boolean; playing: boolean; eager: boolean
+  select: (id: string) => void; togglePlay: (a: CardArtist) => void; done: (key: string) => void
+}) {
+  return (
+    <li
+      id={leaving ? undefined : `ev-row-${a.id}`}
+      className="ev-row"
+      data-sel={(sel && !leaving) || undefined}
+      data-liked={liked || undefined}
+      data-leaving={leaving || undefined}
+      inert={leaving}
+      style={artistVar(a)}
+      onAnimationEnd={leaving ? (e) => { if (e.target === e.currentTarget) done(a.id) } : undefined}
+    >
+      <button type="button" className="ev-row-select" onClick={() => select(a.id)} aria-label={`Select ${a.name}`} aria-current={sel || undefined} />
+      <button
+        type="button"
+        className="ev-row-art"
+        onClick={() => { select(a.id); togglePlay(a) }}
+        aria-label={playing ? `Pause ${a.name}` : `Play ${a.name}`}
+        data-playing={playing || undefined}
+      >
+        <Art a={a} src={artworkFor(a)} size={48} className="ev-row-img" eager={eager} />
+        <span className="ev-row-art-icon" aria-hidden>
+          {playing ? <Pause size={16} fill="currentColor" strokeWidth={0} /> : <Play size={16} fill="currentColor" strokeWidth={0} />}
+        </span>
+      </button>
+      <div className="ev-row-text">
+        <span className="ev-row-name">
+          <span className="ev-row-name-t">{a.name}</span>
+          {playing && <span className="ev-eq" aria-label="Playing"><i /><i /><i /></span>}
+        </span>
+        <span className="ev-row-why" data-far={whyParts(a.why)?.far}>{whyText(a.why)}</span>
+      </div>
+      <span className="ev-row-genre" title={a.genres[0]}>{a.genres[0] && <><span className="sr-only">Genre: </span>{a.genres[0]}</>}</span>
+      <span className="ev-row-pop">
+        <span className="sr-only">Popularity: </span>
+        <span className="ev-meter" aria-hidden><span style={{ width: `${a.popularity}%` }} /></span>
+        <span className="ev-row-pop-n">{a.popularity}</span>
+        <span className="sr-only"> out of 100</span>
+      </span>
+      <span className="ev-row-state">
+        {liked ? (
+          <span className="ev-liked-tag"><Heart size={13} fill="currentColor" strokeWidth={0} aria-hidden />Liked</span>
+        ) : saved ? (
+          <span className="ev-saved-tag"><Bookmark size={13} fill="currentColor" strokeWidth={0} aria-hidden />Saved</span>
+        ) : null}
+      </span>
+    </li>
+  )
+})
 
 function FocusCard({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
   const tracks = a.topTracks
