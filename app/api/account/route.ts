@@ -16,6 +16,7 @@ const CLEAR_MS = 20_000
 const DELETE_MS = 10_000
 
 export const DELETE = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
+  // shortcut: starts after withAuthedCsrfRoute's auth round trip, so DELETE_MS also covers that; start it in the wrapper if auth gets slow.
   const clock = runClock("api/account")
   const supabase = createServiceClient()
 
