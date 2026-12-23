@@ -15,7 +15,7 @@ One artist's state for one user is spread over three tables (`feedback`, `recomm
 
 About 50 seconds. It needs `mise` on PATH (it installs a pinned TLC and Java through it the first time) and `npm` (it installs a pinned `embedded-postgres` into `~/.cache/flipside-formal/` the first time; it starts a throwaway Postgres on port 54611 and stops it when done). It writes nothing in the repo. To check another copy of the repo, pass its root: `check.sh /path/to/copy`.
 
-**State on 2026-12-23 (main 019150c): the check exits 1.** Part 1 (the model) matches `expected.txt` row for row: the findings below still show as `broken`. Parts 2 and 3 do not run: 24 of 27 tests stop with `createArtistFeedback is not a function`, because `lib/client/artist-signals.ts` now exports `createArtistSignals` (ratings and saves in one controller, #288) and the harness (`harness/world.ts`, `conformance.check.ts`, `replay.check.ts`) still calls `createArtistFeedback`, `createArtistSaves`, `markSeen`, `removeSignal` and `dismiss`, and asserts source lines of `handleUndo` and the Feed's Save that have moved. The model is not read from the code, so its result says nothing about the real code until the harness is ported: which of F2 to F11 still happen on main is **not known**. Port the harness to `createArtistSignals` (`setSignal`, `restore`, `toggleSave`, `returnToFeed`, `verdicts`, `saved`), then re-read the coverage table below against the code.
+**State on 2026-12-23 (main 019150c): the check exits 0** (model 25 rows as recorded; conformance and replay 28 tests). The harness was ported then from `createArtistFeedback` / `createArtistSaves` to `createArtistSignals` (#362); the model's `RestoreSteps` was updated for the change in how Undo of a Dismiss works (it now sends only the POST, no `delDismiss`). Findings F6 and F10 no longer reproduce; F2 to F5, F7 to F9 and F11 still do (list below).
 
 It does three things and exits 0 only if all three match what is recorded:
 
@@ -27,8 +27,8 @@ It does three things and exits 0 only if all three match what is recorded:
 
 | Rule | In plain words | Harm if it breaks | At the sync commit |
 |---|---|---|---|
-| `NoQueuedVerdict` | With nothing in flight, an artist waiting in the Feed queue has no live Like or Pass on record. | A card shown as undecided secretly counts as liked (it seeds recommendations) or passed (the engine treats it as never-show), and History does not list it. | broken (F4, F5, F6) |
-| `UndoRestores` | The Feed's Undo, when every request succeeds and no other tab acts, leaves the rows exactly as before the undone tap. | Undo looks like it worked, but after a reload the card is somewhere else. | broken (F9, F10, and after F5; F1 fixed) |
+| `NoQueuedVerdict` | With nothing in flight, an artist waiting in the Feed queue has no live Like or Pass on record. | A card shown as undecided secretly counts as liked (it seeds recommendations) or passed (the engine treats it as never-show), and History does not list it. | broken (F4, F5, F11) |
+| `UndoRestores` | The Feed's Undo, when every request succeeds and no other tab acts, leaves the rows exactly as before the undone tap. | Undo looks like it worked, but after a reload the card is somewhere else. | broken (F9, and after F5; F1 and F10 fixed) |
 | `UndoOfVerdictRestores` | The plain case of `UndoRestores`: Undo of a Like or Pass tapped on a card with no verdict, on screen and on the server. | Like, Undo, reload: the card is gone from the Feed and History says "Skipped" (F1). | holds (since the F1 fix) |
 | `ReturnToFeedWorks` | When History reports that Return to feed worked, the artist is in the queue with no verdict. | The row leaves History and comes back to the Feed still carrying a Like or Pass. | broken (F5, F7) |
 | `SavedStaysSaved` | Only Save and Unsave change whether an artist is saved. | A rating or an undo silently drops a saved artist. | holds |
@@ -38,20 +38,20 @@ It does three things and exits 0 only if all three match what is recorded:
 
 "Settled" means: nothing of that tab in flight, all its requests succeeded, and no other tab has written since it loaded.
 
-## Known findings (replayed against the real code until the harness broke; see the state note above)
+## Known findings (all replayed against the real code)
 
-These are recorded as `broken` in `expected.txt`. They are product decisions waiting for the owner, not noise: do not "fix" the model to hide them.
+Rules these break are recorded as `broken` in `expected.txt`. Status on 2026-12-23: F1, F6 and F10 fixed (replays named "fixed" must keep passing); F2, F3, F4, F5, F7, F8, F9 and F11 still reproduce. They are product decisions waiting for the owner, not noise: do not "fix" the model to hide them.
 
 - **F1** (fixed 2026-11-22, client only) Feed: Like (or Less like this), then Undo. The undo only soft-deleted the feedback row; `seen_at` stayed, so after a reload the card was gone from the Feed and History listed it as "Skipped". The undo now sends `DELETE /api/feedback`, then `DELETE /api/dismiss` (best-effort), unless the store knows `seen_at` was stamped before the Like (the card was saved or un-liked in this tab: `seenBefore` in `artist-signals.ts`, `kept` in the model); then it only removes the feedback, which is what puts the rows back. `UndoOfVerdictRestores` guards it; the replays named "fixed (F1)" must keep passing.
 - **F2** Feed: Like, then Like again (un-like). The un-like only soft-deletes the feedback row; `seen_at` stays, so after a reload the card is gone from the Feed and History lists it as "Unrated". Migration 0033 chose "session-only undo" for the un-like on purpose; the "Unrated" label is the side effect.
 - **F3** Feed: Save, then Save again (unsave). `POST /api/saves` stamps `seen_at`; the unsave does not clear it. Same end state.
 - **F4** Two tabs: tab A likes the artist; tab B still shows the card, dismisses it and taps Undo. Queue plus a live Like.
 - **F5** History, one tab, no failure: tap Return to feed, then Change to Less like this before the first request answers. History drops the row; the artist is in the queue with a live Pass.
-- **F6** Feed, one lost answer: Like, Dismiss, Undo, and the answer to the undo's first request is lost. The card shows Dismissed; the server has it queued with a live Like.
+- **F6** (fixed since the Undo rewrite in `artist-signals.ts` `plan`) Feed: Like, Dismiss, Undo, and the answer to the undo's first request is lost. It used to leave the artist queued with a live Like. Undo of a Dismiss over a Like now sends only `POST` of the Like (no `delDismiss`, which would clear `seen_at`), so the artist stays out of the queue. Residue, not visible: `skip_at` stays under the Like.
 - **F7** History row loaded as Dismissed (or Unrated), a Like from another tab lands, then Return to feed. Only the dismissal is cleared: queue plus a live Like.
 - **F8** Feed: Like, then Dismiss. The card shows Dismissed; `skip_at` is set but the Like stays live, so History shows "Liked" and the artist keeps counting as liked. **By design (owner, 2026-11-23):** Dismiss only takes the artist out of the Feed and is neither positive nor negative, so the Like must stay. Do not "fix" the server; the rule stays recorded as broken only because the card says Dismissed.
 - **F9** Feed: Undo of a Dismiss on a card whose `seen_at` was already stamped: Save, Dismiss, Undo (the saved artist leaves History and is back in the queue), or un-like / unsave (F2, F3), Dismiss, Undo. `DELETE /api/dismiss` clears `seen_at` along with `skip_at`, and no request clears `skip_at` alone. It was always there; F1 was the shorter path to the same broken rule, so TLC never showed it.
-- **F10** Feed: Like, Dismiss, Like, Undo (follows from F8). The Like stayed on record under the dismissal; the second Like changes nothing on the server and its Undo (thumbs to skip: `DELETE /api/feedback`) removes the Like that was there before the tap. Also hidden behind F1 until now.
+- **F10** (fixed with the same change) Feed: Like, Dismiss, Like, Undo. The third tap is a repeat of the Like on record and the Undo sends nothing, so the Like stays and no row changes (it used to remove the Like).
 - **F11** Two tabs (new with the F1 fix): tab A likes and taps Undo; tab B, still showing the card, likes it between the undo's two requests. Queue plus a live Like, the same shape as F4. Before the fix this order ended in History as Liked.
 
 After F5 has left the artist queued with a live Pass, a reloaded Feed card shows no verdict; Like then Undo removes that Pass (before and after the F1 fix). `UndoRestores` reports it; it goes away with F5.
@@ -66,15 +66,15 @@ Yes if it edits any of these (the coverage record). Run `git diff --stat dde8909
 | `InQueue` | `lib/feed-queue/index.ts` `load` (its `unrated`) |
 | `InHistory`, `ServerSignal` | `lib/history/query.ts` `getHistoryPage`, `lib/feed-queue/index.ts` `metPage` |
 | `JudgeSteps`, `JudgeTarget`, `TapUndo`'s `undoTo` | `lib/client/artist-signals.ts` `classifyFeedbackOp`, `setSignal`; `lib/feed/decision.ts` `decide` |
-| `RestoreSteps`, `RestoreSoft`, the tab's `kept` | `lib/client/artist-signals.ts` `restore`, `seenBefore` (set in `setSignal`'s un-like and by `markSeen`, cleared in `undismiss`) |
-| `Step`, `SaveStep` (optimistic show, per-artist queue, rollback) | `lib/client/artist-signals.ts` `createOptimisticStore`, `createArtistSaves`; `lib/keyed-serializer.ts` |
-| `Judge`, `TapUndo`, `TapSave` (which taps exist, when Undo is on offer); `SaveStep` setting `kept` | `lib/client/feed-triage.ts` `judge`, `undoLast`, `notify`, `save` (which calls `markSeen` once a save has answered) |
-| `ChangeTo`, `TapReturnToFeed`, `RtfFirst`, `Shown` | `components/history/history-client.tsx` `handleChangeSignal`, `handleUndo`, `hasFeedbackRow`, `shown`, and which buttons a row offers |
+| `RestoreSteps`, `RestoreSoft`, the tab's `kept` | `lib/client/artist-signals.ts` `plan`, `restore` (`Held.kept`: set by an answered un-like or save, cleared by an answered `undismiss`) |
+| `Step`, `SaveStep` (optimistic show, per-artist queue, rollback) | `lib/client/artist-signals.ts` `createArtistSignals` (`toggleSave`), `lib/client/optimistic-store.ts`; `lib/keyed-serializer.ts` |
+| `Judge`, `TapUndo`, `TapSave` (which taps exist, when Undo is on offer); `SaveStep` setting `kept` | `lib/hooks/use-feed-triage.ts` `judge`, `undoLast`, `save` (`toggleSave` sets `kept` itself once a save has answered) |
+| `ChangeTo`, `TapReturnToFeed`, `RtfFirst`, `Shown` | `components/history/history-client.tsx` `handleChangeSignal`, `handleUndo`, `shown`, and which buttons a row offers; `lib/client/artist-signals.ts` `returnToFeed`, `hasFeedbackRow` |
 | `LoadTo` | `app/(app)/feed/page.tsx` and the History page (what a fresh load shows) |
 
-**Sync commit: `dde8909`** (branch `Nick`). The model was confirmed against the code at this commit. Move it forward only after you have re-read the rows above against the code at the new commit and `check.sh` reports unchanged there.
+**Sync commit: `019150c`** (main; was `dde8909`). The model was confirmed against the code at this commit. Move it forward only after you have re-read the rows above against the code at the new commit and `check.sh` reports unchanged there.
 
-Conformance covers `Apply`, `InQueue`, `InHistory`, `ServerSignal`, `JudgeSteps`, `JudgeTarget`, `RestoreSteps`, `RestoreSoft`, `RtfFirst` and what sets and clears `kept` mechanically. The rows for `Step`/`SaveStep`, the taps in `lib/client/feed-triage.ts` (tested in `feed-triage.test.ts`) and the History buttons are covered by reading plus the replays, so a change there needs your eyes on the model.
+Conformance covers `Apply`, `InQueue`, `InHistory`, `ServerSignal`, `JudgeSteps`, `JudgeTarget`, `RestoreSteps`, `RestoreSoft`, `RtfFirst` and what sets and clears `kept` mechanically. The rows for `Step`/`SaveStep`, the taps in `lib/client/feed-triage.ts` (tested in `use-feed-triage` tests) and the History buttons are covered by reading plus the replays, so a change there needs your eyes on the model.
 
 ## Reading a result
 

@@ -86,6 +86,12 @@ class Query implements PromiseLike<Result> {
     return this
   }
   in(c: string, vs: unknown[]) { this.where.push(`${c}::text = any(${this.p(vs.map(String))}::text[])`); return this }
+  /** `.filter(col, "in", '(a,"b c")')`: the list form lib/supabase/list-read.ts sends. */
+  filter(c: string, op: "in", list: string) {
+    if (op !== "in") throw new Error("filter() supports `in` only")
+    const vs = [...list.slice(1, -1).matchAll(/"((?:[^"\\]|\\.)*)"|([^,]+)/g)].map((m) => (m[1] ?? m[2]).replace(/\\(.)/g, "$1"))
+    return this.in(c, vs)
+  }
   order(c: string, o?: { ascending?: boolean }) { this.tail += ` order by ${c} ${o?.ascending === false ? "desc" : "asc"}`; return this }
   limit(n: number) { this.tail += ` limit ${n}`; return this }
   range(a: number, b: number) { this.tail += ` limit ${b - a + 1} offset ${a}`; return this }
