@@ -1,6 +1,7 @@
 import type { Track } from "./types"
 import { incItunes } from "@/lib/metrics/api-call-counter"
 import { createOutbound } from "@/lib/outbound-call"
+import { fold } from "./name-fold"
 
 const ITUNES_BASE = "https://itunes.apple.com/search"
 
@@ -129,8 +130,6 @@ async function searchOnce(
   }
   const items: ITunesResult[] = r.data.results ?? []
 
-  // NFC both sides: Last.fm can hand over a decomposed "Sigur Rós" that equals none of iTunes's composed ones.
-  const fold = (s: string) => s.normalize("NFC").toLowerCase().trim()
   const target = fold(artistName)
   const seen = new Set<string>()
   const out: Track[] = []

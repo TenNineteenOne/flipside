@@ -1,6 +1,7 @@
 import type { Track } from "./types"
 import { incDeezer } from "@/lib/metrics/api-call-counter"
 import { createOutbound } from "@/lib/outbound-call"
+import { fold, foldAccents } from "./name-fold"
 
 const BASE = "https://api.deezer.com"
 
@@ -59,10 +60,6 @@ async function deezerGet<T>(path: string, { gateOnly = false, timeoutMs = 8000 }
     }
   }, { gateOnly, ifOpen: () => ({ ok: false, noData: false }) })
 }
-
-const fold = (s: string) => s.normalize("NFC").toLowerCase().trim()
-/** Accents removed too ("Górecki" = "Gorecki"). Letters that don't decompose (ø, ł, ß) stay as they are, so "Bjørk" is not "Bjork". */
-const foldAccents = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").toLowerCase().trim()
 
 /** The stable same-origin URL for a Deezer track; the route behind it fetches a fresh token link. */
 export const deezerProxyUrl = (trackId: string | number) => `/api/preview/deezer/${trackId}`
