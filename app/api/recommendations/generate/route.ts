@@ -17,6 +17,7 @@ export const maxDuration = 300
 const AFTER_BUILD_MS = 30_000
 
 export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
+  // shortcut: starts after withAuthedCsrfRoute's auth round trip, so AFTER_BUILD_MS also covers that (the after() path ends ~283 s); start it in the wrapper if auth gets slow.
   const clock = runClock("api/recommendations/generate")
   const req = request as NextRequest
 
