@@ -13,14 +13,19 @@ export function OpenPlaylist({ url, updatedAt, ref }: { url: string; updatedAt: 
   )
 }
 
+/** The first Make turns the Thursday update on only once the playlist exists; a failed Make leaves it off (#237). */
+export async function pressMake({ url, weekly, setWeekly, onSend }: { url: string | null; weekly: boolean; setWeekly: (next: boolean) => void; onSend: () => Promise<boolean> }) {
+  if ((await onSend()) && !url && !weekly) setWeekly(true)
+}
+
 /**
  * Top of the Feed, only while there is something to do: make the playlist, update it when the Feed
  * has new artists, or open it. Open stays, across visits, until it has been pressed once after each
  * update. Making it the first time also turns the Thursday
- * update on, so the link keeps up (Settings turns it off).
+ * update on once it is made, so the link keeps up (Settings turns it off).
  */
 export function PlaylistStrip({ url, updatedAt, weekly, setWeekly, sending, changed, justUpdated, onSend, waiting }: Omit<PlaylistControls, "send"> & {
-  onSend: () => void
+  onSend: () => Promise<boolean>
   /** A new batch is on its way: an update now would miss it. */
   waiting: boolean
 }) {
@@ -35,8 +40,7 @@ export function PlaylistStrip({ url, updatedAt, weekly, setWeekly, sending, chan
   function run() {
     if (sending || waiting) return
     clicked.current = true
-    if (!url && !weekly) setWeekly(true)
-    onSend()
+    void pressMake({ url, weekly, setWeekly, onSend })
   }
   return (
     <div className="ev-plist">

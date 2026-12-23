@@ -238,7 +238,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
       {...playlistControls}
       changed={playlistControls.changed || recs.some((r) => !inPlaylist.has(r.id))}
       waiting={isGenerating}
-      onSend={() => void playlistControls.send(recs.map((r) => r.id))}
+      onSend={() => playlistControls.send(recs.map((r) => r.id))}
     />
   )
   const challenge = challengePromise && (
