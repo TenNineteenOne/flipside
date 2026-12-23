@@ -257,6 +257,15 @@ describe("Regenerate", () => {
     expect(f.shown()).toBe("n1,n2,n3")
   })
 
+  it("a wait whose poller stopped with nothing new ends with it: a later top-up's cards go at the end, not in the old cards' place", async () => {
+    const f = regenFeed([...Array(9).fill([]), ["n1"]])
+    await f.run(READY)
+    await f.ticks(8) // the read, then 8 idle polls: the poller stops
+    f.list.fill()
+    await f.ticks(1)
+    expect(f.shown()).toBe("r1,o1,o2,o3,n1")
+  })
+
   it("after a swap the poller counts only the fresh list: an old card the new batch brings back is appended", async () => {
     const f = regenFeed([["n1"], ["n1", "o1"]])
     await f.run(READY)

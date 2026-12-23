@@ -90,7 +90,8 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
     o.onChange(next)
   }
 
-  // A Regenerate whose new list wasn't there yet: the old cards wait on screen for it.
+  // This poller run is a wait (a Regenerate whose new list wasn't there yet: the old cards wait on screen for it).
+  // Every run (re)sets it, so it never outlives its poller.
   let replacing = false
   function append(fresh: A[]) {
     const replace = replacing
@@ -137,10 +138,12 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
    * (Re)start the poller. `ids`: the list was replaced and the poller counts exactly these as shown (else a card
    * from the old list that the new batch brings back would be skipped). `target`: a whole Feed unless other cards
    * stay on screen; not higher, as a poll after the Feed is full could start the next list while this one is rated.
-   * `onIdle`: called if this run stops having found nothing new.
+   * `replace`: a wait (its first new cards take the unrated cards' place). `onIdle`: called if this run stops having
+   * found nothing new.
    */
-  function poll(next: { ids?: string[]; target?: number; onIdle?: () => void } = {}) {
+  function poll(next: { ids?: string[]; target?: number; replace?: boolean; onIdle?: () => void } = {}) {
     if (next.ids) seen = new Set(next.ids)
+    replacing = next.replace ?? false
     target = next.target ?? FEED_SIZE
     idleWatch = next.onIdle ? { onIdle: next.onIdle, from: seen.size } : null
     idleCount = 0
@@ -149,7 +152,6 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
 
   /** The list becomes `fresh` (rated cards leave the screen; they stay in History / Saved), and the poller carries on from it. */
   function swap(fresh: A[], p: RegeneratePorts<A>) {
-    replacing = false
     set(fresh)
     p.swapped(fresh)
     poll({ ids: fresh.map((a) => a.id) })
@@ -201,8 +203,7 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
     if (fresh.length === 0 || old) {
       // Wait: every card stays on screen; the poller's first new cards take the unrated cards' place.
       const ids = dropped || old ? [...new Set([...before, ...fresh.map((a) => a.id)])] : ratedIds()
-      replacing = true
-      poll({ ids, target: ids.length + FEED_SIZE, onIdle: dropped ? () => void lookAgain(p) : undefined })
+      poll({ ids, target: ids.length + FEED_SIZE, replace: true, onIdle: dropped ? () => void lookAgain(p) : undefined })
     } else swap(fresh, p)
     // Not when the request was lost and the list can't be read either: offline, a refresh reloads the whole page to a blank one.
     if (r.ok || got) p.refresh()
