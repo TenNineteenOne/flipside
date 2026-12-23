@@ -137,13 +137,14 @@ class F(P):
     def card(self, artist):
         return self.page.get_by_role("article", name=re.compile(f"^{re.escape(artist)}\\."))
 
-    def touch(self, x, y, dx, dy, lift=True):
-        """One finger from (x, y) by (dx, dy), as real touch events; `lift=False` leaves it down and returns (session, send)."""
+    def touch(self, x, y, dx, dy, lift=True, moves=8):
+        """One finger from (x, y) by (dx, dy) in `moves` steps, as real touch events; `lift=False` leaves it down and returns (session, send).
+        Each event waits for the renderer, so under load 10 of them can outlast Chromium's 500 ms long press: a tap takes few moves."""
         cdp = self.ctx.new_cdp_session(self.page)
         send = lambda kind, *points: cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": a, "y": b} for a, b in points]})
         send("touchStart", (x, y))
-        for i in range(1, 9):
-            send("touchMove", (x + dx * i / 8, y + dy * i / 8))
+        for i in range(1, moves + 1):
+            send("touchMove", (x + dx * i / moves, y + dy * i / moves))
         if lift:
             send("touchEnd")
             cdp.detach()
@@ -281,10 +282,10 @@ def feed_phone():
         # The toast divides the distance by the time taken; its clock stands still here, so every slide is a fast one.
         icon = p.get_by_role("button", name="Undo").locator("svg").bounding_box()
         p.evaluate("() => { window.__getTime = Date.prototype.getTime; Date.prototype.getTime = () => 0 }")
-        r.touch(icon["x"] + icon["width"] / 2, icon["y"] + icon["height"] / 2, -12, 0)
+        r.touch(icon["x"] + icon["width"] / 2, icon["y"] + icon["height"] / 2, -12, 0, moves=2)
         p.evaluate("() => { Date.prototype.getTime = window.__getTime }")
+        r.toast("")     # first: a tap that never landed fails here, not as a selection that did not move
         see("The Cure")
-        r.toast("")
         r.expect(r.card("The Cure").locator(".ev-m-liked").count() == 0, "Undo takes the badge off and brings the card back")
         r.playing("The Cure", what="the card Undo brings back plays")
 
