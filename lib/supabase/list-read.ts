@@ -1,0 +1,75 @@
+/**
+ * List reads: the one module that puts a list of values into a PostgREST `in` filter.
+ *
+ * The `in` list goes in the request URL, and hosted Supabase refuses a request whose URL and headers pass 16 KB
+ * (supabase.com/docs/guides/troubleshooting/fixing-520-errors-in-the-database-rest-api-Ur5-B2; the local verify
+ * stack's /rest/v1 proxy answers 431 at about 500 uuids). So a list is cut into chunks by its ENCODED length, not a
+ * count: a uuid costs 45 bytes, a Cyrillic or CJK name up to 18 per character (#349, #352, defect 4 of review 3).
+ *
+ * Every value is quoted, with `"` and `\` escaped: postgrest-js `.in()` quotes only a value holding `,` `(` `)` and
+ * escapes nothing, so an artist name with a quote or backslash broke the read (#352).
+ */
+
+/** Bytes of quoted, form-encoded values one request may carry: 200 uuids. The rest of the URL and the headers fit in what is left of 16 KB. */
+const MAX_LIST_BYTES = 9_000
+/** Values per request at most, whatever their length: a by-name read returns several rows per name, under PostgREST's 1000-row cap. */
+const MAX_VALUES = 200
+
+type Failure = { message: string }
+export type ListRead<T> = { data: T[]; error: Failure | null }
+
+const quote = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+/**
+ * Bytes as URLSearchParams writes the value (postgrest-js builds the URL with searchParams.append), plus the encoded
+ * comma. PostgREST echoes the URL back in a Content-Location header with every non-ASCII byte escaped twice
+ * (`%E5` → `%C3%A5`), and Node's fetch refuses response headers over 16 KB, so such a byte counts double.
+ */
+const cost = (quoted: string) => {
+  const encoded = new URLSearchParams({ v: quoted }).toString().slice(2)
+  return encoded.length + 3 * (encoded.match(/%[89A-F][0-9A-F]/g)?.length ?? 0) + 3
+}
+
+/**
+ * `values` (repeats dropped) as `in` filter values, `(…)` each, sized to fit one request: use as
+ * `.filter(column, "in", list)`. A write (`update … in`) uses this; a read uses `readIn`.
+ */
+export function inChunks(values: readonly string[]): string[] {
+  const out: string[] = []
+  let chunk: string[] = []
+  let bytes = 0
+  for (const v of new Set(values)) {
+    const q = quote(v)
+    const c = cost(q)
+    if (chunk.length > 0 && (chunk.length === MAX_VALUES || bytes + c > MAX_LIST_BYTES)) {
+      out.push(`(${chunk.join(",")})`)
+      chunk = []
+      bytes = 0
+    }
+    chunk.push(q)
+    bytes += c
+  }
+  if (chunk.length > 0) out.push(`(${chunk.join(",")})`)
+  return out
+}
+
+/** The slice of a PostgREST select builder an `in` read needs. */
+interface InQuery {
+  filter(column: string, op: "in", value: string): PromiseLike<{ data: unknown[] | null; error: Failure | null }>
+}
+
+/**
+ * Every row of `query()` whose `column` is one of `values`, one request per chunk, all at once. Never throws: rows
+ * of every chunk that answered come back with the FIRST failure (a throw counts as one), so a caller decides
+ * whether a partial read is a failed read. No values: no request.
+ */
+export async function readIn<T>(query: () => InQuery, column: string, values: readonly string[]): Promise<ListRead<T>> {
+  const reads = await Promise.all(
+    inChunks(values).map((list) =>
+      Promise.resolve(query().filter(column, "in", list)).then(
+        (r) => r,
+        (err: unknown) => ({ data: null, error: { message: err instanceof Error ? err.message : String(err) } }),
+      ),
+    ),
+  )
+  return { data: reads.flatMap((r) => (r.data ?? []) as T[]), error: reads.find((r) => r.error)?.error ?? null }
+}

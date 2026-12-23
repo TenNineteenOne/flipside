@@ -190,6 +190,21 @@ describe("resolve", () => {
     expect(out.size).toBe(4)
   })
 
+  it("review 3 defect 4: 200 known non-Latin names are all read back, none looked up again, every request under 16 KB", async () => {
+    const w = await world()
+    // 12 CJK characters percent-encode to 108 bytes: 200 of them in one request pass the 16 KB the host allows.
+    const keys = Array.from({ length: 200 }, (_, i) => `坂本龍一の音楽と夜の静けさ${i}`)
+    const { error } = await admin.from("artists").insert(keys.map((k) => ({ name: w.name(k), name_lower: w.name(k).toLowerCase() })))
+    if (error) throw new Error(error.message)
+    const lookup = vi.fn(async (name: string) => ({ name }))
+    const out = await doorway().resolve(keys.map(w.name), lookup)
+    expect(lookup).not.toHaveBeenCalled()
+    expect(out.size).toBe(200)
+    const reads = kit.requests.filter((r) => r.table === "artists" && r.method === "GET" && r.query.includes("name_lower=in."))
+    expect(reads.length).toBeGreaterThan(1)
+    for (const r of reads) expect(new URLSearchParams(r.query).toString().length).toBeLessThan(12_000)
+  })
+
   it("mints on a miss when the lookup confirms the artist", async () => {
     const w = await world()
     const out = await doorway().resolve([w.name("New Band")], async (name) => ({ name, genres: ["rock"], popularity: 12 }))
