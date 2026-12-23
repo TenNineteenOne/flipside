@@ -7,7 +7,8 @@ import { randomUUID } from "node:crypto"
 import { afterEach, describe, expect, it } from "vitest"
 import { admin, call, cleanup, countingClient, kit, newUser, seedRows, type U } from "@/lib/feed-queue/check-kit"
 import { POST as onboard } from "@/app/api/onboarding/seeds/route"
-import { GET as list, POST as add, DELETE as remove } from "@/app/api/settings/seed-artists/route"
+import { POST as add, DELETE as remove } from "@/app/api/settings/seed-artists/route"
+import { SeedPicks } from "@/lib/seed-picks"
 import { readStart } from "@/lib/taste-signals/start"
 
 afterEach(cleanup)
@@ -62,7 +63,7 @@ describe("the name of a pick", () => {
     const ids = await roster(u, ["one", "two", "three"])
     expect((await routes[route](Object.values(ids).map((id) => pick(id, "Spoofed")))).status).toBe(200)
     expect((await stored(u)).map((r) => r.name).sort()).toEqual([`${u.tag}-one`, `${u.tag}-three`, `${u.tag}-two`])
-    const listed = (await call(list, "GET", "/api/settings/seed-artists")).body as { artists: { name: string }[] }
+    const listed = { artists: (await new SeedPicks(admin, u.id).list()).data }
     expect(listed.artists.map((a) => a.name).sort()).toEqual([`${u.tag}-one`, `${u.tag}-three`, `${u.tag}-two`])
   })
 
@@ -73,7 +74,7 @@ describe("the name of a pick", () => {
     const none = Promise.resolve({ data: [], error: null })
     const start = await readStart(countingClient(), u.id, { thumbsUp: none, thumbsDown: none, saved: none } as never)
     expect(start.picks).toEqual([`${u.tag}-one`])
-    const listed = (await call(list, "GET", "/api/settings/seed-artists")).body as { artists: { name: string }[] }
+    const listed = { artists: (await new SeedPicks(admin, u.id).list()).data }
     expect(listed.artists.map((a) => a.name)).toEqual([`${u.tag}-one`])
   })
 })
