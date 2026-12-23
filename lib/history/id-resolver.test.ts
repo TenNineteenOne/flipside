@@ -343,7 +343,7 @@ describe("resolveUnresolvedArtistIds — failed lookups are retried soon (#284)"
       return null
     })
     await resolveUnresolvedArtistIds({ supabase: makeSupabase(listened, []), userId: "user-1" })
-    expect(artistInfo).toHaveBeenCalledWith("Down", { throwOnFailure: true })
+    expect(artistInfo).toHaveBeenCalledWith("Down")
     expect(ageDays(listened[0])).toBeGreaterThan(5.9) // retried after 7 - 6 = 1 more day
     expect(ageDays(listened[1])).toBeLessThan(0.1)
   })

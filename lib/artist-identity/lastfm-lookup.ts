@@ -33,7 +33,7 @@ export function mergeEnrichment(artist: Artist, enrichment: ArtistEnrichment | n
  */
 export function lastfmResolve(name: string, lf: Lastfm = defaultLastfm): Promise<Artist[]> {
   if (!lf.hasKey()) return Promise.resolve([])
-  return lf.artistInfo(name, { throwOnFailure: true }).then((e) =>
+  return lf.artistInfo(name).then((e) =>
     e
       ? [{ id: "", spotifyId: null, name, genres: e.genres, popularity: e.popularity, imageUrl: null }]
       : [],

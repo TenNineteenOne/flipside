@@ -88,11 +88,11 @@ describe("timeout", () => {
     expect(spy.mock.calls.map((c) => c[0])).toEqual([8000, 6000])
   })
 
-  it("a timed-out getInfo is transient: null and NOT cached", async () => {
+  it("a timed-out getInfo is transient: it throws and is NOT cached", async () => {
     const abort = new DOMException("timed out", "TimeoutError")
     const { fn } = fakeFetch(abort)
     const { lf, cache } = make(fn)
-    expect(await lf.artistInfo(uniq("x"))).toBeNull()
+    await expect(lf.artistInfo(uniq("x"))).rejects.toThrow()
     expect(cache.rows.size).toBe(0)
   })
 
@@ -141,8 +141,8 @@ describe("cache read-through", () => {
     const { lf, cache } = make(fn)
     expect(await lf.artistInfo(uniq("gone"))).toBeNull()
     expect(cache.rows.size).toBe(1)
-    expect(await lf.artistInfo(uniq("busy"))).toBeNull()
-    expect(await lf.artistInfo(uniq("down"))).toBeNull()
+    await expect(lf.artistInfo(uniq("busy"))).rejects.toThrow("error 29")
+    await expect(lf.artistInfo(uniq("down"))).rejects.toThrow("500")
     expect(cache.rows.size).toBe(1)
   })
 
@@ -305,7 +305,7 @@ describe("a changed answer shape is not 'not found' (#284)", () => {
   it("getInfo: a body with no artist and no error is transient, not cached; error 6 still is", async () => {
     const { fn } = fakeFetch(json({}), json({ error: 6 }))
     const { lf, cache } = make(fn)
-    expect(await lf.artistInfo(uniq("shape"))).toBeNull()
+    await expect(lf.artistInfo(uniq("shape"))).rejects.toThrow("unexpected shape")
     expect(cache.rows.size).toBe(0)
     expect(await lf.artistInfo(uniq("gone"))).toBeNull()
     expect(cache.rows.size).toBe(1)
@@ -314,12 +314,12 @@ describe("a changed answer shape is not 'not found' (#284)", () => {
   it("getInfo: error 6 is a remembered not-found with HTTP 200 and with HTTP 404; other 404s are not", async () => {
     const { fn } = fakeFetch(json({ error: 6 }, 200), json({ error: 6 }, 404), json({ error: 29 }, 404), new Response("nope", { status: 404 }))
     const { lf, cache } = make(fn)
-    expect(await lf.artistInfo(uniq("ok"), { throwOnFailure: true })).toBeNull()
+    expect(await lf.artistInfo(uniq("ok"))).toBeNull()
     expect(cache.rows.size).toBe(1)
-    expect(await lf.artistInfo(uniq("404"), { throwOnFailure: true })).toBeNull()
+    expect(await lf.artistInfo(uniq("404"))).toBeNull()
     expect(cache.rows.size).toBe(2)
-    await expect(lf.artistInfo(uniq("other"), { throwOnFailure: true })).rejects.toThrow()
-    await expect(lf.artistInfo(uniq("html"), { throwOnFailure: true })).rejects.toThrow()
+    await expect(lf.artistInfo(uniq("other"))).rejects.toThrow()
+    await expect(lf.artistInfo(uniq("html"))).rejects.toThrow()
     expect(cache.rows.size).toBe(2)
   })
 
@@ -344,11 +344,9 @@ describe("a changed answer shape is not 'not found' (#284)", () => {
     await expect(make(fn).lf.searchArtists(uniq("down"))).rejects.toThrow("503")
   })
 
-  it("getInfo with throwOnFailure throws on a failed call; without it the answer is null", async () => {
-    const { fn } = fakeFetch(json({}, 500), json({}, 500))
-    const { lf } = make(fn)
-    await expect(lf.artistInfo(uniq("down"), { throwOnFailure: true })).rejects.toThrow("500")
-    expect(await lf.artistInfo(uniq("down"))).toBeNull()
+  it("getInfo: a failed call with nothing stored throws instead of answering not-found", async () => {
+    const { fn } = fakeFetch(json({}, 500))
+    await expect(make(fn).lf.artistInfo(uniq("down"))).rejects.toThrow("500")
   })
 })
 

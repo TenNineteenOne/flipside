@@ -20,14 +20,7 @@ import {
   incLastfmSimilar,
   incLastfmTag,
 } from "@/lib/metrics/api-call-counter"
-import {
-  cachedArtistEnrichment,
-  cachedArtistSearch,
-  cachedSimilarArtistNames,
-  cachedTagArtistNames,
-  prefetchCacheRows,
-  type CacheStore,
-} from "./cache"
+import { cached, prefetchCacheRows, type CacheStore } from "./cache"
 import { runLastfm } from "./limit"
 import { genreTagName } from "./tag-name"
 import type { ArtistEnrichment, LastfmArtistCandidate, SimilarArtistRef } from "./types"
@@ -146,11 +139,10 @@ export interface Lastfm {
   similarArtists(artistName: string): Promise<SimilarArtistRef[]>
   /**
    * artist.getInfo → genres + popularity, cached (7d; not-found 12h). null for
-   * not-found, a transient failure (not cached) or a missing key (no cache read).
-   * With `throwOnFailure`, a transient failure with no stored answer throws, so a caller that
-   * saves "not found" for a week can tell it from a failed call.
+   * not-found or a missing key (no cache read). THROWS on a failed call with no stored answer (never cached), so a
+   * caller that saves "not found" for a week can tell it from a failed call (#284).
    */
-  artistInfo(name: string, opts?: { throwOnFailure?: boolean }): Promise<ArtistEnrichment | null>
+  artistInfo(name: string): Promise<ArtistEnrichment | null>
   /**
    * Read the cache rows for many getInfo / getSimilar names in one round trip,
    * so the per-name calls that follow skip their own cache SELECT. Best-effort,
@@ -311,14 +303,14 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
   return {
     hasKey: () => !!apiKey(),
 
-    tagTopArtists: (tag, limit = 20) => cachedTagArtistNames(tag, limit, tagWithRetry, cache),
+    tagTopArtists: (tag, limit = 20) => cached("tag_top", `${tag}:${limit}`, () => tagWithRetry(tag, limit), cache),
 
-    similarArtists: (artistName) => cachedSimilarArtistNames(artistName, similarRaw, cache),
+    similarArtists: (artistName) => cached("similar", artistName, () => similarRaw(artistName), cache),
 
-    artistInfo: async (name, opts) => {
+    artistInfo: async (name) => {
       const key = apiKey()
       if (!key) return null
-      return cachedArtistEnrichment(name, () => infoRaw(name, key), cache, opts?.throwOnFailure)
+      return cached("getInfo", name, () => infoRaw(name, key), cache)
     },
 
     prefetch: async (kind, names) => {
@@ -329,7 +321,7 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
     searchArtists: async (query, limit = SEARCH_LIMIT) => {
       const q = query.trim()
       if (q.length === 0) return []
-      return cachedArtistSearch<LastfmArtistCandidate>(q, limit, searchRaw, cache)
+      return cached("search", `${q}:${limit}`, () => searchRaw(q, limit), cache)
     },
   }
 }

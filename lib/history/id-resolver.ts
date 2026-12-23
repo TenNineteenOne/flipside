@@ -183,7 +183,7 @@ async function resolveLastFmBatch(params: {
     batch.map((r) => r.lastfm_artist_name),
     async (name) => {
       try {
-        const enrichment = await lastfm.artistInfo(name, { throwOnFailure: true })
+        const enrichment = await lastfm.artistInfo(name)
         if (!enrichment) {
           // Genuine "artist not found" (or no apiKey).
           console.log(`[resolveLastFmArtistIds] no-getInfo name="${name}" → unresolved`)
