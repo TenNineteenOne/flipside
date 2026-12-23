@@ -65,8 +65,9 @@ interface SnapCardProps {
 /**
  * Whether a card would draw and act the same: one artist's verdict re-renders that card, not every card on the
  * page. Lists every `triage` read of SnapCard, CardActions and TrackList: a new read there goes here too.
+ * Exported for its test.
  */
-function sameCard(p: SnapCardProps, n: SnapCardProps) {
+export function sameCard(p: SnapCardProps, n: SnapCardProps) {
   const { a } = n
   const [t, u] = [p.triage, n.triage]
   return p.a === a && p.eager === n.eager && p.enter === n.enter &&
