@@ -6,6 +6,7 @@ import { MAX_SEARCH_MS } from "@/lib/playlist/match"
 import { backoffStamp, freedStamp, LOCK_MS } from "@/lib/playlist/lock"
 import { latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
 import { withinBudget } from "@/lib/within-budget"
+import { runClock } from "@/lib/run-clock"
 import { buildFeed } from "@/lib/recommendation/refresh-feed"
 import { FeedQueue, MIN_FRESH_CARDS } from "@/lib/feed-queue"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
@@ -13,8 +14,8 @@ import { isPlaylistConfigured } from "@/lib/spotify/owner"
 export const maxDuration = 300
 
 /**
- * One user's path must fit in maxDuration (#349): blocking build, then the background tiers (stopped by FINISH_BY_MS), then
- * loading the Feed and the lock restamp, then the playlist (search up to MAX_SEARCH_MS, a request already sent, the writes).
+ * One user's path must fit in maxDuration (#349): blocking build, then the background tiers (stopped AFTER_TOPUP_MS before
+ * the end), then loading the Feed and the lock restamp, then the playlist (search up to MAX_SEARCH_MS, a request already sent, the writes).
  */
 const BLOCKING_MS = 90_000
 const LOAD_MS = 5_000
@@ -22,10 +23,10 @@ const WRITES_MS = 30_000
 /** The owner's token refresh (one request, 10 s at most) comes before the search. */
 const TOKEN_MS = 10_000
 const PLAYLIST_MS = TOKEN_MS + MAX_SEARCH_MS + WRITES_MS
-/** The top-up's background tiers are stopped by here, counted from the run's start (their abort comes STOP_GRACE_MS earlier). */
-const FINISH_BY_MS = 300_000 - PLAYLIST_MS - LOAD_MS
-/** No new user is started after this: a build that blocks for BLOCKING_MS and is then stopped still leaves the rest. */
-const START_BUDGET_MS = FINISH_BY_MS - BLOCKING_MS
+/** Left of the run when the top-up's background tiers must be stopped (their abort comes STOP_GRACE_MS earlier). */
+const AFTER_TOPUP_MS = PLAYLIST_MS + LOAD_MS
+/** No new user is started with less than this left: a build that blocks for BLOCKING_MS and is then stopped still leaves the rest. */
+const START_MS = AFTER_TOPUP_MS + BLOCKING_MS
 /** The last of Thursday's hourly runs in vercel.json: 2 am Eastern in winter, 3 am in summer. */
 const LAST_HOUR = 7
 
@@ -55,6 +56,7 @@ async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: num
 export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
   if (!isPlaylistConfigured()) return Response.json({ success: true, skipped: "not configured" })
   const started = Date.now()
+  const clock = runClock("api/cron/weekly-playlist", started)
   const thursday = latestWeekday(new Date(started), THURSDAY).toISOString()
   const { data, error } = await supabase
     .from("users")
@@ -88,10 +90,10 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
   const failed: Record<string, number> = {}
   const share = shareOf(due.length, new Date(started), THURSDAY, LAST_HOUR)
   for (const user of due.slice(0, share)) {
-    if (Date.now() - started > START_BUDGET_MS) break
+    if (clock.past(START_MS)) break
     if ((await claimCooldown(supabase, user.id, "playlist_requested_at", LOCK_MS)) === "cooling") continue
     try {
-      await topUpFeed(supabase, user.id, user.fame_level, started + FINISH_BY_MS)
+      await topUpFeed(supabase, user.id, user.fame_level, clock.by(AFTER_TOPUP_MS))
     } catch (err) {
       console.error(`[weekly-playlist] top-up failed err="${err instanceof Error ? err.message : err}"`) // use the cards there are
     }

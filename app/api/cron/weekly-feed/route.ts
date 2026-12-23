@@ -3,17 +3,17 @@ import { FeedQueue } from "@/lib/feed-queue"
 import { apiError } from "@/lib/errors"
 import { latestWeekday, shareOf, WEDNESDAY } from "@/lib/playlist/state"
 import { regenerateFeed } from "@/lib/recommendation/refresh-feed"
+import { runClock } from "@/lib/run-clock"
 
 export const maxDuration = 300
 
-/** No new user is started after this; one regeneration must fit in what is left of maxDuration. */
-const START_BUDGET_MS = 150_000
 /**
- * A user's build is stopped by here, counted from the run's start: a blocking part still running is given up on, the
- * background's abort comes 10 s earlier. That leaves 30 s of maxDuration for the replacement, one batch of colours (13 s)
- * and the stamp.
+ * Left of the run when a user's build must be stopped: a blocking part still running is given up on, the background's
+ * abort comes STOP_GRACE_MS earlier. This is for the replacement, one batch of colours (13 s) and the stamp.
  */
-const FINISH_BY_MS = 270_000
+const AFTER_BUILD_MS = 30_000
+/** No new user is started with less than this left: a build gets at least 120 s before it is stopped. */
+const START_MS = AFTER_BUILD_MS + 120_000
 /** The last of Wednesday's hourly runs in vercel.json. */
 const LAST_HOUR = 23
 
@@ -26,6 +26,7 @@ const LAST_HOUR = 23
  */
 export const GET = withCronRoute("weekly-feed", async ({ supabase }) => {
   const started = Date.now()
+  const clock = runClock("api/cron/weekly-feed", started)
   const dayStart = latestWeekday(new Date(started), WEDNESDAY)
   const { data, error } = await supabase
     .from("users")
@@ -44,13 +45,13 @@ export const GET = withCronRoute("weekly-feed", async ({ supabase }) => {
   let reached = 0
   const share = due.slice(0, shareOf(due.length, new Date(started), WEDNESDAY, LAST_HOUR))
   for (const user of share) {
-    if (Date.now() - started > START_BUDGET_MS) break
+    if (clock.past(START_MS)) break
     reached++
     const stamp = Date.now()
     const claim = await new FeedQueue(supabase, user.id).claimBuild(stamp - dayStart.getTime(), stamp)
     if (!claim) continue
     try {
-      const result = await regenerateFeed(supabase, user.id, user.fame_level, started + FINISH_BY_MS)
+      const result = await regenerateFeed(supabase, user.id, user.fame_level, clock.by(AFTER_BUILD_MS))
       if (result === "fresh") refreshed++
       else failed++
       if (result === "down") {

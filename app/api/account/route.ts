@@ -6,8 +6,9 @@ import { clearPlaylist } from "@/lib/playlist/assemble"
 import { claimTurn } from "@/lib/playlist/lock"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
+import { withinBudget } from "@/lib/within-budget"
 
-export const maxDuration = 120 // up to 62 s behind a running playlist update, then CLEAR_MS for the clear
+export const maxDuration = 120 // lib/run-clock checks it. Up to 62 s behind a running playlist update, then CLEAR_MS for the clear
 /** The clear is best effort: it never delays the delete past this. */
 const CLEAR_MS = 20_000
 
@@ -21,9 +22,7 @@ export const DELETE = withAuthedCsrfRoute(async ({ userId, request }): Promise<R
   if (configured) {
     locked = (await claimTurn(supabase, userId)) === "claimed"
     // needs the row we are about to delete; Spotify retries and waits can run long, and the account must go
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([clearPlaylist(supabase, userId), new Promise((r) => (timer = setTimeout(r, CLEAR_MS)))])
-    clearTimeout(timer)
+    await withinBudget(clearPlaylist(supabase, userId), CLEAR_MS)
   }
 
   // All child tables that reference users(id) have ON DELETE CASCADE, so deleting

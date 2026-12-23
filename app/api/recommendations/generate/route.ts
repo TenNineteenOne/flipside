@@ -6,17 +6,18 @@ import { formatGenTiming } from "@/lib/recommendation/gen-timing"
 import { fameToEngine } from "@/lib/settings/fame"
 import { newCallCounts, snapshotCalls, withCallCounts } from "@/lib/metrics/api-call-counter"
 import { buildFeed } from "@/lib/recommendation/refresh-feed"
+import { runClock } from "@/lib/run-clock"
 import { after, type NextRequest } from "next/server"
 
 // The blocking buildRecommendations() call plus after()'s background
 // finish()/color-extraction work can run long; give it the full
 // Hobby/Fluid function budget (F-hardening).
 export const maxDuration = 300
-/** The background part is stopped by this long after the request began (its abort comes 10 s earlier); the rest is for the restore below (#285). */
-const FINISH_BY_MS = 270_000
+/** Left of the run when the background part must be stopped (its abort comes STOP_GRACE_MS earlier): for the restore and colours (#285). */
+const AFTER_BUILD_MS = 30_000
 
 export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
-  const started = Date.now()
+  const clock = runClock("api/recommendations/generate")
   const req = request as NextRequest
 
   const supabase = createServiceClient()
@@ -122,7 +123,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // deterministic name-hash hue.
     after(() => withCallCounts(calls, async () => {
       // The rest of the build, its replacement settling, then colours (the order is buildFeed's).
-      await build.finish(started + FINISH_BY_MS)
+      await build.finish(clock.by(AFTER_BUILD_MS))
 
       // Full-generation call counts (blocking + background). The [gen-timing]
       // log above snapshots only the blocking window; this exposes the true

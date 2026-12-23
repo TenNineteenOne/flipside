@@ -1,10 +1,11 @@
 import type { ServiceClient } from "@/lib/api/with-authed-route"
 import { claimCooldown } from "@/lib/cooldown"
+import { MAX_DURATION_S } from "@/lib/run-clock"
 
 /** One update at a time per user: released when it ends, and longer than any run in case it never does. */
 export const LOCK_MS = 10 * 60_000
-/** A lock older than this is not a running update (Spotify asked us to back off, or the run was killed). Matches `maxDuration` of playlist/send. */
-const RUN_MS = 180 * 1000
+/** A lock older than this is not a running update (Spotify asked us to back off, or the run was killed): playlist/send's whole run. */
+const RUN_MS = MAX_DURATION_S["api/playlist/send"] * 1000
 /** A second press (after a reload, or on another device) waits this long for the one that is running. */
 const JOIN_MS = 60_000
 

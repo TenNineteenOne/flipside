@@ -8,7 +8,7 @@ import { FeedQueue, listChangedSince } from "@/lib/feed-queue"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 
 
-export const maxDuration = 180 // lib/playlist/lock RUN_MS matches; up to 60 s behind another run, 40 s for the Feed, 45 s of searching
+export const maxDuration = 180 // lib/run-clock checks it; lib/playlist/lock RUN_MS is it. Up to 60 s behind another run, 40 s for the Feed, 45 s of searching
 const FAILURES = {
   empty_feed: [409, "Your Feed is empty. Regenerate it first."],
   no_matches: [422, "None of these songs were found on Spotify. Try again with new artists."],

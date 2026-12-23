@@ -5,6 +5,7 @@ import { buildRecommendations } from "@/lib/recommendation/engine"
 import { FEED_PLAY_THRESHOLD, type BuildResult } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 import { withinBudget } from "@/lib/within-budget"
+import { STOP_GRACE_MS } from "@/lib/run-clock"
 
 /** Give the live queue's artists their pictures and cover colours. Never throws. No batch starts after `deadline` (epoch ms). */
 export async function runColorPass(supabase: ServiceClient, userId: string, deadline = Infinity): Promise<void> {
@@ -38,9 +39,6 @@ export interface FeedBuild extends Omit<BuildResult, "finish"> {
    */
   stop(): Promise<void>
 }
-
-/** How long an aborted build gets to stop its lookups and writes before the replacement settles. */
-const STOP_GRACE_MS = 10_000
 
 /** One Feed build for one person, in `mode`. Rejects if the build fails before it wrote anything. */
 export async function buildFeed(supabase: ServiceClient, user: { id: string; fame_level: unknown }, mode: FeedBuildMode): Promise<FeedBuild> {

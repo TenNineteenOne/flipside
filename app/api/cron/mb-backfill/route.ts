@@ -27,16 +27,17 @@ import { withCronRoute } from "@/lib/api/with-authed-route"
 import { readAllRows } from "@/lib/supabase/read-all-rows"
 import type { createServiceClient } from "@/lib/supabase/server"
 import { IN_CHUNK } from "@/lib/supabase/in-chunk"
+import { runClock } from "@/lib/run-clock"
 
 // This worker is almost entirely I/O-wait on the 1-req/s MusicBrainz limiter, so
 // allow the full Hobby/Fluid 300s function budget for a single daily run.
 export const maxDuration = 300
 
 // Per-run cap. An artist costs 1 or 2 MB calls at 1 req/s (search, then resolve if found), so
-// START_BUDGET_MS is usually what ends a run; this is the most it could get through.
+// START_MS is usually what ends a run; this is the most it could get through.
 const BATCH_LIMIT = 240
-/** No artist is started after this: a slow MusicBrainz costs about 20s for one, inside maxDuration. */
-const START_BUDGET_MS = 240_000
+/** No artist is started with less than this left: a slow MusicBrainz costs about 20s for one. */
+const START_MS = 60_000
 
 // Don't re-attempt an artist MB already failed to resolve more often than this.
 const REATTEMPT_INTERVAL_DAYS = 14
@@ -128,6 +129,7 @@ async function readQueue(supabase: ServiceClient, now: Date) {
 
 export const GET = withCronRoute("mb-backfill", async ({ supabase }) => {
   const started = Date.now()
+  const clock = runClock("api/cron/mb-backfill", started)
   const { batch, error: queueErr } = await readQueue(supabase, new Date(started))
 
   if (queueErr) {
@@ -148,7 +150,7 @@ export const GET = withCronRoute("mb-backfill", async ({ supabase }) => {
 
   // Serial loop — the MB limiter enforces 1 req/s across both calls per artist.
   for (const artist of batch) {
-    if (Date.now() - started > START_BUDGET_MS) {
+    if (clock.past(START_MS)) {
       console.log(`[mb-backfill] stopped early with ${batch.length - batch.indexOf(artist)} artists left`)
       break
     }
