@@ -19,7 +19,7 @@ import { useFeedGeneration } from "@/lib/hooks/use-feed-generation"
 import { useFeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import type { GenerateResult } from "@/lib/client/feed-generation"
-import { createFeedList } from "@/lib/client/feed-list"
+import { createFeedList, type FeedList } from "@/lib/client/feed-list"
 import { goToSignIn } from "@/lib/client/playlist-send"
 import type { FeedLayout } from "@/lib/feed/layout-guess"
 import { FEED_LOW } from "@/lib/feed/list"
@@ -98,7 +98,9 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
   // poller appends the rest of a build after first paint, and Regenerate swaps or replaces them. Keyed by
   // artist_id so React never remounts an existing card on append.
   const [recs, setRecs] = useState<CardArtist[]>(recommendations)
-  const listRef = useRef(createFeedList<CardArtist>({ initial: recommendations, filling, onChange: setRecs, rated: () => triageRef.current.signals }))
+  const listRef = useRef<FeedList<CardArtist> | null>(null)
+  // Built once, on the first render (the lazy-ref pattern): its seed is the first render's props.
+  if (listRef.current === null) listRef.current = createFeedList<CardArtist>({ initial: recommendations, filling, onChange: setRecs, rated: () => triageRef.current.signals })
 
   // Background top-up: when few unrated artists are left (the server has already used its reserve), generate more on mount and
   // surface the results via router.refresh() once done. The in-flight run is
@@ -119,7 +121,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
       // New cards land server-side; restart the poller so they surface
       // without waiting for a hard navigation (router.refresh() alone
       // doesn't re-arm an already-stopped/never-started poller).
-      if (r.ok) listRef.current.fill()
+      if (r.ok) listRef.current!.fill()
       router.refresh()
     })
     return () => {
@@ -134,7 +136,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
   // from the top-up effect, which returns early on a full queue.
   const releaseGeneration = generation.release
   useEffect(() => {
-    const list = listRef.current
+    const list = listRef.current!
     list.start()
     return () => {
       list.stop()
@@ -194,7 +196,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
    * "both" then updates the playlist; the server waits until the new Feed is complete.
    */
   function regenerate(choice: RegenChoice) {
-    return listRef.current.regenerate(choice, {
+    return listRef.current!.regenerate(choice, {
       requestMore: (opts) => generation.requestMore(opts),
       toast: (message) => void toast(message),
       signIn: goToSignIn,

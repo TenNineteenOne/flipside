@@ -232,3 +232,5 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
     regenerate,
   }
 }
+
+export type FeedList<A extends FeedRec> = ReturnType<typeof createFeedList<A>>
