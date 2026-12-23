@@ -8,6 +8,8 @@ const LOCK_MS = 10 * 60_000
 const RUN_MS = MAX_DURATION_S["api/playlist/send"] * 1000
 /** A second press (after a reload, or on another device) waits this long for the one that is running. */
 const JOIN_MS = 60_000
+/** A turn that stays alive stamps itself this often, so it never ages past RUN_MS while it runs. */
+const HEARTBEAT_MS = RUN_MS / 2
 
 /**
  * How a turn ends. The stamp left behind is also the weekly job's queue order (`playlist_requested_at` ascending, nulls
@@ -23,7 +25,7 @@ export type TurnOutcome = "done" | "failed" | "back off"
 export interface PlaylistTurn {
   /** Stamp the lock again, so a long turn never looks stale (older than RUN_MS) to someone waiting. False: the stamp failed. */
   keepAlive(): Promise<boolean>
-  /** End the turn. Never throws; a failed write is logged (the lock then frees itself after LOCK_MS). */
+  /** End the turn (and its heartbeat). Never throws; a failed write is logged (the lock then frees itself after LOCK_MS). */
   release(outcome: TurnOutcome): Promise<void>
 }
 
@@ -33,30 +35,36 @@ const STAMP: Record<TurnOutcome, () => string | null> = {
   "back off": () => new Date(Date.now() - RUN_MS - 1000).toISOString(),
 }
 
-function turn(supabase: ServiceClient, userId: string): PlaylistTurn {
+function turn(supabase: ServiceClient, userId: string, stayAlive: boolean): PlaylistTurn {
   const stamp = async (at: string | null) => (await supabase.from("users").update({ playlist_requested_at: at }).eq("id", userId)).error
-  return {
+  const self: PlaylistTurn = {
     async keepAlive() {
       const error = await stamp(new Date().toISOString())
       if (error) console.error(`[playlist-lock] restamp failed err="${error.message}"`)
       return !error
     },
     async release(outcome) {
+      clearInterval(heartbeat)
       const error = await stamp(STAMP[outcome]())
       if (error) console.error(`[playlist-lock] release failed outcome="${outcome}" err="${error.message}"`)
     },
   }
+  // shortcut: a turn that throws before its release keeps beating until the invocation ends (the lock is held then anyway).
+  const heartbeat = stayAlive ? setInterval(() => void self.keepAlive(), HEARTBEAT_MS) : undefined
+  heartbeat?.unref?.()
+  return self
 }
 
 /**
  * Claim the user's turn. `wait`: wait up to JOIN_MS for a running update to finish (the button, an account delete);
  * without it a held lock is "busy" at once (the weekly job). "busy": still held after the wait, or stale (a back-off);
- * "gone": the account no longer exists (only when waiting: without it a missing row is "busy").
+ * "gone": the account no longer exists (only when waiting: without it a missing row is "busy"). `stayAlive`: the turn
+ * stamps itself every HEARTBEAT_MS until released, for a turn that can outlast RUN_MS (the weekly job's top-up).
  */
-export async function claimTurn(supabase: ServiceClient, userId: string, { wait }: { wait: boolean }): Promise<PlaylistTurn | "busy" | "gone"> {
+export async function claimTurn(supabase: ServiceClient, userId: string, { wait, stayAlive = false }: { wait: boolean; stayAlive?: boolean }): Promise<PlaylistTurn | "busy" | "gone"> {
   const until = Date.now() + JOIN_MS
   for (;;) {
-    if ((await claimCooldown(supabase, userId, "playlist_requested_at", LOCK_MS)) === "claimed") return turn(supabase, userId)
+    if ((await claimCooldown(supabase, userId, "playlist_requested_at", LOCK_MS)) === "claimed") return turn(supabase, userId, stayAlive)
     if (!wait) return "busy"
     const { data, error } = await supabase.from("users").select("playlist_requested_at").eq("id", userId).maybeSingle()
     if (!error && !data) return "gone"

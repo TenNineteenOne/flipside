@@ -90,7 +90,8 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
   const share = shareOf(due.length, new Date(started), THURSDAY, LAST_HOUR)
   for (const user of due.slice(0, share)) {
     if (clock.past(START_MS)) break
-    const turn = await claimTurn(supabase, user.id, { wait: false })
+    // The top-up can outlast RUN_MS: an account delete must never see this turn as stale (#349).
+    const turn = await claimTurn(supabase, user.id, { wait: false, stayAlive: true })
     if (typeof turn === "string") continue // someone's update is running
     try {
       await topUpFeed(supabase, user.id, user.fame_level, clock.by(AFTER_TOPUP_MS))
