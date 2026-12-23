@@ -1,5 +1,6 @@
 "use client"
 
+import { onboardingSettings } from "@/lib/settings/onboarding-payload"
 import { useEffect, useState } from "react"
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
@@ -130,15 +131,7 @@ export function OnboardingForm({ playlists }: { playlists: boolean }) {
       // failure rejects (→ the generic error below).
       const promises: Promise<boolean>[] = []
 
-      const settingsPayload: SettingsPatch = {}
-      // Always persist the platform choice (even on skip) so outbound links
-      // reflect the user's selection on the very first feed view. Default is
-      // Spotify so the value is never unexpected if the user didn't touch it.
-      settingsPayload.preferredMusicPlatform = musicPlatform
-      if (weeklyPlaylist) settingsPayload.weeklyPlaylist = true
-      if (!skip && selectedGenres.length > 0) {
-        settingsPayload.selectedGenres = selectedGenres.map((g) => g.lastfmTag)
-      }
+      const settingsPayload = onboardingSettings({ musicPlatform, weeklyPlaylist, skip, genreTags: selectedGenres.map((g) => g.lastfmTag) })
       const save = (patch: SettingsPatch) => patchSettings(patch).then(
         ({ history }) => {
           if (history?.lastfm?.error) toast.error(sourceErrorText(history.lastfm.error, "Last.fm"))
