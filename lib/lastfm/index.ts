@@ -1,9 +1,8 @@
 /**
- * The Last.fm adapter (#175 E1) for artists and tags. The one other caller of
- * ws.audioscrobbler.com is the history reader (`lib/history/lastfm.ts`), which
- * shares this gate and counters. It owns the API key lookup, base URL, per-endpoint
- * timeouts, the shared rate/concurrency gate (`./limit`), the `lastfm_cache`
- * read-through (`./cache`) and the per-endpoint live-call counters.
+ * The Last.fm adapter (#175 E1) for artists and tags. Its requests go through the one live call (`./live`: key,
+ * base URL, gate, counter tick, timeout, error codes), shared with the history reader (`lib/history/lastfm.ts`).
+ * It owns the per-endpoint URLs, timeouts and counters, what each endpoint's answer means, and the
+ * `lastfm_cache` read-through (`./cache`).
  *
  * Callers (the Feed engine, the identity doorway, onboarding search,
  * history genre lookups) depend on `lastfm` (or a `createLastfm({...})` with fakes in
@@ -13,7 +12,6 @@
  * autocorrect, encoding, timeouts). Counters tick once per LIVE request, at
  * dispatch inside the gate; cache hits never reach the network or a counter.
  */
-import type { LastfmLimiter as Limiter } from "./limit"
 import {
   incLastfmGetInfo,
   incLastfmSearch,
@@ -21,14 +19,12 @@ import {
   incLastfmTag,
 } from "@/lib/metrics/api-call-counter"
 import { cached, prefetchCacheRows, type CacheStore } from "./cache"
-import { runLastfm } from "./limit"
+import { asArray, createLive, LASTFM_BASE, LastfmCallError, type LiveDeps } from "./live"
 import { genreTagName } from "./tag-name"
 import type { ArtistEnrichment, LastfmArtistCandidate, SimilarArtistRef } from "./types"
 
 export type { ArtistEnrichment, LastfmArtistCandidate, SimilarArtistRef } from "./types"
 export type { CacheStore } from "./cache"
-
-const LASTFM_BASE = "https://ws.audioscrobbler.com/2.0"
 
 // tag.gettopartists may fire TWO sequential calls (as-is, then a spaced retry
 // on empty), so a high per-call ceiling stacks into a ~16s worst case. Valid
@@ -78,11 +74,6 @@ interface RawLastfmArtist {
   mbid?: string
   listeners?: string
   image?: Array<{ "#text"?: string; size?: string }>
-}
-
-/** Last.fm sends a lone result as an object, not a one-element array. */
-function asArray<T>(v: T | T[] | null | undefined): T[] {
-  return Array.isArray(v) ? v : v ? [v] : []
 }
 
 /** Pick the largest non-empty image URL Last.fm returned, or null. */
@@ -153,54 +144,31 @@ export interface Lastfm {
   searchArtists(query: string, limit?: number): Promise<LastfmArtistCandidate[]>
 }
 
-export interface LastfmDeps {
-  /** Read at call time (tests stub the env). Default: process.env.LASTFM_API_KEY. */
-  apiKey?: () => string | undefined
-  /** Default: the global fetch, resolved at call time (so spies/stubs apply). */
-  fetch?: typeof fetch
-  /** Default: the process-wide Last.fm gate. */
-  limiter?: Limiter
+export interface LastfmDeps extends LiveDeps {
   /** Default: the Supabase `lastfm_cache` table. */
   cache?: CacheStore
 }
 
 export function createLastfm(deps: LastfmDeps = {}): Lastfm {
-  const apiKey = deps.apiKey ?? (() => process.env.LASTFM_API_KEY)
-  const doFetch: typeof fetch = deps.fetch ?? ((input, init) => fetch(input, init))
-  const gate = deps.limiter ?? { run: runLastfm }
+  const live = createLive(deps)
   const cache = deps.cache
   let keyMissingWarned = false
-  let refusalWarned = false
 
-  /** One live request: gated, counted at dispatch, with its endpoint's timeout. */
-  function live(url: string, timeoutMs: number, count: () => void): Promise<Response> {
-    return gate.run(async () => {
-      count()
-      const res = await doFetch(url, { signal: AbortSignal.timeout(timeoutMs) })
-      // A bad or suspended key fails every call: say which, once per process (10 = invalid key, 26 = suspended, 29 = rate limit).
-      if (res.status === 403 && !refusalWarned) {
-        refusalWarned = true
-        const body = (await res.clone().json().catch(() => null)) as { error?: number; message?: string } | null
-        console.error(`[lfm] refused status=403 error=${body?.error ?? "?"} message="${body?.message ?? ""}"`)
-      }
-      return res
-    })
-  }
+  /** Error 6 (no such artist/tag) is an answer, not a failure. */
+  const notFound = (err: unknown) => err instanceof LastfmCallError && err.code === 6
 
   // Throws on transient failure (non-2xx / timeout / network) so the cache
   // layer can tell "genuinely empty" (negative-cacheable) from "failed".
-  async function tagOnce(tag: string, limit: number, key: string): Promise<string[]> {
-    const url =
-      `${LASTFM_BASE}/?method=tag.gettopartists` +
-      `&tag=${encodeURIComponent(tag)}&api_key=${key}&format=json&limit=${limit}`
-    const res = await live(url, TAG_TIMEOUT_MS, incLastfmTag)
-    if (!res.ok) throw new Error(`lastfm tag.gettopartists ${res.status}`)
-    const data = await res.json()
-    // An error body arrives with HTTP 200; throwing keeps it out of the 12h empty cache.
-    if (data?.error) throw new Error(`lastfm tag.gettopartists error ${data.error}`)
+  async function tagOnce(tag: string, limit: number): Promise<string[]> {
+    const data = (await live.call(
+      "tag.gettopartists",
+      (key) => `${LASTFM_BASE}/?method=tag.gettopartists&tag=${encodeURIComponent(tag)}&api_key=${key}&format=json&limit=${limit}`,
+      TAG_TIMEOUT_MS,
+      incLastfmTag,
+    )) as { topartists?: { artist?: { name: string } | Array<{ name: string }> } }
     // No `topartists` at all is a changed shape, not an empty tag: throwing keeps it out of the 12h empty cache (#284).
-    if (!data?.topartists || typeof data.topartists !== "object") throw new Error("lastfm tag.gettopartists unexpected shape")
-    return asArray<{ name: string }>(data.topartists.artist).map((a) => a.name).filter(Boolean)
+    if (!data.topartists || typeof data.topartists !== "object") throw new Error("lastfm tag.gettopartists unexpected shape")
+    return asArray(data.topartists.artist).map((a) => a.name).filter(Boolean)
   }
 
   // Genre-tree tags are hyphenated slugs but Last.fm indexes tags as people
@@ -209,40 +177,36 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
   // genre's real name ("r-b" → "r&b", "lo-fi-indie" → "lo-fi indie", #216),
   // or with spaces when that name is the slug itself ("samba-rock").
   async function tagWithRetry(tag: string, limit: number): Promise<string[]> {
-    const key = apiKey()
-    if (!key) return []
-    const names = await tagOnce(tag, limit, key)
+    if (!live.hasKey()) return []
+    const names = await tagOnce(tag, limit)
     if (names.length > 0 || !tag.includes("-")) return names
     const name = genreTagName(tag)
     // A failed retry throws: [] here would be cached as "no artists" for 12 h (#352: failed throws, empty is []).
-    return tagOnce(name === tag ? tag.replace(/-/g, " ") : name, limit, key)
+    return tagOnce(name === tag ? tag.replace(/-/g, " ") : name, limit)
   }
 
   async function similarRaw(artistName: string): Promise<SimilarArtistRef[]> {
-    const key = apiKey()
-    if (!key) {
+    if (!live.hasKey()) {
       if (!keyMissingWarned) {
         console.warn("[lfm] LASTFM_API_KEY not set")
         keyMissingWarned = true
       }
       return []
     }
-    const url =
-      `${LASTFM_BASE}/?method=artist.getSimilar` +
-      `&artist=${encodeURIComponent(artistName)}` +
-      `&api_key=${key}` +
-      `&format=json` +
-      `&limit=50`
-    const res = await live(url, SIMILAR_TIMEOUT_MS, incLastfmSimilar)
-    const data = (await res.json().catch(() => null)) as {
-      similarartists?: { artist: { name: string; match?: string | number } | Array<{ name: string; match?: string | number }> }
-      error?: number
-    } | null
-    // Error 6 is an artist Last.fm doesn't know: genuinely none. Anything else is a failed call (#349).
-    if (data?.error === 6) return []
-    if (!res.ok) throw new Error(`lastfm getSimilar ${res.status}`)
-    if (data?.error) throw new Error(`lastfm getSimilar error ${data.error}`)
-    if (!data?.similarartists || typeof data.similarartists !== "object") throw new Error("lastfm getSimilar unexpected shape")
+    let data: { similarartists?: { artist: { name: string; match?: string | number } | Array<{ name: string; match?: string | number }> } }
+    try {
+      data = await live.call(
+        "artist.getSimilar",
+        (key) => `${LASTFM_BASE}/?method=artist.getSimilar&artist=${encodeURIComponent(artistName)}&api_key=${key}&format=json&limit=50`,
+        SIMILAR_TIMEOUT_MS,
+        incLastfmSimilar,
+      )
+    } catch (err) {
+      // An artist Last.fm doesn't know: genuinely none. Anything else is a failed call (#349).
+      if (notFound(err)) return []
+      throw err
+    }
+    if (!data.similarartists || typeof data.similarartists !== "object") throw new Error("lastfm artist.getSimilar unexpected shape")
 
     return asArray(data.similarartists.artist)
       .map((a) => {
@@ -254,30 +218,30 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
   }
 
   // THROWS on transient failure (non-2xx, network, non-6 Last.fm error) so it
-  // is never cached; null ONLY for a genuine not-found (error 6 / no artist).
-  async function infoRaw(name: string, key: string): Promise<ArtistEnrichment | null> {
-    const url = new URL(LASTFM_BASE)
-    url.searchParams.set("method", "artist.getInfo")
-    url.searchParams.set("artist", name)
-    url.searchParams.set("autocorrect", "1")
-    url.searchParams.set("api_key", key)
-    url.searchParams.set("format", "json")
-
-    const res = await live(url.toString(), GETINFO_TIMEOUT_MS, incLastfmGetInfo)
-    // Error 6 is a definitive "not found" whatever the HTTP status (Last.fm has sent it with a 404).
-    const data = (await res.json().catch(() => null)) as {
-      artist?: {
-        stats?: { listeners?: string }
-        tags?: { tag?: { name?: string } | Array<{ name?: string }> }
-      }
-      error?: number
-    } | null
-    if (data?.error === 6) return null // Genuine "artist not found" — negative-cacheable.
-    if (!res.ok) throw new Error(`lastfm getInfo ${res.status}`)
-    if (!data) throw new Error("lastfm getInfo unreadable body")
-    if (data.error) throw new Error(`lastfm getInfo error ${data.error}`) // Transient/service error — do not cache.
+  // is never cached; null ONLY for a genuine not-found (error 6, whatever the HTTP status).
+  async function infoRaw(name: string): Promise<ArtistEnrichment | null> {
+    let data: { artist?: { stats?: { listeners?: string }; tags?: { tag?: { name?: string } | Array<{ name?: string }> } } }
+    try {
+      data = await live.call(
+        "artist.getInfo",
+        (key) => {
+          const url = new URL(LASTFM_BASE)
+          url.searchParams.set("method", "artist.getInfo")
+          url.searchParams.set("artist", name)
+          url.searchParams.set("autocorrect", "1")
+          url.searchParams.set("api_key", key)
+          url.searchParams.set("format", "json")
+          return url.toString()
+        },
+        GETINFO_TIMEOUT_MS,
+        incLastfmGetInfo,
+      )
+    } catch (err) {
+      if (notFound(err)) return null // Genuine "artist not found" — negative-cacheable.
+      throw err
+    }
     // Last.fm answers a real "not found" with error 6 (#244). A body with neither is a changed shape: don't cache it as one.
-    if (!data.artist) throw new Error("lastfm getInfo unexpected shape")
+    if (!data.artist) throw new Error("lastfm artist.getInfo unexpected shape")
 
     const listeners = parseInt(data.artist.stats?.listeners ?? "0", 10) || 0
     const rawTags = asArray(data.artist.tags?.tag).map((t) => t.name ?? "")
@@ -286,35 +250,32 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
 
   // Throws on transient failure so it isn't cached.
   async function searchRaw(query: string, limit: number): Promise<LastfmArtistCandidate[]> {
-    const key = apiKey()
-    if (!key) return []
-    const url =
-      `${LASTFM_BASE}/?method=artist.search&artist=${encodeURIComponent(query)}` +
-      `&api_key=${key}&format=json&limit=${limit}`
-    const res = await live(url, SEARCH_TIMEOUT_MS, incLastfmSearch)
-    if (!res.ok) throw new Error(`lastfm artist.search ${res.status}`)
-    const data = (await res.json()) as { error?: number }
-    if (data.error) throw new Error(`lastfm artist.search error ${data.error}`)
+    if (!live.hasKey()) return []
+    const data = await live.call(
+      "artist.search",
+      (key) => `${LASTFM_BASE}/?method=artist.search&artist=${encodeURIComponent(query)}&api_key=${key}&format=json&limit=${limit}`,
+      SEARCH_TIMEOUT_MS,
+      incLastfmSearch,
+    )
     // A reply without the matches object is a changed shape, not "no artists" (an empty search carries it, #284).
     if (!(data as { results?: { artistmatches?: unknown } }).results?.artistmatches) throw new Error("lastfm artist.search unexpected shape")
     return mapSearchResponse(data)
   }
 
   return {
-    hasKey: () => !!apiKey(),
+    hasKey: () => live.hasKey(),
 
     tagTopArtists: (tag, limit = 20) => cached("tag_top", `${tag}:${limit}`, () => tagWithRetry(tag, limit), cache),
 
     similarArtists: (artistName) => cached("similar", artistName, () => similarRaw(artistName), cache),
 
     artistInfo: async (name) => {
-      const key = apiKey()
-      if (!key) return null
-      return cached("getInfo", name, () => infoRaw(name, key), cache)
+      if (!live.hasKey()) return null
+      return cached("getInfo", name, () => infoRaw(name), cache)
     },
 
     prefetch: async (kind, names) => {
-      if (!apiKey()) return // both read-throughs skip the cache without a key
+      if (!live.hasKey()) return // both read-throughs skip the cache without a key
       await prefetchCacheRows(kind, names, cache)
     },
 

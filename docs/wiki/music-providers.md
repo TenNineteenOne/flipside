@@ -43,7 +43,7 @@ byte-identical to the pre-#175 fetchers.
 
 The user's listening history (`user.getTopArtists` + `user.getRecentTracks`, 8 s, uncached, throws) is read by
 `fetchLastfmPlays` in `lib/history/lastfm.ts`, the Last.fm adapter beside stats.fm's (`lib/history/statsfm.ts`). It
-goes through the same gate (`runLastfm`) and counts as `user` calls.
+goes through the same live call (`lib/lastfm/live.ts`) and counts as `user` calls.
 
 Deps (`apiKey`, `fetch`, `limiter`, `cache`) are injectable; `lib/lastfm/index.test.ts`
 covers key-missing, timeouts, gate/counters and cache read-through with fakes. Integration
@@ -55,7 +55,7 @@ kinds, each kind supplying only how a stored payload reads back and what empty m
 failed call except an expired not-found, and a failure with nothing to answer from throws; `prefetchCacheRows` / `lastfm.prefetch(kind, names)` reads many
 getInfo or getSimilar rows in one SELECT, each consumed by that key's next read within 60 s —
 the Feed uses it for every resolve batch's misses and for the seeds' / 2nd-hop similars),
-`limit.ts` (`runLastfm`), `types.ts` (`SimilarArtistRef`,
+`live.ts` (`createLive`: the one live call both adapters use — key, base URL, the gate, the counter tick, timeout, the once-per-process 403 warning, and the answer rule: it resolves only with a readable 2xx body without a Last.fm error code, else throws `LastfmCallError` with the status and code, which a caller reads when a code is an answer, e.g. 6), `types.ts` (`SimilarArtistRef`,
 `ArtistEnrichment`, `LastfmArtistCandidate`).
 
 Doorway wiring lives in `lib/artist-identity/lastfm-lookup.ts`: `lastfmResolve` (getInfo as
@@ -68,7 +68,7 @@ deleted 2026-11-12).
 The adapter, the client token and the seeding script were deleted on 2026-11-23 (#217);
 the app makes no Spotify API calls. Its `RateLimited` sentinel, the resolver's retry and
 backoff loop and its per-worker polite delay went with it (#350): Last.fm pacing lives only in
-`lib/lastfm/limit.ts`.
+`lib/lastfm/live.ts`.
 
 ## iTunes — `lib/music-provider/itunes.ts`
 
@@ -96,7 +96,7 @@ match is the normal answer for an artist iTunes lacks.
 | `createOutbound` | `lib/outbound-call.ts` | the one outbound-call module: gate (token bucket, concurrency cap, min gap between dispatch starts), optional breaker (N consecutive failures → open for a cooldown; skipped calls make no request and are not counted; after the cooldown every caller goes through until a result lands), optional call counter, and gate-only calls (gate kept; breaker and counter bypassed). Each source below is an adapter that sets the policy and reports its own breaker failures. The gap is true spacing (a same-tick burst goes out one gap apart) unless `looseSpacing` is set. |
 | iTunes | `itunesFetch` in `itunes.ts` | max 5 concurrent, 50ms gap (`looseSpacing`: same-tick callers go out together, #350); breaker 5 / 60s, trips on 403/429, network and parse failures (other HTTP errors such as 5xx are neutral); `/api/open` is gate-only. `null` from `searchTracksByArtist` lets the preview lookup fall back to Deezer. |
 | Deezer | `deezerGet` in `deezer.ts` | own breaker (5 / 60s; trips on any non-2xx, network, bad body and quota code 4; code 800 is a definitive miss), max 4 concurrent, 100ms gap (`looseSpacing`); playback is gate-only; counted as `deezerCalls` in `[gen-timing]`. |
-| `runLastfm` | `lib/lastfm/limit.ts` | the outbound gate only (Last.fm counts per endpoint itself, no breaker): ~20 req/s bucket (200 burst — one cold generation's blocking window; 50 throttled every cold build, 2026-11-12), max 12 concurrent. The only Last.fm pacing: the resolver adds no delay or retry on top. |
+| `LASTFM_GATE` | `lib/lastfm/live.ts` | the outbound gate only (Last.fm counts per endpoint itself, no breaker): ~20 req/s bucket (200 burst — one cold generation's blocking window; 50 throttled every cold build, 2026-11-12), max 12 concurrent. The only Last.fm pacing: the resolver adds no delay or retry on top. |
 | MusicBrainz | `createMbLimiter` in `lib/artist-identity/musicbrainz.ts` | one at a time, true 1 req/s between call starts, for the #159 backfill. |
 | `api-call-counter.ts` | `lib/metrics/` | measurement only (iTunes / Deezer / Last.fm per endpoint), not a throttle. |
 | `rate-limiter.ts` | — | **login** IP rate-limit (unrelated to music APIs). |

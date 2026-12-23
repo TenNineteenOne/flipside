@@ -11,7 +11,7 @@ are in [[music-providers]]; the replaceability analysis is in [[spotify-dependen
 
 ## Last.fm — the recommendation brain
 Auth: `LASTFM_API_KEY` (public read-only, no OAuth). Every call goes through the one
-adapter, `lib/lastfm` (`lastfm.*`): key, timeouts, the `runLastfm` gate (12 concurrent,
+adapter, `lib/lastfm` (`lastfm.*`): timeouts, the one live call (`lib/lastfm/live.ts`: key, gate, error codes) and its gate (12 concurrent,
 ~20 req/s, 200 burst), the Supabase `lastfm_cache` read-through (with a batched prefetch; an expired row is served when the live call fails) and per-endpoint counters. See
 [[music-providers]].
 

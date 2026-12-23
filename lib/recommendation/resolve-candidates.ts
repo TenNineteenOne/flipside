@@ -14,7 +14,7 @@ export interface ResolveDeps {
    * empty array on no-match or failure. Wired to Last.fm artist.getInfo
    * (#157); the adapter sets `.spotifyId` on each result (null for
    * Last.fm-resolved artists). Pacing is the adapter's own gate
-   * (lib/lastfm/limit.ts), never the resolver's.
+   * (lib/lastfm/live.ts), never the resolver's.
    */
   searchArtists: (name: string) => Promise<Artist[]>
   /**

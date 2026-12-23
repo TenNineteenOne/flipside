@@ -123,7 +123,7 @@ graph TD
 | `recommendation/far-picks.ts` | the always-on far pool (ported from Explore's discovery rails) |
 | `recommendation/playable-candidates.ts` | name → confirmed-playable pipeline (primary pool, bleed, far pool); `livePlayablePorts` |
 | `recommendation/preview-store.ts` | `PreviewStore`, sole owner of `artist_tracks_cache` |
-| `lastfm/` | the one Last.fm adapter: key, timeouts, gate (`limit.ts`), `lastfm_cache` (`cache.ts`), counters |
+| `lastfm/` | the one Last.fm adapter: key, timeouts, live call + gate (`live.ts`), `lastfm_cache` (`cache.ts`), counters |
 | `music-provider/` | `itunes.ts` (previews, `itunesFetch`), shared types |
 | `artist-identity/` | the doorway (`ArtistIdentity`), `artistNameKey`, Last.fm lookup (`lastfm-lookup.ts`), MusicBrainz (`musicbrainz.ts`) — ADR-0001 |
 | `cards/` | server-side card assembly (`CardArtist`, `feed-cards.ts`) |

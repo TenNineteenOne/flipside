@@ -294,7 +294,7 @@ export class ArtistIdentity {
    * Full doorway for callers without their own retry machinery: names → Map
    * keyed by the ORIGINAL input name. Unambiguous names resolve from the table;
    * everything else goes through `lookup` (null = not found → absent) and is
-   * `ensure()`d. The lookups of one call run side by side (the caller's own gate, e.g. lib/lastfm/limit.ts, paces them:
+   * `ensure()`d. The lookups of one call run side by side (the caller's own gate, e.g. lib/lastfm/live.ts, paces them:
    * a heavy first import was one round trip at a time, #352); the writes follow one at a time.
    */
   async resolve(

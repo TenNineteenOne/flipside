@@ -7,7 +7,7 @@
  */
 import { describe, it, vi } from "vitest"
 import { createFakeSupabase, type Tables } from "./__fixtures__/fake-supabase"
-import { createLastfmLimiter } from "@/lib/lastfm/limit"
+import { LASTFM_GATE } from "@/lib/lastfm/live"
 import { createOutbound } from "@/lib/outbound-call"
 import type { Track } from "@/lib/music-provider/types"
 
@@ -142,7 +142,7 @@ async function scenario(label: string, fresh: boolean, tables: Tables = {}) {
   if (fresh) { h.store.clear(); seedDb(tables) }
   h.fake.queries.length = 0
   h.lfm = {}; h.cacheReads = 0; h.cacheWrites = 0; h.itunes = 0
-  h.limiter = createLastfmLimiter(process.env.BENCH_CAP ? { capacity: Number(process.env.BENCH_CAP) } : {})
+  h.limiter = createOutbound({ ...LASTFM_GATE, bucket: { ...LASTFM_GATE.bucket, capacity: Number(process.env.BENCH_CAP ?? LASTFM_GATE.bucket.capacity) } })
   h.itunesLimiter = createOutbound({ maxConcurrency: 5, minIntervalMs: 50, looseSpacing: !process.env.BENCH_STRICT }) // iTunes' gate (lib/music-provider/itunes.ts); BENCH_STRICT=1 measures true spacing
   let seed = 42
   vi.spyOn(Math, "random").mockImplementation(() => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31))
