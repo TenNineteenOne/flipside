@@ -6,7 +6,7 @@ import { claimTurn } from "@/lib/playlist/lock"
 import { latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
 import { withinBudget } from "@/lib/within-budget"
 import { runClock } from "@/lib/run-clock"
-import { buildFeed } from "@/lib/recommendation/refresh-feed"
+import { buildFeed, stopWhenBack } from "@/lib/recommendation/refresh-feed"
 import { FeedQueue, MIN_FRESH_CARDS } from "@/lib/feed-queue"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 
@@ -38,7 +38,7 @@ async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: num
   const build = await withinBudget(pending, BLOCKING_MS)
   if (!build) {
     // shortcut: tier 1 has no abort, so it runs on until it returns; an abort for it would go through the engine.
-    void pending.then((late) => late.stop(), () => {})
+    stopWhenBack(pending)
     throw new Error(`top-up blocked for more than ${BLOCKING_MS / 1000} s`)
   }
   // No colour pass: it has no time limit of its own, and the nightly job paints what is left.

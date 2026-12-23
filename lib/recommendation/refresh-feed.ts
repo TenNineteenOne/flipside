@@ -6,6 +6,7 @@ import { FEED_PLAY_THRESHOLD, type BuildResult } from "@/lib/recommendation/type
 import { fameToEngine } from "@/lib/settings/fame"
 import { withinBudget } from "@/lib/within-budget"
 import { STOP_GRACE_MS } from "@/lib/run-clock"
+import { after } from "next/server"
 
 /** Give the live queue's artists their pictures and cover colours. Never throws. No batch starts after `deadline` (epoch ms). */
 export async function runColorPass(supabase: ServiceClient, userId: string, deadline = Infinity): Promise<void> {
@@ -95,6 +96,20 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
 }
 
 /**
+ * A build given up on: stopped (`FeedBuild.stop`) once it returns. In a request, inside `after()`, so the invocation
+ * waits for it (up to maxDuration) instead of freezing it or letting it resume later, after the claim was released.
+ * Outside one (scripts, unit tests) it just runs.
+ */
+export function stopWhenBack(pending: Promise<FeedBuild>): void {
+  const task = () => pending.then((late) => late.stop(), () => {})
+  try {
+    after(task)
+  } catch {
+    void task() // `after` was called outside a request scope
+  }
+}
+
+/**
  * What the Feed's Regenerate does, start to finish, for a scheduled job. "thin": too little came back, and the old
  * queue stays. "down": the same, because the build failed, a music service did not answer, or the blocking part
  * ran past `by` (it counts against the same deadline; the build is then stopped when it returns).
@@ -111,7 +126,7 @@ export async function regenerateFeed(supabase: ServiceClient, userId: string, fa
   if (!build) {
     // shortcut: tier 1 has no abort, so it runs on until it returns (then stopped); an abort for it would go through the engine.
     console.error(`[weekly-feed] blocking-cut userId=${userId} by=${by}`)
-    void pending.then((late) => late.stop(), () => {})
+    stopWhenBack(pending)
     return "down"
   }
   const { failed, fresh, cut } = await build.finish(by)

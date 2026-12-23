@@ -33,6 +33,15 @@ vi.mock("@/lib/feed-queue", () => ({
 const colourDeadlines: number[] = []
 vi.mock("@/lib/feed/artist-pictures", () => ({ fillArtistColours: async (_s: unknown, _r: unknown, _p: unknown, deadline: number) => (colourDeadlines.push(deadline), new Map()), fillArtistPictures: async () => new Map() }))
 
+/** What `after()` was handed; `outside`: it throws, as Next's does outside a request scope. */
+const afterCalls = vi.hoisted(() => ({ tasks: [] as Array<() => unknown>, outside: false }))
+vi.mock("next/server", () => ({
+  after: (task: () => unknown) => {
+    if (afterCalls.outside) throw new Error("`after` was called outside a request scope")
+    afterCalls.tasks.push(task)
+  },
+}))
+
 import { buildFeed, regenerateFeed } from "./refresh-feed"
 
 const user = { id: "u1", fame_level: 2 }
@@ -43,6 +52,8 @@ beforeEach(() => {
   engine.blockingMs = 0
   engine.blockingWaitMs = 0
   colourDeadlines.length = 0
+  afterCalls.tasks.length = 0
+  afterCalls.outside = false
   engine.full = true
   engine.live = true
   engine.inputs.length = 0
@@ -146,7 +157,8 @@ describe("regenerateFeed (the weekly Feed job)", () => {
     expect(await result).toBe("down")
   })
 
-  it("a blocking part that runs past the deadline is given up on by the deadline: down (its claim is released), and the late build is stopped when it returns", async () => {
+  it("a blocking part that runs past the deadline is given up on by the deadline: down (its claim is released), and the late build is stopped when it returns (outside a request: at once)", async () => {
+    afterCalls.outside = true
     let signal: AbortSignal | undefined
     engine.finish = async (s) => void (signal = s)
     engine.blockingWaitMs = 200_000
@@ -160,6 +172,20 @@ describe("regenerateFeed (the weekly Feed job)", () => {
     // Its background tiers are aborted before they start, its confirms flushed; it neither replaces nor paints.
     expect(signal?.aborted).toBe(true)
     expect(events).toEqual([])
+  })
+
+  it("in a request, the late build's stop runs inside after(), so the invocation waits for it", async () => {
+    let signal: AbortSignal | undefined
+    engine.finish = async (s) => void (signal = s)
+    engine.blockingWaitMs = 200_000
+    const result = regenerateFeed(db, "u1", 2, Date.now() + 100_000)
+    await vi.advanceTimersByTimeAsync(100_000)
+    expect(await result).toBe("down")
+    expect(afterCalls.tasks).toHaveLength(1)
+    const task = afterCalls.tasks[0]()
+    await vi.advanceTimersByTimeAsync(100_000)
+    await task
+    expect(signal?.aborted).toBe(true) // the task the invocation waits on is the stop itself
   })
 
   it("a build that ended inside its deadline and left the Feed thin is thin", async () => {

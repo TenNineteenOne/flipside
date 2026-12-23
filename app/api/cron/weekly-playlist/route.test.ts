@@ -40,6 +40,7 @@ vi.mock("@/lib/recommendation/refresh-feed", () => ({
     vi.setSystemTime(Date.now() + blocking.ms)
     return { finish, stop }
   },
+  stopWhenBack: (p: Promise<{ stop(): Promise<void> }>) => void p.then((late) => late.stop()), // the real one: refresh-feed.test.ts
 }))
 const feed = { filling: true, cards: Array.from({ length: 20 }), ids: [], unrated: [] }
 vi.mock("@/lib/feed-queue", () => ({
