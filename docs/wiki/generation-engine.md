@@ -54,7 +54,7 @@ far pool (step 10; always on).
    one pure function, `nextStep` in `build-verdict.ts` (the build verdict), over what each run counted
    (`PipelineRun.tallies`: starting artists asked/failed, names, lookups made/failed/found, picked, previews
    made/failed/confirmed, written, re-queued, write failed), "a queue to keep" and the start's genre-tag tallies. Its
-   steps: done, soften, cold start, withhold, outage; `BuildResult.sourceDown` is the outage verdict, and the generate
+   steps: done, soften, cold start, withhold, keep, outage; `BuildResult.sourceDown` is the outage verdict, and the generate
    route's 503 and the weekly job's "down" read only that. If the run returns `count=0`, retry with
    `playThreshold+5`, then fall back to `curatedArtists(start.passed)` from
    `data/cold-start-seeds.json` (the whole list is drawn, the artists the user passed on dropped, then five taken, so it stays five; only if every one was passed on do the first five of the draw stay: #313, T3; the same on a cold start, in the top-up and for the save-only start). A tier-1 *write error* (`writeFailed`) is not an
@@ -80,13 +80,18 @@ far pool (step 10; always on).
    nothing else to start from: `Start.tags`), a replacing build ("replace now", "replace if full") over a queue that has cards
    (`RecommendationInput.keepQueue`, set by `buildFeed` from `FeedQueue.hasLive`: a saved list or a live waiting row, as `load()` reads them, and a failed read counts as yes) never runs the cold start (the verdict's "withhold"), also when only some lookups failed, if failures and not filtering
    explain the empty run: nothing came back for the filters to keep out, and at least half the lookups of the stage the
-   run stopped at failed. One failed lookup among names that were found (and kept out), or among misses, is not an
-   outage and the cold start runs. It answers
+   run stopped at failed. It answers
    `sourceDown` and the old queue stays (the route answers 503, the weekly job answers "down" and releases its claim).
+   A lesser failure over a queue to keep (one blip, or 40% of the lookups failing while the rest were known or kept out,
+   or some genre tags failing) is the verdict's "keep": the cold start is not run either, because the lookups that
+   failed could have held the picks and a generic Feed must not replace a good queue, but it is no outage (the route
+   answers 200 with count 0, which the Feed shows as "No new artists found" over the cards it has; the weekly job is
+   done for the week). So a single blip never answers 503, and a partial outage never swaps a queue for strangers.
+   An empty build with no failure at all still falls back to the cold start.
    Someone with nothing queued, and every "append" build, still gets the cold-start Feed. Only a lookup that threw
    (`ResolveResult.lookupFail`) can say "Last.fm is down", and only when nothing was found and at least half the
    lookups threw: a list that was all misses, or one throw among misses, is not an outage, and a run whose top-up
-   reached the pick never is; nor is any run that wrote or re-queued, and a
+   reached the pick never is; nor is any run that wrote or re-queued. A
    failed artist-row write (`mintFail`) is a database failure that fails the build. A cold start that found names but
    kept none of them is "nothing fits", not an outage.
    2nd hop (`runDeepHop`) always: Wander farther is always on, with no flag (the
@@ -251,7 +256,7 @@ not bring the old cards back; not if another build began meanwhile. See `FeedQue
 | Module | Purpose |
 |---|---|
 | `engine.ts` | the orchestrator above (fan-out, scoring, bleed, tiers, `finish()`) |
-| `build-verdict.ts` | the build verdict: `nextStep(runs' tallies, { keepQueue, tags })` → done / soften / cold start / withhold / outage, `isOutage`, and `weeklyOutcome` (the weekly job's fresh / thin / down). Pure; tested as a pure function |
+| `build-verdict.ts` | the build verdict: `nextStep(runs' tallies, { keepQueue, tags })` → done / soften / cold start / withhold / keep / outage, `isOutage`, and `weeklyOutcome` (the weekly job's fresh / thin / down). Pure; tested as a pure function |
 | `lib/taste-signals/` | `readTasteSignals`: all a build reads about a person (start, gate, pass cut, genres played), with the hide lists, picks and favourites read once and shared by its soften runs. One object per build, never kept longer (#288). `start.ts`, `gate.ts` and `pass-cut.ts` are its parts; the far pool's genres-played read sits in `index.ts`. |
 | `lib/taste-signals/start.ts` | `readStart`: the starting artists of a build, with all picks, favourites and genres; `curatedArtists(passed)`: five for someone with too little to start from, without the passed ones (refilled from the rest of the draw) |
 | `playable-candidates.ts` | the shared name → confirmed-playable pipeline (resolve, `keep` gate, rehydrate, confirm, flush) used by Feed tiers/backfill/bleed and the far pool; `livePlayablePorts(token)` wires Last.fm getInfo, iTunes, Spotify top-tracks |

@@ -466,7 +466,7 @@ describe("buildRecommendations — cold start", () => {
     expect(cacheRows()).toHaveLength(0)
   })
 
-  it("one failed getSimilar among starting artists whose names were all found (and known) is not an outage: the cold start still runs over a queue to keep", async () => {
+  it("one failed getSimilar among starting artists whose names were all found (and known) is not an outage: a queue to keep stays, and without one the cold start runs", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }, { user_id: "u1", name: "SeedB" }] })
     vi.spyOn(console, "error").mockImplementation(() => {})
     vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
@@ -474,7 +474,12 @@ describe("buildRecommendations — cold start", () => {
       if (name === "SeedB") return similarRefs(["SeedA"]) // a pick: known, so kept out
       return name.includes("-") ? [] : similarRefs([`${name}-x`, `${name}-y`])
     })
-    const result = await buildRecommendations({ ...baseInput(), keepQueue: true })
+    const kept = await buildRecommendations({ ...baseInput(), keepQueue: true })
+    await kept.finish()
+    expect(kept).toMatchObject({ count: 0, sourceDown: false, pending: false })
+    expect(kept.softenedFilters).toBeUndefined()
+    expect(cacheRows()).toHaveLength(0)
+    const result = await buildRecommendations(baseInput())
     await result.finish()
     expect(result.sourceDown).toBeFalsy()
     expect(result.softenedFilters).toMatchObject({ coldStart: true })

@@ -712,10 +712,10 @@ export async function runWithSoftening(
       return composeResult(last, runs, isOutage(step), softened.playThreshold || softened.coldStart ? softened : undefined)
     }
     last.discard?.()
-    if (step === 'withhold') {
-      // The user's own lookups failed (an outage): a cold-start Feed would replace their queue with strangers.
-      console.error(`[engine] cold_start_withheld userId=${baseOpts.userId} tallies=${JSON.stringify(runs.map((r) => r.tallies))}`)
-      return composeResult(runs[0], runs, true)
+    if (step === 'withhold' || step === 'keep') {
+      // Lookups failed: a cold-start Feed would replace their queue with strangers. An outage only for "withhold".
+      console.error(`[engine] cold_start_${step === 'keep' ? 'kept_queue' : 'withheld'} userId=${baseOpts.userId} tallies=${JSON.stringify(runs.map((r) => r.tallies))}`)
+      return composeResult(runs[0], runs, isOutage(step))
     }
     if (step === 'soften') {
       console.log(`[engine] soften_play_threshold userId=${baseOpts.userId} from=${originalPlayThreshold} to=${originalPlayThreshold + 5}`)
@@ -784,11 +784,12 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
     }))
   }
 
-  if (nextStep([], { keepQueue: !!input.keepQueue, tags: start.tags }) === 'withhold') {
-    // Last.fm failed every genre tag and nothing else seeds: a generic cold-start Feed would replace the queue they have (#352, #349).
-    console.error(`[engine] FAIL tags_down userId=${userId} genres=${start.genres.length}`)
+  const noStart = nextStep([], { keepQueue: !!input.keepQueue, tags: start.tags })
+  if (noStart !== 'cold start') {
+    // Last.fm failed genre tags and nothing else seeds: a generic cold-start Feed would replace the queue they have (#352, #349).
+    console.error(`[engine] FAIL tags_down userId=${userId} genres=${start.genres.length} failed=${start.tags.failed}/${start.tags.asked}`)
     const none: PipelineRun = { tallies: NO_TALLIES, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs: 0 } }
-    return withGather(composeResult(none, [none], true))
+    return withGather(composeResult(none, [none], isOutage(noStart)))
   }
 
   console.log(`[engine] cold_start userId=${userId}`)

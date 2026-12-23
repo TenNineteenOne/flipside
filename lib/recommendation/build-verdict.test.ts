@@ -98,34 +98,41 @@ describe("nextStep: a queue to keep (#349)", () => {
   it("one throw among misses is not 'every lookup failed': the run softens, and a queue to keep is not withheld over it", () => {
     const misses = empty({ lookups: 10, found: 0, lookupsFailed: 1, picked: 0, previews: 0 })
     expect(step([misses], true)).toBe("soften")
-    expect(step([misses, misses], true)).not.toBe("withhold")
+    expect(step([misses, misses], true)).toBe("keep")
   })
 
-  it("one failed lookup is not an outage when names were found, or when misses, not failures, explain the empty run (#349)", () => {
-    // A starting artist's lookup failed; the others' names were all known.
-    expect(step([seedsDown({ seedsFailed: 1, names: 6 }), seedsDown({ seedsFailed: 1, names: 6 })], true)).toBe("cold start")
-    // A starting artist's lookup failed; the others had no similar artists at all.
-    expect(step([seedsDown({ seedsFailed: 1 }), seedsDown({ seedsFailed: 1 })], true)).toBe("cold start")
-    // One getInfo failed; the gate kept out what the others found.
-    expect(step([keptOut({ lookupsFailed: 1 }), keptOut({ lookupsFailed: 1 })], true)).toBe("cold start")
-    // Even most getInfo lookups failing: what was found was kept out by the gate, so filtering explains it.
-    expect(step([keptOut({ lookupsFailed: 20 }), keptOut({ lookupsFailed: 20 })], true)).toBe("cold start")
-    // One getInfo failed among 30 names; the rest were misses.
-    expect(step([empty(), keptOut({ found: 0, lookupsFailed: 1, lookups: 30 })], true)).toBe("cold start")
+  it("a lesser failure is no outage, and keeps a queue the person has rather than a generic cold start; without one the cold start runs", () => {
+    const blips: [string, RunTallies][] = [
+      ["a starting artist's lookup failed; the others' names were all known", seedsDown({ seedsFailed: 1, names: 6 })],
+      ["40% of the starting artists failed; the rest gave only known names", seedsDown({ seeds: 5, seedsFailed: 2, names: 6 })],
+      ["a starting artist's lookup failed; the others had no similar artists", seedsDown({ seedsFailed: 1 })],
+      ["one getInfo failed; the gate kept out what the others found", keptOut({ lookupsFailed: 1 })],
+      ["40% of getInfo threw; the gate kept out the rest", keptOut({ lookupsFailed: 12, found: 10 })],
+      ["most getInfo threw; the gate kept out what was found", keptOut({ lookupsFailed: 20 })],
+      ["one getInfo failed among 30 names; the rest were misses", keptOut({ found: 0, lookupsFailed: 1, lookups: 30 })],
+    ]
+    for (const [why, run] of blips) {
+      expect([why, step([run, run], true)]).toEqual([why, "keep"])
+      expect([why, step([run, run], false)]).toEqual([why, "cold start"])
+      expect([why, isOutage(step([run, run], true))]).toEqual([why, false])
+    }
+    // No failure at all: an ordinary empty build, so the cold start runs over the queue as before.
+    expect(step([keptOut(), keptOut()], true)).toBe("cold start")
   })
 
-  it("no starting artists: every genre tag failing withholds the cold start over a queue to keep, and only then", () => {
+  it("no starting artists: every genre tag failing withholds the cold start over a queue to keep; some failing keeps the queue", () => {
     expect(nextStep([], { keepQueue: true, tags: { asked: 2, failed: 2 } })).toBe("withhold")
     expect(nextStep([], { keepQueue: false, tags: { asked: 2, failed: 2 } })).toBe("cold start")
-    expect(nextStep([], { keepQueue: true, tags: { asked: 2, failed: 1 } })).toBe("cold start")
+    expect(nextStep([], { keepQueue: true, tags: { asked: 2, failed: 1 } })).toBe("keep")
+    expect(nextStep([], { keepQueue: false, tags: { asked: 2, failed: 1 } })).toBe("cold start")
     expect(nextStep([], { keepQueue: true, tags: { asked: 0, failed: 0 } })).toBe("cold start")
     expect(nextStep([], { keepQueue: true })).toBe("cold start")
   })
 })
 
 describe("the final verdict", () => {
-  it("withhold and outage are outages; done is not", () => {
-    expect([isOutage("withhold"), isOutage("outage"), isOutage("done")]).toEqual([true, true, false])
+  it("withhold and outage are outages; done and keep are not", () => {
+    expect([isOutage("withhold"), isOutage("outage"), isOutage("done"), isOutage("keep")]).toEqual([true, true, false, false])
   })
 
   it("the weekly job: fresh if replaced; an outage, a failed background half or a deadline cut is down; else thin", () => {
