@@ -466,6 +466,21 @@ describe("buildRecommendations — cold start", () => {
     expect(cacheRows()).toHaveLength(0)
   })
 
+  it("one failed getSimilar among starting artists whose names were all found (and known) is not an outage: the cold start still runs over a queue to keep", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }, { user_id: "u1", name: "SeedB" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      if (name === "SeedA") throw new Error("lastfm getSimilar 500")
+      if (name === "SeedB") return similarRefs(["SeedA"]) // a pick: known, so kept out
+      return name.includes("-") ? [] : similarRefs([`${name}-x`, `${name}-y`])
+    })
+    const result = await buildRecommendations({ ...baseInput(), keepQueue: true })
+    await result.finish()
+    expect(result.sourceDown).toBeFalsy()
+    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+
   it("getSimilar failing for every seed, cold start included, is an outage (#349)", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
     vi.spyOn(console, "error").mockImplementation(() => {})

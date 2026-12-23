@@ -73,7 +73,7 @@ export function nextStep(runs: readonly RunTallies[], o: { keepQueue: boolean; t
   if (last.coldStart) return allFailed(first) && !keptOut(last) ? "outage" : "done"
   // Re-running seeds whose lookups all failed can only fail the same way: straight on to the cold start.
   if (runs.length === 1 && !allFailed(first)) return "soften"
-  if (o.keepQueue && (allFailed(first) || partlyFailed(first) || partlyFailed(last))) return "withhold"
+  if (o.keepQueue && (allFailed(first) || failuresExplain(first) || failuresExplain(last))) return "withhold"
   return "cold start"
 }
 
@@ -106,5 +106,13 @@ const allFailed = (r: RunTallies) => (r.seeds > 0 && r.seedsFailed === r.seeds) 
 /** The lookups found artists and the gate kept every one out. */
 const keptOut = (r: RunTallies) => r.found > 0 && r.picked === 0
 
-/** Some of an empty run's lookups failed: of its similar-artists lookups if it never got to look names up, else of those. */
-const partlyFailed = (r: RunTallies) => r.picked === 0 && (r.lookups === 0 ? r.seedsFailed > 0 : r.lookupsFailed > 0)
+/**
+ * Failures, not filtering, explain an empty run: nothing came back for the filters to keep out, and at least half of
+ * the lookups of the stage it stopped at failed (its similar-artists lookups if it never got to look names up, else
+ * those). One failed lookup among names that were found, or among misses, is not an outage (#349).
+ */
+function failuresExplain(r: RunTallies): boolean {
+  // A run that picked artists found some, so only a run that stopped before tier 1 can qualify.
+  if (r.lookups === 0) return r.names === 0 && r.seedsFailed > 0 && r.seedsFailed * 2 >= r.seeds
+  return r.found === 0 && r.lookupsFailed > 0 && r.lookupsFailed * 2 >= r.lookups
+}

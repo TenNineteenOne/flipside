@@ -78,7 +78,10 @@ far pool (step 10; always on).
    of a run fails: the user's own run never reports an outage, only the cold-start run does.
    **Outage rule (#349):** while Last.fm is failing (every starting artist's lookup failed, or every genre tag failed with
    nothing else to start from: `Start.tags`), a replacing build ("replace now", "replace if full") over a queue that has cards
-   (`RecommendationInput.keepQueue`, set by `buildFeed` from `FeedQueue.hasLive`: a saved list or a live waiting row, as `load()` reads them, and a failed read counts as yes) never runs the cold start (the verdict's "withhold"), also when only some lookups failed and nothing was written: it answers
+   (`RecommendationInput.keepQueue`, set by `buildFeed` from `FeedQueue.hasLive`: a saved list or a live waiting row, as `load()` reads them, and a failed read counts as yes) never runs the cold start (the verdict's "withhold"), also when only some lookups failed, if failures and not filtering
+   explain the empty run: nothing came back for the filters to keep out, and at least half the lookups of the stage the
+   run stopped at failed. One failed lookup among names that were found (and kept out), or among misses, is not an
+   outage and the cold start runs. It answers
    `sourceDown` and the old queue stays (the route answers 503, the weekly job answers "down" and releases its claim).
    Someone with nothing queued, and every "append" build, still gets the cold-start Feed. Only a lookup that threw
    (`ResolveResult.lookupFail`) can say "Last.fm is down": a list that was all misses is not an outage, and a

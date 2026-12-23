@@ -73,12 +73,25 @@ describe("nextStep: a queue to keep (#349)", () => {
     expect(step([keptOut(), keptOut()], true)).toBe("cold start")
   })
 
-  it("an empty run whose similar-artists lookups partly failed before any name was looked up is withheld", () => {
-    const partly = (o: Partial<RunTallies> = {}) => ({ ...NO_TALLIES, seeds: 3, seedsFailed: 1, ...o })
+  it("with a queue to keep, failures that explain the empty run withhold the cold start: nothing found, at least half the lookups failed", () => {
+    const partly = (o: Partial<RunTallies> = {}) => ({ ...NO_TALLIES, seeds: 4, seedsFailed: 2, ...o })
     expect(step([partly()], true)).toBe("soften")
-    expect(step([partly(), empty()], true)).toBe("withhold")
-    expect(step([empty(), keptOut({ found: 0, lookupsFailed: 1, lookups: 30 })], true)).toBe("withhold")
-    expect(step([partly(), empty()], false)).toBe("cold start")
+    expect(step([partly(), partly()], true)).toBe("withhold")
+    expect(step([empty(), keptOut({ found: 0, lookupsFailed: 15, lookups: 30 })], true)).toBe("withhold")
+    expect(step([partly(), partly()], false)).toBe("cold start")
+  })
+
+  it("one failed lookup is not an outage when names were found, or when misses, not failures, explain the empty run (#349)", () => {
+    // A starting artist's lookup failed; the others' names were all known.
+    expect(step([seedsDown({ seedsFailed: 1, names: 6 }), seedsDown({ seedsFailed: 1, names: 6 })], true)).toBe("cold start")
+    // A starting artist's lookup failed; the others had no similar artists at all.
+    expect(step([seedsDown({ seedsFailed: 1 }), seedsDown({ seedsFailed: 1 })], true)).toBe("cold start")
+    // One getInfo failed; the gate kept out what the others found.
+    expect(step([keptOut({ lookupsFailed: 1 }), keptOut({ lookupsFailed: 1 })], true)).toBe("cold start")
+    // Even most getInfo lookups failing: what was found was kept out by the gate, so filtering explains it.
+    expect(step([keptOut({ lookupsFailed: 20 }), keptOut({ lookupsFailed: 20 })], true)).toBe("cold start")
+    // One getInfo failed among 30 names; the rest were misses.
+    expect(step([empty(), keptOut({ found: 0, lookupsFailed: 1, lookups: 30 })], true)).toBe("cold start")
   })
 
   it("no starting artists: every genre tag failing withholds the cold start over a queue to keep, and only then", () => {
