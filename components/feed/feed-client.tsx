@@ -203,6 +203,8 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
       refresh: () => router.refresh(),
       sendPlaylist: (ids) => void playlistControls.send(ids),
       swapped: (fresh) => {
+        // An Undo for a card no longer on screen would restore it out of sight.
+        triageRef.current.dismissToast()
         // Start the fresh batch at its top, not wherever the old selection lands in it.
         triageRef.current.select(firstUndecided(fresh.map((a) => a.id), triageRef.current.signals))
         // A fresh layout mount (keyed below): a clean swap instead of the old rows animating out (desktop)
