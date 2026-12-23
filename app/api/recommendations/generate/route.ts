@@ -78,7 +78,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     return apiError("Please wait before generating more recommendations", 429)
   }
   // A build that failed gives the cooldown back: Try again is not refused over a build that is not running (#256).
-  const failed = (res: Response) => claim.release(new Date(0)).then(() => res)
+  const failed = (res: Response) => claim.release(new Date(Date.now() - 60_000)).then(() => res)
 
   try {
     // Note: For the normal append path, we no longer delete the unseen cache entries.

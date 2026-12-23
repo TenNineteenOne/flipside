@@ -310,11 +310,11 @@ describe("F5: a queue full of cards Underground only hides", () => {
     expect(kit.lastfm.calls.similar.length).toBe(asked)
   })
 
-  it("a build that finds nobody ends with an answer, not another build", async () => {
+  it("a build that finds nobody ends with an answer each time it is asked", async () => {
     const loud = Array.from({ length: 60 }, (_, i): Spec => ({ key: `loud${i}`, pop: 70 }))
     await world(0, { old: loud, list: null, fields: { fame_level: 0 } })
     expect((await post()).status).toBe(503) // the fake's cold start is empty, which reads as an outage; the page shows the message
-    expect((await post()).status).toBe(429)
+    expect((await post()).status).toBe(503) // a failed build gives the cooldown back (#256): Try again runs again, and ends the same way
   })
 })
 
