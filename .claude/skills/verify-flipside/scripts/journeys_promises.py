@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fvdrive import DESKTOP, Run, at, sql  # noqa: E402
+from fvdrive import DESKTOP, HOME, Run, at, sql  # noqa: E402
 
 FAKE = "http://127.0.0.1:54340"
 STAMP = time.strftime("%H%M%S")
@@ -266,8 +266,17 @@ def _plays(r, artist):
     return False, (s or {}).get("src")
 
 
+# promise-itunes-429 opens the app's iTunes breaker (lib/music-provider/itunes.ts: 60 s cooldown) in the running app.
+# It stamps this file (in the stack's run dir, so a fresh stack has none); promise-plays waits out the cooldown,
+# or every card would play from Deezer.
+ITUNES_TRIPPED = HOME / "run" / "itunes-breaker-tripped"
+ITUNES_COOLDOWN_S = 65
+
+
 def previews_play():
     """Every card on screen has a preview that really plays, Deezer-backed cards included (#287)."""
+    if ITUNES_TRIPPED.exists():
+        time.sleep(max(0, ITUNES_TRIPPED.stat().st_mtime + ITUNES_COOLDOWN_S - time.time()))
     with P(f"promise-plays-{STAMP}") as r:
         sql("delete from artist_tracks_cache")   # every link comes from the fake's answer, none from an earlier journey
         _, uid, _, got = start_feed(r, "plays", PICKS)
@@ -519,6 +528,7 @@ def itunes_429():
     with P(f"promise-itunes-429-{STAMP}") as r:
         sql("delete from artist_tracks_cache")
         fake("/__mode", {"itunes": "429"})
+        ITUNES_TRIPPED.touch()  # again at the end: the cooldown runs from the last refusal
         picks = ["Fugazi", "Descendents", "Rancid"]
         _, uid, first, got = start_feed(r, "i429", picks)
         st = fake("/__state")
@@ -528,6 +538,7 @@ def itunes_429():
         res = {a: _plays(r, a) for a in got[:5]}
         r.expect(len(res) == 5 and all(ok and "/api/preview/deezer/" in (src or "") for ok, src in res.values()), f"5 cards play from Deezer: {res}")
         fake("/__mode", {"itunes": "ok"})
+        ITUNES_TRIPPED.touch()
         return r.finish(allow=(GEN_429,))
 
 

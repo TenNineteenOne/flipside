@@ -93,7 +93,7 @@ artwork, and refuses everything else. Edit `world.mjs` or the fake, then restart
 `python3 journeys.py all` (what `npm run check` runs, on a `FV_FAKES=1` stack) runs the older journeys first, each with
 the fake's Last.fm switched off so the app meets what a keyless one does, then the four Feed journeys of
 `journeys_feed.py` (#288), then the promise journeys (`promise-*`),
-`promise-itunes-429` last because it opens the app's iTunes breaker. `journeys.py promises` runs only the promise journeys.
+`promise-itunes-429` last because it opens the app's iTunes breaker. A later `promise-plays` on the same stack (a second run) waits out the breaker's 60 s cooldown first (it stamps `$FLIPSIDE_VERIFY_HOME/run/itunes-breaker-tripped`). `journeys.py promises` runs only the promise journeys.
 A Last.fm artist outside the world is answered
 with a stand-in's neighbours (for the older journeys' cold-start seeds) and listed under `standIns`; promise journeys fail on any. Last.fm's and iTunes's own caches (`lastfm_cache`, `artist_tracks_cache`) fill during a
 run; `promise-first-feed` and `promise-lastfm-down` empty them first on purpose.
