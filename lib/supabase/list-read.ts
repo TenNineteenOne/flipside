@@ -4,13 +4,13 @@
  * The `in` list goes in the request URL, and hosted Supabase refuses a request whose URL and headers pass 16 KB
  * (supabase.com/docs/guides/troubleshooting/fixing-520-errors-in-the-database-rest-api-Ur5-B2; the local verify
  * stack's /rest/v1 proxy answers 431 at about 500 uuids). So a list is cut into chunks by its ENCODED length, not a
- * count: a uuid costs 45 bytes, a Cyrillic or CJK name up to 18 per character (#349, #352, defect 4 of review 3).
+ * count: a uuid costs 39 bytes, a Cyrillic or CJK name up to 18 per character (#349, #352, defect 4 of review 3).
  *
- * Every value is quoted, with `"` and `\` escaped: postgrest-js `.in()` quotes only a value holding `,` `(` `)` and
+ * Every value but a plain one (letters, digits, `_ . * -`) is quoted, with `"` and `\` escaped: postgrest-js `.in()` quotes only a value holding `,` `(` `)` and
  * escapes nothing, so an artist name with a quote or backslash broke the read (#352).
  */
 
-/** Bytes of quoted, form-encoded values one request may carry: 200 uuids. The rest of the URL and the headers fit in what is left of 16 KB. */
+/** Bytes of form-encoded values one request may carry: 200 uuids and some room. The rest of the URL and the headers fit in what is left of 16 KB. */
 const MAX_LIST_BYTES = 9_000
 /** Values per request at most, whatever their length. A by-name read can still pass PostgREST's 1000-row cap (up to 16 artists rows share a name): readIn answers such a chunk as failed. */
 const MAX_VALUES = 200
@@ -22,15 +22,16 @@ const PAGE_SIZE = 1000
 type Failure = { message: string }
 export type ListRead<T> = { data: T[]; error: Failure | null }
 
-const quote = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+/** A uuid, a Spotify id: characters PostgREST reads as they are and the URL encoding keeps. */
+const PLAIN = /^[\w.*-]+$/
+const quote = (v: string) => (PLAIN.test(v) ? v : `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`)
 /**
  * Bytes as URLSearchParams writes the value (postgrest-js builds the URL with searchParams.append), plus the encoded
  * comma. PostgREST echoes the URL back in a Content-Location header with every non-ASCII byte escaped twice
  * (`%E5` → `%C3%A5`), and Node's fetch refuses response headers over 16 KB, so such a byte counts double.
  */
 const cost = (v: string) => {
-  // Fast path (a uuid, a Spotify id): only characters the encoding keeps, and the two quotes at 3 bytes each.
-  if (/^[\w.*-]*$/.test(v)) return v.length + 9
+  if (PLAIN.test(v)) return v.length + 3
   const encoded = new URLSearchParams({ v: quote(v) }).toString().slice(2)
   return encoded.length + 3 * (encoded.match(/%[89A-F][0-9A-F]/g)?.length ?? 0) + 3
 }

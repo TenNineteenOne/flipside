@@ -13,11 +13,11 @@ function recorder() {
 }
 
 describe("inChunks", () => {
-  it("quotes every value and escapes quotes and backslashes", () => {
-    expect(inChunks(["a", 'b"c', "d\\e", "f, (g)"])).toEqual(['("a","b\\"c","d\\\\e","f, (g)")'])
+  it("quotes every value but a plain one, and escapes quotes and backslashes", () => {
+    expect(inChunks(["a-1.b_*", 'b"c', "d\\e", "f, (g)", "a b"])).toEqual(['(a-1.b_*,"b\\"c","d\\\\e","f, (g)","a b")'])
   })
   it("drops repeats, keeps the empty string, spaces at either end and unicode", () => {
-    expect(inChunks(["a", "a", "", " lead", "trail ", "Björk", "坂本龍一", "😀"])).toEqual(['("a",""," lead","trail ","Björk","坂本龍一","😀")'])
+    expect(inChunks(["a", "a", "", " lead", "trail ", "Björk", "坂本龍一", "😀"])).toEqual(['(a,""," lead","trail ","Björk","坂本龍一","😀")'])
   })
   it("no values, no chunk", () => expect(inChunks([])).toEqual([]))
   it("200 uuids to a chunk", () => {
