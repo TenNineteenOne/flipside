@@ -422,10 +422,44 @@ def history_return():
                 r.expect('"feedback_signal":null' in state, f"{artist}: DB has no feedback row (none before, none after)")
         r.shot("history-after-returns")
 
+        # Partial Return to feed (arch review 3 defect 5): the verdict goes, the dismiss fails. The row must say
+        # Unrated (what the server holds), not the stale "Less"; the retry sends only the dismiss.
+        hits = []
+        def fail_dismiss(route):
+            hits.append(route.request.method)
+            route.fulfill(status=500, content_type="application/json", body='{"error":"injected by verify-flipside"}')
+        p.route("**/api/dismiss/**", fail_dismiss)
+        row = row_of("Pixies")
+        r.expect("Less" in row.inner_text(), "Pixies: History row is labelled Less")
+        click_hydrated(row.get_by_role("button", name="Return to feed"))
+        unrated = False
+        for _ in range(50):
+            if hits and "Unrated" in row_of("Pixies").inner_text():
+                unrated = True
+                break
+            p.wait_for_timeout(200)
+        r.expect(hits == ["DELETE"], f"Pixies: the dismiss was sent once and answered 500 by the interception ({hits})")
+        r.expect(unrated and "Less" not in row_of("Pixies").inner_text(), "Pixies: after a failed dismiss the row says Unrated, not Less")
+        state = db_state(r, u, "Pixies")
+        r.note("Pixies after the partial return", state)
+        r.expect('"feedback_deleted_at":"' in state and '"seen_at":null' not in state, "Pixies: DB verdict soft-deleted, seen_at still set")
+        r.shot("history-partial-return")
+        p.unroute("**/api/dismiss/**")
+        click_hydrated(row_of("Pixies").get_by_role("button", name="Return to feed"))
+        try:
+            p.get_by_text("Pixies", exact=True).wait_for(state="detached", timeout=10000)
+            gone = True
+        except Exception:
+            gone = False
+        r.expect(gone, "Pixies: the retry returns it to the Feed (the row leaves History)")
+        state = db_state(r, u, "Pixies")
+        r.note("Pixies after the retry", state)
+        r.expect('"seen_at":null' in state and '"skip_at":null' in state, "Pixies: DB seen_at and skip_at are both null after the retry")
+
         p.reload()
         p.get_by_role("heading", name="History").wait_for()
         p.wait_for_load_state("networkidle")
-        for artist in ("Joy Division", "Stereolab", "Mogwai"):
+        for artist in ("Joy Division", "Stereolab", "Mogwai", "Pixies"):
             r.expect(p.get_by_text(artist, exact=True).count() == 0, f"{artist}: not in History after a reload")
         r.expect(p.get_by_text("New Order", exact=True).count() == 1, "control: an untouched liked row (New Order) is still in History")
         r.shot("history-after-reload")
@@ -443,7 +477,7 @@ def history_return():
                  "Joy Division: shows as unrated in the Feed (More like this, not Liked)")
         p.get_by_role("button", name="Select Joy Division").scroll_into_view_if_needed()
         r.shot("feed-with-returned-artists")
-        return r.passed()
+        return r.passed(allow=("500 (Internal Server Error)  (https://localhost:3947/api/dismiss/",))
 
 
 def history_filters():

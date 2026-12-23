@@ -9,8 +9,7 @@ import { createFeedTriage, type JudgeOptions, type TriageInput, type TriageToast
 import { counts, remaining, visibleQueue, type Signal } from "@/lib/feed/triage-queue"
 import { tuning } from "@/lib/feed/tuning"
 import { getArtistLink, getShareableArtistLink, type MusicPlatform } from "@/lib/music-links"
-import { useArtistFeedback } from "@/lib/hooks/use-artist-feedback"
-import { useArtistSaves } from "@/lib/hooks/use-artist-saves"
+import { useArtistSignals } from "@/lib/hooks/use-artist-signals"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import type { Track } from "@/lib/music-provider/types"
 
@@ -55,22 +54,15 @@ const linkRef = (a: CardArtist) => ({ artistId: a.id, spotifyId: a.spotifyId ?? 
  */
 export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatform, initialSavedIds?: string[]) {
   const audio = useAudio()
-  // Same error copy the feed has always passed.
-  const { signals, setSignal, restore, markSeen } = useArtistFeedback({
-    errorMessages: {
-      undoFailed: "Couldn't undo. Try again.",
-      saveFailed: "Couldn't save feedback. Try again.",
-    },
-  })
-  const { savedIds, toggleSave } = useArtistSaves({ initialSavedIds })
+  // The default error copy is the feed's ("Couldn't undo. Try again.", "Couldn't save feedback. Try again.").
+  const { signals, savedIds, setSignal, restore, toggleSave } = useArtistSignals({ initialSavedIds })
 
   const ids = useMemo(() => artists.map((a) => a.id), [artists])
   const byId = useMemo(() => new Map(artists.map((a) => [a.id, a])), [artists])
   const { play, pause, resume } = audio
   const [c] = useState(() =>
     createFeedTriage({
-      feedback: { setSignal, restore, markSeen },
-      saves: { toggleSave },
+      signals: { setSignal, restore, toggleSave },
       audio: { play, pause, resume },
       toast: sonnerToast,
       now: () => performance.now(),

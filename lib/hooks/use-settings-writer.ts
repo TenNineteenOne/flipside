@@ -3,6 +3,7 @@
 import { createContext, createElement, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { createSettingsWriter, flushOnPageHide, type SettingsWriter } from "@/lib/client/settings-writer"
 import { useRefreshOnLeave } from "@/lib/hooks/use-refresh-on-leave"
+import { useStoreSnapshot } from "@/lib/hooks/use-store-snapshot"
 
 const SettingsWriterContext = createContext<SettingsWriter | null>(null)
 
@@ -17,7 +18,7 @@ export function SettingsWriterProvider({ initial, children }: { initial?: Iterab
     const stop = flushOnPageHide(writer, window)
     return () => { stop(); writer.flush(undefined, true) }
   }, [writer])
-  useRefreshOnLeave(useSyncExternalStore(writer.store.subscribe, writer.store.snapshot, writer.store.snapshot))
+  useRefreshOnLeave(useStoreSnapshot(writer.store))
   return createElement(SettingsWriterContext.Provider, { value: writer }, children)
 }
 

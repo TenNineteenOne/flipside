@@ -17,6 +17,8 @@ export interface HistoryEntry {
   artist_color: string | null
   seen_at: string
   signal: HistorySignal
+  /** skip_at is set (a Dismiss), also under a Like/Pass: what the row is once that verdict goes. */
+  dismissed: boolean
   bookmarked: boolean
 }
 
@@ -93,6 +95,7 @@ export async function getHistoryPage(
       artist_color: artist?.artist_color ?? liftArtistColor(rec.artist_data),
       seen_at: rec.seen_at,
       signal,
+      dismissed: !!rec.skip_at,
       bookmarked: savedSet.has(rec.artist_id),
     } as HistoryEntry
   })

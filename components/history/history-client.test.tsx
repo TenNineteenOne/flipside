@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest"
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
-import { HistoryClient, hasFeedbackRow } from "./history-client"
+import { HistoryClient, withoutVerdict } from "./history-client"
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
@@ -44,9 +44,11 @@ describe("#175 F12 history hydration", () => {
   })
 })
 
-describe("Return to feed", () => {
-  it("removes feedback only for rated rows; skipped and dismissed rows go straight to the un-seen call", () => {
-    expect(["thumbs_up", "thumbs_down", "skip", "dismissed"].map(hasFeedbackRow)).toEqual([true, true, false, false])
+describe("Return to feed, the verdict gone but the dismiss failed", () => {
+  it("relabels the row as the server holds it: Dismissed when skip_at lies under the verdict, else Unrated", () => {
+    expect(withoutVerdict({ signal: "thumbs_up", dismissed: true }).signal).toBe("dismissed")
+    expect(withoutVerdict({ signal: "thumbs_down", dismissed: false }).signal).toBe("skip")
+    expect(withoutVerdict({ signal: "thumbs_up" }).signal).toBe("skip")
   })
 })
 

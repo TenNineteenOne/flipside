@@ -8,7 +8,7 @@ import { ThumbsUp, ThumbsDown, X, Minus, Clock, Bookmark, Undo2 } from "lucide-r
 import { hexToRgba, resolveArtistColor } from "@/lib/color-utils"
 import { artworkAt } from "@/lib/feed/artwork"
 import { isRepeatActivation } from "@/lib/feed/double-activation"
-import { useArtistFeedback } from "@/lib/hooks/use-artist-feedback"
+import { useArtistSignals } from "@/lib/hooks/use-artist-signals"
 import type { HistorySignal, Signal } from "@/lib/signal"
 
 interface HistoryEntry {
@@ -25,8 +25,16 @@ interface HistoryEntry {
   artist_color?: string | null
   seen_at: string
   signal: HistorySignal
+  /** skip_at is set, also under a Like/Pass (lib/history/query.ts). */
+  dismissed?: boolean
   bookmarked: boolean
 }
+
+/** A row whose verdict went but whose dismiss didn't: what the server holds now (as a reload shows it). */
+export const withoutVerdict = <E extends Pick<HistoryEntry, "signal" | "dismissed">>(h: E): E => ({
+  ...h,
+  signal: h.dismissed ? "dismissed" : "skip",
+})
 
 type FilterTab = "all" | "thumbs_up" | "thumbs_down" | "skip" | "dismissed" | "bookmarked"
 
@@ -53,11 +61,6 @@ function timeAgo(dateStr: string): string {
   const days = Math.floor(hours / 24)
   if (days < 7) return `${days}d ago`
   return new Date(dateStr).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-}
-
-/** Liked/Less rows have a feedback row to remove; Unrated/Dismissed only have cache stamps. */
-export function hasFeedbackRow(signal: string): boolean {
-  return signal === "thumbs_up" || signal === "thumbs_down"
 }
 
 const noopSubscribe = () => () => {}
@@ -129,11 +132,11 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
   // the controller's (optimistic, rolled-back-on-failure) signal when it has
   // one, else the signal the row was loaded with. Undo/unblock are confirmed
   // ops: the row stays until the server confirms, then drops out.
-  const { signals, setSignal, removeSignal, dismiss } = useArtistFeedback({
+  const { signals, setSignal, returnToFeed } = useArtistSignals({
     errorMessages: {
-      // undoFailed default ("Couldn't undo — try again") already matches
-      // this page's copy for both undo paths below.
-      saveFailed: "Couldn't update signal. Try again",
+      // undoFailed default ("Couldn't undo. Try again.") already matches
+      // this page's copy for Return to feed.
+      feedback: { saveFailed: "Couldn't update signal. Try again" },
     },
   })
 
@@ -178,16 +181,18 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
   const changed = useRef(false)
   useEffect(() => () => { if (changed.current) router.refresh() }, [router])
 
-  async function handleUndo(artistId: string, signal: string) {
+  async function handleUndo(artistId: string, signal: HistorySignal) {
     setUndoingIds((prev) => new Set(prev).add(artistId))
     try {
-      // DELETE feedback only soft-deletes the feedback row; DELETE dismiss is
-      // what clears skip_at + seen_at so the artist is eligible again.
-      const ok = (!hasFeedbackRow(signal) || (await removeSignal(artistId))) && (await dismiss(artistId))
-      if (ok) {
+      const outcome = await returnToFeed(artistId, signal)
+      if (outcome === "returned") {
         changed.current = true
         fetchedCountRef.current = Math.max(0, fetchedCountRef.current - 1)
         setHistory((prev) => prev.filter((h) => h.artist_id !== artistId))
+      } else if (outcome === "verdict gone") {
+        // The dismiss failed: the row shows what the server holds, and a retry sends only the dismiss.
+        changed.current = true
+        setHistory((prev) => prev.map((h) => (h.artist_id === artistId ? withoutVerdict(h) : h)))
       }
     } finally {
       setUndoingIds((prev) => {

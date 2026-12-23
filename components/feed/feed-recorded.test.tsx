@@ -19,8 +19,10 @@ import { renderToString } from "react-dom/server"
 
 const given = vi.hoisted(() => ({ signals: new Map<string, string>() }))
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
-vi.mock("@/lib/hooks/use-artist-feedback", () => ({
-  useArtistFeedback: () => ({ signals: given.signals, setSignal: vi.fn(), restore: vi.fn(), markSeen: vi.fn() }),
+vi.mock("@/lib/hooks/use-artist-signals", () => ({
+  useArtistSignals: (o?: { initialSavedIds?: string[] }) => ({
+    signals: given.signals, savedIds: new Set(o?.initialSavedIds), setSignal: vi.fn(), restore: vi.fn(), toggleSave: vi.fn(),
+  }),
 }))
 vi.mock("@/components/shell/shell-context", () => ({
   ShellSlot: ({ name, children }: { name: string; children: React.ReactNode }) => <div data-slot={name}>{children}</div>,

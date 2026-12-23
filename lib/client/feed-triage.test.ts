@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { createArtistFeedback, createArtistSaves } from "./artist-signals"
+import { createArtistSignals } from "./artist-signals"
 import { createFeedTriage, type TriageInput } from "./feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import type { Track } from "@/lib/music-provider/types"
@@ -25,14 +25,13 @@ function controlledFetch() {
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
 /**
- * The controller with the real feedback and saves controllers (over a controlled fetch), a fake
+ * The controller with the real signal controller (over a controlled fetch), a fake
  * player, a fake toast host and a hand-turned clock. `input()` is the Feed as a render would see it.
  */
 function feed(artists = [artist("a"), artist("b"), artist("c")]) {
   const net = controlledFetch()
   const errors = { error: vi.fn() }
-  const feedback = createArtistFeedback({ fetchImpl: net.fetchImpl, toast: errors })
-  const saves = createArtistSaves({ fetchImpl: net.fetchImpl, toast: errors })
+  const signals = createArtistSignals({ fetchImpl: net.fetchImpl, toast: errors })
   const player = { trackId: null as string | null, artistId: null as string | null, isPlaying: false }
   const audio = {
     play: vi.fn((t: Track, who: { id: string }) => Object.assign(player, { trackId: t.id, artistId: who.id, isPlaying: true })),
@@ -52,13 +51,13 @@ function feed(artists = [artist("a"), artist("b"), artist("c")]) {
   const ids = artists.map((a) => a.id)
   const byId = new Map(artists.map((a) => [a.id, a]))
   const input = (): TriageInput => ({
-    ids, byId, signals: feedback.store.snapshot(), savedIds: new Set(saves.store.snapshot().keys()), player: { ...player },
+    ids, byId, signals: signals.verdicts.snapshot(), savedIds: new Set(signals.saved.snapshot().keys()), player: { ...player },
   })
-  const c = createFeedTriage({ feedback, saves, audio, toast, now: () => clock, initial: { ids, signals: new Map() } })
+  const c = createFeedTriage({ signals, audio, toast, now: () => clock, initial: { ids, signals: new Map() } })
   /** The one toast showing, or undefined. */
   const current = () => [...shown.values()].at(-1)
   return {
-    c, net, audio, player, shown, toast, current, input, feedback,
+    c, net, audio, player, shown, toast, current, input, signals,
     tick: (ms: number) => { clock += ms },
     judge: (id: string, signal: "thumbs_up" | "thumbs_down" | "skip", toggle = true) => c.judge(input(), id, signal, { toggle, advance: true }),
     selected: () => c.selectedId(input()),
@@ -72,7 +71,7 @@ describe("judge", () => {
     expect(f.selected()).toBe("a")
     const plan = f.judge("a", "thumbs_down")
     expect(plan?.selectId).toBe("b")
-    expect(f.feedback.store.get("a")).toBe("thumbs_down")
+    expect(f.signals.verdicts.get("a")).toBe("thumbs_down")
     await flush()
     expect(f.net.calls.map((x) => x.method)).toEqual(["POST"])
     expect(f.selected()).toBe("b")
@@ -86,7 +85,7 @@ describe("judge", () => {
     f.c.select("a")
     f.tick(1000)
     f.judge("a", "thumbs_up")
-    expect(f.feedback.store.get("a")).toBeUndefined()
+    expect(f.signals.verdicts.get("a")).toBeUndefined()
     expect(f.selected()).toBe("a")
     expect(f.current()).toMatchObject({ message: "Removed like from A", undo: undefined })
   })
@@ -113,7 +112,7 @@ describe("undo", () => {
     const f = feed()
     f.judge("a", "skip")
     f.c.undoLast()
-    expect(f.feedback.store.get("a")).toBeUndefined()
+    expect(f.signals.verdicts.get("a")).toBeUndefined()
     expect(f.selected()).toBe("a")
     expect(f.shown.size).toBe(0)
     await flush()
@@ -128,7 +127,7 @@ describe("undo", () => {
     f.judge("a", "thumbs_up")
     f.current()!.gone()
     f.c.undoLast()
-    expect(f.feedback.store.get("a")).toBe("thumbs_up")
+    expect(f.signals.verdicts.get("a")).toBe("thumbs_up")
   })
 
   it("an older toast's Undo cannot undo the newer decision", () => {
@@ -138,7 +137,7 @@ describe("undo", () => {
     f.tick(1000)
     f.judge("b", "thumbs_down")
     old.undo!()
-    expect(f.feedback.store.get("b")).toBe("thumbs_down")
+    expect(f.signals.verdicts.get("b")).toBe("thumbs_down")
     expect(f.toast.show).toHaveBeenCalledTimes(2)
     expect(new Set(f.toast.show.mock.calls.map((x) => x[0])).size).toBe(2) // a fresh id per toast
   })
@@ -149,7 +148,7 @@ describe("undo", () => {
     await flush()
     f.net.calls[0].resolve(false)
     await flush()
-    expect(f.feedback.store.get("a")).toBeUndefined()
+    expect(f.signals.verdicts.get("a")).toBeUndefined()
     expect(f.shown.size).toBe(0)
     f.c.undoLast()
     await flush()
@@ -166,7 +165,7 @@ describe("undo", () => {
     await flush()
     expect(f.current()?.message).toBe("Less like B")
     f.c.undoLast()
-    expect(f.feedback.store.get("b")).toBeUndefined()
+    expect(f.signals.verdicts.get("b")).toBeUndefined()
   })
 
   it("dispose (leaving the Feed) closes the toast and drops the Undo", () => {
@@ -175,7 +174,7 @@ describe("undo", () => {
     f.c.dispose()
     expect(f.shown.size).toBe(0)
     f.c.undoLast()
-    expect(f.feedback.store.get("a")).toBe("thumbs_up")
+    expect(f.signals.verdicts.get("a")).toBe("thumbs_up")
   })
 })
 
@@ -276,20 +275,19 @@ describe("save", () => {
     expect(f.net.calls.map((x) => `${x.method} ${x.url}`).slice(-2)).toEqual(["POST /api/feedback", "DELETE /api/feedback/a?signal=thumbs_up"])
   })
 
-  it("an unsave says so and marks nothing seen", async () => {
+  it("an unsave says so and, stamping nothing, does not wait for the artist's verdict requests", async () => {
     const f = feed()
-    const markSeen = vi.spyOn(f.feedback, "markSeen")
     f.c.save(f.input(), artist("a"))
     await flush()
     f.net.calls[0].resolve(true)
     await flush()
     f.tick(1000)
+    f.judge("a", "thumbs_up") // still in flight
+    f.tick(1000)
     f.c.save(f.input(), artist("a"))
     expect(f.current()?.message).toBe("Removed A from Saved")
     await flush()
-    f.net.calls[1].resolve(true)
-    await flush()
-    expect(markSeen).toHaveBeenCalledTimes(1) // the first (save) only
+    expect(f.net.calls.map((x) => `${x.method} ${x.url}`)).toEqual(["POST /api/saves", "POST /api/feedback", "DELETE /api/saves"])
   })
 })
 
@@ -299,7 +297,7 @@ describe("double activation", () => {
     f.judge("a", "thumbs_down")
     f.tick(349)
     expect(f.judge("b", "thumbs_down")).toBeNull()
-    expect(f.feedback.store.get("b")).toBeUndefined()
+    expect(f.signals.verdicts.get("b")).toBeUndefined()
     f.tick(1)
     expect(f.judge("b", "thumbs_up")).not.toBeNull() // another control: the same one again is a repeat tap
   })
@@ -311,7 +309,7 @@ describe("double activation", () => {
     expect(f.judge("a", "thumbs_up")).toBeNull() // a double tap on More would un-like
     f.tick(10)
     expect(f.judge("a", "thumbs_down")).not.toBeNull()
-    expect(f.feedback.store.get("a")).toBe("thumbs_down")
+    expect(f.signals.verdicts.get("a")).toBe("thumbs_down")
   })
 
   it("an un-like, which leaves the selection in place, starts no window", () => {
