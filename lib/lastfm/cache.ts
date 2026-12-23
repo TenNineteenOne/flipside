@@ -82,6 +82,13 @@ async function writeCacheRow(kind: Kind, key: string, payload: unknown): Promise
   if (error) throw new Error(error.message)
 }
 
+/** A read-ahead that failed in part: `rows` are what the chunks that answered found. Any other key is unknown, not absent. */
+class PartialRead extends Error {
+  constructor(message: string, readonly rows: Map<string, CacheRow>) {
+    super(message)
+  }
+}
+
 async function readCacheRows(kind: Kind, keys: string[]): Promise<Map<string, CacheRow>> {
   const out = new Map<string, CacheRow>()
   const supabase = createServiceClient()
@@ -90,8 +97,8 @@ async function readCacheRows(kind: Kind, keys: string[]): Promise<Map<string, Ca
     'key',
     keys,
   )
-  if (error) throw new Error(error.message)
   for (const r of data) out.set(r.key, r)
+  if (error) throw new PartialRead(error.message, out)
   return out
 }
 
@@ -112,7 +119,8 @@ const prefetched = new WeakMap<CacheStore, Map<string, { row: CacheRow | null; a
  * Read many cache rows of one kind in ONE round trip ahead of the per-key
  * read-throughs (a resolve batch's getInfo misses, a build's seed similars).
  * Each later read of a prefetched key skips its own SELECT. Best-effort: a
- * failed prefetch leaves the per-key reads to run as before. `keys` are names;
+ * failed prefetch is logged and leaves the per-key reads to run as before; a
+ * partly failed one keeps the rows it found. `keys` are names;
  * they are lowercased like the read-throughs' cache keys.
  */
 export async function prefetchCacheRows(
@@ -130,7 +138,10 @@ export async function prefetchCacheRows(
   let rows: Map<string, CacheRow>
   try {
     rows = await store.readMany(kind, want)
-  } catch {
+  } catch (err) {
+    console.error(`[lfm-cache] prefetch failed kind=${kind} err=${err instanceof Error ? err.message : err}`)
+    // The rows found are hits; every other key reads on its own, since its chunk may be the one that failed.
+    if (err instanceof PartialRead) for (const [k, row] of err.rows) memo.set(`${kind}|${k}`, { row, at: Date.now() })
     return
   }
   const at = Date.now()
