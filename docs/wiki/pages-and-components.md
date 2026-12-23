@@ -265,7 +265,7 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   Programmatic scrolls measure offsets from the scroller (`el.offsetTop - root.offsetTop`).
   Swipe (`useSwipe` in `snap-card.tsx`: pointer events, no animation library; the card follows once the
   gesture passes 10px sideways, 10px down first leaves it to the page; `touch-action: pan-y pinch-zoom`;
-  a `pointercancel` / `touchcancel` never commits; speed over the last 100ms, `velocity`): past 96px, or a flick
+  a `pointercancel` / `touchcancel` never commits; speed over the last 100ms up to the release, `release`): past 96px, or a flick
   past 40px over 500px/s, unless released with a flick back over 500px/s (`swipeDirection`,
   `lib/feed/swipe.ts`), right = `thumbs_up`, left =
   `thumbs_down` via `judge(…, { toggle: false, advance: true })`; the card springs back to rest in

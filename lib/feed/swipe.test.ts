@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { swipeDirection, velocity } from "./swipe"
+import { release, swipeDirection, velocity } from "./swipe"
 
 describe("swipeDirection", () => {
   it("commits past 96px either way, whatever the speed", () => {
@@ -45,5 +45,16 @@ describe("velocity", () => {
   it("is 0 with one point or no time", () => {
     expect(velocity(at([0, 0]))).toBe(0)
     expect(velocity(at([0, 5], [40, 5]))).toBe(0)
+  })
+})
+
+describe("release", () => {
+  const at = (...p: [number, number][]) => p.map(([x, t]) => ({ x, t }))
+  it("a fast drag held still before letting go springs back: the release point counts", () => {
+    expect(release(at([0, 0], [30, 5], [60, 10]), { x: 60, t: 1010 })).toBe(0)
+  })
+  it("a flick released at once commits; a long drag commits whatever the speed", () => {
+    expect(release(at([0, 0], [30, 5], [60, 10]), { x: 62, t: 12 })).toBe(1)
+    expect(release(at([0, 0], [-120, 400]), { x: -120, t: 2000 })).toBe(-1)
   })
 })

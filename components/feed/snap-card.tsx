@@ -5,7 +5,7 @@ import { memo, useRef } from "react"
 import { Heart, Pause, Play, ThumbsDown, X } from "lucide-react"
 import { Art, artistVar, CardActions, TrackList, verdictOf, WhyLine } from "@/components/feed/feed-parts"
 import { artworkFor } from "@/lib/feed/artwork"
-import { swipeDirection, velocity } from "@/lib/feed/swipe"
+import { release } from "@/lib/feed/swipe"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
 
@@ -52,7 +52,7 @@ function useSwipe(ref: React.RefObject<HTMLElement | null>, onCommit: (dir: 1 | 
       removeEventListener("pointerup", end)
       removeEventListener("pointercancel", end)
       s.moved = Math.abs(s.x - from) >= 4
-      const dir = s.cancelled || u.type === "pointercancel" || axis !== "x" ? 0 : swipeDirection(s.x - from, velocity(trail))
+      const dir = s.cancelled || u.type === "pointercancel" || axis !== "x" ? 0 : release(trail, { x: u.clientX, t: u.timeStamp })
       s.cancelled = false
       if (reduced()) { set(0); settle() }
       else if (el.dataset.drag !== undefined) {

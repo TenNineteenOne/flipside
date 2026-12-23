@@ -25,3 +25,8 @@ export function velocity(trail: { x: number; t: number }[]) {
   const dt = (last.t - trail[i].t) / 1000
   return dt > 0 ? (last.x - trail[i].x) / dt : 0
 }
+
+/** The release of a drag whose trail starts at pointer-down: the up point joins the trail, so a hold before letting go reads as still. */
+export function release(trail: { x: number; t: number }[], up: { x: number; t: number }) {
+  return swipeDirection(up.x - trail[0].x, velocity([...trail, up]))
+}
