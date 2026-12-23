@@ -7,12 +7,12 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { NO_COLOUR } from "@/lib/color-utils"
 import { extractArtistColor } from "@/lib/colour-extraction"
 import { PreviewStore } from "@/lib/recommendation/preview-store"
-import { readAllRows } from "@/lib/supabase/read-all-rows"
-import { IN_CHUNK } from "@/lib/supabase/in-chunk"
+import { readAllRows, readIn } from "@/lib/supabase/list-read"
 
 type Client = Pick<SupabaseClient, "from">
 
-const CHUNK = IN_CHUNK
+/** Artists the nightly backfill fills between deadline checks. */
+const BACKFILL_BATCH = 200
 const PARALLEL = 5
 const MAX_COLOURS = 300
 
@@ -27,26 +27,21 @@ export async function fillArtistPictures(supabase: Client, ids: string[], deadli
   const out = new Map<string, string>()
   const store = new PreviewStore(supabase)
   try {
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const { data, error } = await supabase
-        .from("artists")
-        .select("id, image_url")
-        .in("id", ids.slice(i, i + CHUNK))
-      if (error) throw new Error(error.message)
-      const bare: string[] = []
-      for (const a of data ?? []) {
-        if (a.image_url) out.set(a.id, a.image_url)
-        else bare.push(a.id)
-      }
-      const tracks = await store.readForDisplay(bare)
-      await inBatches(bare, async (id) => {
-        const cover = tracks.get(id)?.find((t) => t.albumImageUrl)?.albumImageUrl
-        if (!cover) return
-        const { error: writeErr } = await supabase.from("artists").update({ image_url: cover }).eq("id", id).is("image_url", null)
-        if (writeErr) console.error(`[artist-pictures] write failed id=${id} err=${writeErr.message}`)
-        else out.set(id, cover)
-      }, deadline)
+    const { data, error } = await readIn<{ id: string; image_url: string | null }>(() => supabase.from("artists").select("id, image_url"), "id", ids)
+    if (error) throw new Error(error.message)
+    const bare: string[] = []
+    for (const a of data) {
+      if (a.image_url) out.set(a.id, a.image_url)
+      else bare.push(a.id)
     }
+    const tracks = await store.readForDisplay(bare)
+    await inBatches(bare, async (id) => {
+      const cover = tracks.get(id)?.find((t) => t.albumImageUrl)?.albumImageUrl
+      if (!cover) return
+      const { error: writeErr } = await supabase.from("artists").update({ image_url: cover }).eq("id", id).is("image_url", null)
+      if (writeErr) console.error(`[artist-pictures] write failed id=${id} err=${writeErr.message}`)
+      else out.set(id, cover)
+    }, deadline)
   } catch (err) {
     console.error("[artist-pictures] fill failed", err instanceof Error ? err.message : err)
   }
@@ -120,8 +115,8 @@ export async function backfillArtistPictures(supabase: Client, deadline: number)
   try {
     const bare = await readAllRows<{ id: string }>(() => supabase.from("artists").select("id").is("image_url", null))
     let filled = 0
-    for (let i = 0; i < bare.data.length && Date.now() < deadline; i += CHUNK) {
-      filled += (await fillArtistPictures(supabase, bare.data.slice(i, i + CHUNK).map((a) => a.id))).size
+    for (let i = 0; i < bare.data.length && Date.now() < deadline; i += BACKFILL_BATCH) {
+      filled += (await fillArtistPictures(supabase, bare.data.slice(i, i + BACKFILL_BATCH).map((a) => a.id))).size
     }
 
     const plain = await readColourBacklog(supabase)

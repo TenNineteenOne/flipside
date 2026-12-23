@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
-import { inText } from '@/lib/supabase/in-text'
+import { readIn } from '@/lib/supabase/list-read'
 import type { ArtistEnrichment, SimilarArtistRef } from './types'
 
 const TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -64,21 +64,16 @@ async function writeCacheRow(kind: Kind, key: string, payload: unknown): Promise
   if (error) throw new Error(error.message)
 }
 
-/** PostgREST encodes the `in` list into the URL; names are short, but keep chunks modest. */
-const READ_MANY_CHUNK = 100
-
 async function readCacheRows(kind: Kind, keys: string[]): Promise<Map<string, CacheRow>> {
   const out = new Map<string, CacheRow>()
   const supabase = createServiceClient()
-  for (let i = 0; i < keys.length; i += READ_MANY_CHUNK) {
-    const { data, error } = await supabase
-      .from('lastfm_cache')
-      .select('key, payload, fetched_at')
-      .eq('kind', kind)
-      .filter('key', 'in', inText(keys.slice(i, i + READ_MANY_CHUNK)))
-    if (error) throw new Error(error.message)
-    for (const r of (data ?? []) as Array<CacheRow & { key: string }>) out.set(r.key, r)
-  }
+  const { data, error } = await readIn<CacheRow & { key: string }>(
+    () => supabase.from('lastfm_cache').select('key, payload, fetched_at').eq('kind', kind),
+    'key',
+    keys,
+  )
+  if (error) throw new Error(error.message)
+  for (const r of data) out.set(r.key, r)
   return out
 }
 

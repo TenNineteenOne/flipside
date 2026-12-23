@@ -24,9 +24,8 @@ import { lookupArtistExternalIds, lookupArtistMbid } from "@/lib/artist-identity
 import { apiError } from "@/lib/errors"
 import { visibleArtistIds } from "@/lib/feed-queue/nightly"
 import { withCronRoute } from "@/lib/api/with-authed-route"
-import { readAllRows } from "@/lib/supabase/read-all-rows"
+import { readAllRows, readIn } from "@/lib/supabase/list-read"
 import type { createServiceClient } from "@/lib/supabase/server"
-import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 import { runClock } from "@/lib/run-clock"
 
 // This worker is almost entirely I/O-wait on the 1-req/s MusicBrainz limiter, so
@@ -105,20 +104,10 @@ async function readQueue(supabase: ServiceClient, now: Date) {
 
   for (const ids of await priorityArtistIds(supabase, now)) {
     if (queue.size >= BATCH_LIMIT) break
-    const reads = await Promise.all(
-      Array.from({ length: Math.ceil(ids.length / IN_CHUNK) }, (_, i) =>
-        due().in("id", ids.slice(i * IN_CHUNK, (i + 1) * IN_CHUNK)),
-      ),
-    )
-    for (const read of reads) {
-      if (read.error) console.error(`[mb-backfill] priority scan failed: ${read.error.message}`)
-    }
+    const read = await readIn<ArtistRow>(due, "id", ids)
+    if (read.error) console.error(`[mb-backfill] priority scan failed: ${read.error.message}`)
     // Each chunk is ordered on its own; re-order the tier ("" puts never-attempted first).
-    add(
-      reads
-        .flatMap((read) => (read.data ?? []) as ArtistRow[])
-        .sort((a, b) => (a.mbid_attempted_at ?? "").localeCompare(b.mbid_attempted_at ?? "")),
-    )
+    add(read.data.sort((a, b) => (a.mbid_attempted_at ?? "").localeCompare(b.mbid_attempted_at ?? "")))
   }
 
   const { data, error } = await due()

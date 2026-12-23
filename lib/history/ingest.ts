@@ -1,8 +1,6 @@
 import type { createServiceClient } from "@/lib/supabase/server"
 import { resolveUnresolvedArtistIds } from "@/lib/history/id-resolver"
-import { inText } from "@/lib/supabase/in-text"
-import { IN_CHUNK } from "@/lib/supabase/in-chunk"
-import { readAllRows } from "@/lib/supabase/read-all-rows"
+import { inChunks, readAllRows, readIn } from "@/lib/supabase/list-read"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
 
@@ -20,10 +18,6 @@ export interface Listen {
 /** name → play count. */
 type PlaysByName = Map<string, number>
 
-// `.in()` goes in the request URL: ids go IN_CHUNK per request (lib/supabase/in-chunk.ts). Names get fewer:
-// percent-encoded, 200 Cyrillic ones were ~21 KB.
-const CHUNK = IN_CHUNK
-const NAME_CHUNK = 50
 /** Shorter lists read their rows back by name (one round of requests); longer ones read all the user's rows in pages. */
 const NAME_READ_MAX = 200
 // How many single-row writes run at once.
@@ -81,9 +75,8 @@ async function upsertListened(
   type Existing = { id: string; lastfm_artist_name: string | null; play_count: number | null }
   const rowsOf = () => supabase.from("listened_artists").select("id, lastfm_artist_name, play_count").eq("user_id", userId)
   const existing = plays.size < NAME_READ_MAX
-    ? await Promise.all(chunked([...plays.keys()], NAME_CHUNK).map((names) => rowsOf().filter("lastfm_artist_name", "in", inText(names))))
-      .then((reads) => ({ data: reads.flatMap((r) => (r.data ?? []) as Existing[]), error: reads.find((r) => r.error)?.error ?? null }))
-    // A long list: every row the user has, in 1000-row pages, rather than a request per 50 names.
+    ? await readIn<Existing>(rowsOf, "lastfm_artist_name", [...plays.keys()])
+    // A long list: every row the user has, in 1000-row pages, rather than a request per few names.
     : await readAllRows<Existing>(rowsOf, "history")
   if (existing.error) throw new Error(`${logPrefix} Batch select error: ${existing.error.message}`)
   const existingMap = new Map<string, { id: string; playCount: number }>()
@@ -138,35 +131,37 @@ async function upsertListened(
             table().update({ play_count: row.play_count, last_seen_at: now }).eq("user_id", userId).eq("lastfm_artist_name", row.lastfm_artist_name).lt("play_count", row.play_count),
           )
         }
-        for (const rows of chunked(toInsert, WRITE_CONCURRENCY)) await Promise.all(rows.map(retry))
+        for (let i = 0; i < toInsert.length; i += WRITE_CONCURRENCY) await Promise.all(toInsert.slice(i, i + WRITE_CONCURRENCY).map(retry))
       } else {
         throw new Error(`${logPrefix} Batch insert error: ${insertError.message}`)
       }
     }
   }
 
-  for (const chunk of chunked(seenIds)) {
-    writes.push(() => table().update({ last_seen_at: now }).eq("user_id", userId).in("id", chunk))
+  for (const list of inChunks(seenIds)) {
+    writes.push(() => table().update({ last_seen_at: now }).eq("user_id", userId).filter("id", "in", list))
   }
+  const raises: Write[] = []
   for (const [count, ids] of raiseIds) {
-    for (const chunk of chunked(ids)) {
-      writes.push(() => table().update({ play_count: count }).eq("user_id", userId).in("id", chunk).lt("play_count", count))
+    for (const list of inChunks(ids)) {
+      raises.push(() => table().update({ play_count: count }).eq("user_id", userId).filter("id", "in", list).lt("play_count", count))
     }
   }
 
-  for (let i = 0; i < writes.length; i += WRITE_CONCURRENCY) {
-    const results = await Promise.all(writes.slice(i, i + WRITE_CONCURRENCY).map((write) => write()))
-    for (const { error } of results) {
-      // Soft: the rows exist; throwing would 500 a sync whose inserts landed.
-      if (error) console.error(`${logPrefix} Batch update error:`, error.message)
+  // The raises go after every last_seen_at write: the two touch the same rows, and side by side Postgres locked
+  // them in different orders and answered "deadlock detected". Within a round no two writes share a row.
+  for (const round of [writes, raises]) {
+    for (let i = 0; i < round.length; i += WRITE_CONCURRENCY) {
+      await Promise.all(
+        round.slice(i, i + WRITE_CONCURRENCY).map(async (write) => {
+          // One more try: a deadlock or a dropped connection passes, and a lost raise stays lost until the count grows.
+          const { error } = (await write()).error ? await write() : { error: null }
+          // Soft: the rows exist; throwing would 500 a sync whose inserts landed.
+          if (error) console.error(`${logPrefix} Batch update error:`, error.message)
+        }),
+      )
     }
   }
 
   console.log(`${logPrefix} batch insert=${toInsert.length} update=${seenIds.length}`)
-}
-
-function chunked<T>(items: T[], size = CHUNK): T[][] {
-  const out: T[][] = []
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
-  return out
 }

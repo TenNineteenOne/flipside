@@ -1,5 +1,5 @@
 /** The Feed queue's jobs over ALL users (see index.ts for one user's queue). */
-import { readAllRows } from "@/lib/supabase/read-all-rows"
+import { readAllRows } from "@/lib/supabase/list-read"
 import type { createServiceClient } from "@/lib/supabase/server"
 
 type ServiceClient = ReturnType<typeof createServiceClient>

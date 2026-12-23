@@ -140,6 +140,37 @@ describe("the resolve pass merging into a row that holds no name (#352)", () => 
     expect((await rows()).map(shape)).toEqual([["Radiohead", "statsfm", 40, id]])
     expect(kit.lastfm.calls.enrich).toEqual([])
   })
+
+  it("review 3 defect 6: a raise that lands on the survivor during the merge is kept, not written over", async () => {
+    const id = crypto.randomUUID()
+    await admin.from("artists").insert({ id, name: n("Radiohead"), name_lower: n("radiohead"), genres: ["indie"], popularity: 30 })
+    await seed("Survivor", "statsfm", 10, { artist_id: id, lastfm_artist_name: null })
+    const target = (await admin.from("listened_artists").select("id").eq("user_id", u.id).eq("artist_id", id).single()).data!.id as string
+    // Another sync raises the survivor to 90 after the merge read it at 10, before the merge writes.
+    kit.before({ table: "listened_artists", method: "PATCH", has: `id=eq.${target}` }, async () => {
+      const { error } = await admin.from("listened_artists").update({ play_count: 90 }).eq("id", target)
+      if (error) throw new Error(error.message)
+    })
+    await ingest("lastfm", [listen("Radiohead", 40)])
+    expect((await rows()).map(shape)).toEqual([["Radiohead", "statsfm", 90, id]])
+  })
+
+  it("a newer last_seen_at that lands on the survivor during the merge is kept, and the survivor is still named", async () => {
+    const id = crypto.randomUUID()
+    await admin.from("artists").insert({ id, name: n("Radiohead"), name_lower: n("radiohead"), genres: ["indie"], popularity: 30 })
+    await seed("Survivor", "statsfm", 10, { artist_id: id, lastfm_artist_name: null })
+    const target = (await admin.from("listened_artists").select("id").eq("user_id", u.id).eq("artist_id", id).single()).data!.id as string
+    const later = new Date(Date.now() + 3_600_000).toISOString()
+    // Another sync marks the survivor seen after the merge read it at OLD, before the merge writes.
+    kit.before({ table: "listened_artists", method: "PATCH", has: `id=eq.${target}` }, async () => {
+      const { error } = await admin.from("listened_artists").update({ last_seen_at: later }).eq("id", target)
+      if (error) throw new Error(error.message)
+    })
+    await ingest("lastfm", [listen("Radiohead", 40)])
+    const [row] = await rows()
+    expect(shape(row)).toEqual(["Radiohead", "statsfm", 40, id])
+    expect(Date.parse(row.last_seen_at as string)).toBe(Date.parse(later))
+  })
 })
 
 describe("real play counts (#215)", () => {
@@ -181,7 +212,7 @@ describe("real play counts (#215)", () => {
     await saveListens(countingClient(), u.id, "lastfm", listens)
     kit.clearCounts()
     await saveListens(countingClient(), u.id, "lastfm", listens.map((l) => ({ ...l, plays: 20 })))
-    expect(kit.counts("listened_artists")["listened_artists GET"]).toBe(1) // one 1000-row page, not 9 requests of 50 names
+    expect(kit.counts("listened_artists")["listened_artists GET"]).toBe(1) // one 1000-row page, not a request per few names
     const sizes = (param: string) =>
       kit.requests.filter((r) => r.table === "listened_artists").flatMap((r) => {
         const list = new RegExp(`(?:^|&)${param}=in\\.\\((.*?)\\)(?:&|$)`).exec(decodeURIComponent(r.query))
@@ -193,15 +224,26 @@ describe("real play counts (#215)", () => {
     expect(await rows()).toHaveLength(450)
   })
 
-  it("a short list reads its rows back by name, 50 names a request, not every row the user has", async () => {
+  it("a short list reads its rows back by name, not every row the user has", async () => {
     const listens = Array.from({ length: 120 }, (_, i) => listen(`Short ${i}`, 3))
     await saveListens(countingClient(), u.id, "lastfm", listens)
     kit.clearCounts()
     await saveListens(countingClient(), u.id, "lastfm", listens.map((l) => ({ ...l, plays: 4 })))
     const reads = kit.requests.filter((r) => r.table === "listened_artists" && r.method === "GET")
-    expect(reads).toHaveLength(3)
+    expect(reads).toHaveLength(1)
     expect(reads.every((r) => r.query.includes("lastfm_artist_name=in.") && !r.query.includes("limit=1000"))).toBe(true)
     expect((await rows()).every((r) => r.play_count === 4)).toBe(true)
+  })
+
+  it("a short list of long non-Latin names is read back in several requests, each under the 16 KB limit, and every row is found", async () => {
+    const listens = Array.from({ length: 199 }, (_, i) => listen(`Сергей Рахманинов и симфонический оркестр ${i}`, 3))
+    await saveListens(countingClient(), u.id, "lastfm", listens)
+    kit.clearCounts()
+    await saveListens(countingClient(), u.id, "lastfm", listens.map((l) => ({ ...l, plays: 4 })))
+    const reads = kit.requests.filter((r) => r.table === "listened_artists" && r.method === "GET")
+    expect(reads.length).toBeGreaterThan(1)
+    expect(kit.counts("listened_artists")["listened_artists POST"]).toBeUndefined() // none read as new
+    expect((await rows()).filter((r) => r.play_count === 4)).toHaveLength(199)
   })
 
   describe("a list past 1000 rows (the paged read)", () => {

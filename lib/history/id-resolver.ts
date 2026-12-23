@@ -130,18 +130,25 @@ async function resolveOrMergeRow(params: {
   // Both rows count plays of the SAME artist (real counts since #215), so keep
   // the higher: adding would double-count, and again on every later sync (a
   // Last.fm sync re-creates the name-only orphan whenever the target has no name).
-  // shortcut: read-modify-write, a concurrent raise on the target in this window
-  // can be lost until the next sync re-raises it; needs a greatest() RPC to close.
-  const mergedPlays = Math.max(target.play_count ?? 0, orphan.play_count ?? 0)
-  const mergedLastSeen =
-    new Date(target.last_seen_at).getTime() >= new Date(orphan.last_seen_at).getTime()
-      ? target.last_seen_at
-      : orphan.last_seen_at
-  const { error: mergeErr } = await supabase
-    .from("listened_artists")
-    // A survivor with no name (an old stats.fm id row) is named now, or every pull would re-make the orphan and repeat this (#352).
-    .update({ play_count: mergedPlays, last_seen_at: mergedLastSeen, ...(target.lastfm_artist_name ? {} : { lastfm_artist_name: name }) })
-    .eq("id", target.id)
+  // Each write only raises (`.lt` in the UPDATE, as ingest's), so a concurrent sync's higher count or newer
+  // last_seen_at is never moved back (review 3 defect 6). One at a time: the first failure stops the merge.
+  type Write = () => PromiseLike<{ error: { message: string } | null }>
+  const table = () => supabase.from("listened_artists")
+  const orphanPlays = orphan.play_count ?? 0
+  const writes: Write[] = []
+  if (orphanPlays > (target.play_count ?? 0)) {
+    writes.push(() => table().update({ play_count: orphanPlays }).eq("id", target.id).lt("play_count", orphanPlays))
+  }
+  if (new Date(orphan.last_seen_at).getTime() > new Date(target.last_seen_at).getTime()) {
+    writes.push(() => table().update({ last_seen_at: orphan.last_seen_at }).eq("id", target.id).lt("last_seen_at", orphan.last_seen_at))
+  }
+  // A survivor with no name (an old stats.fm id row) is named now, or every pull would re-make the orphan and repeat this (#352).
+  if (!target.lastfm_artist_name) writes.push(() => table().update({ lastfm_artist_name: name }).eq("id", target.id))
+  let mergeErr: { message: string } | null = null
+  for (const write of writes) {
+    mergeErr = (await write()).error
+    if (mergeErr) break
+  }
   if (mergeErr) {
     // Only delete the orphan once its plays are safely folded into the target.
     console.log(`[id-resolver] merge-update-fail target=${target.id} orphan=${orphanId} err="${mergeErr.message}"`)

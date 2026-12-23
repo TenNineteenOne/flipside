@@ -29,7 +29,7 @@ export class SeedPicks {
 
   /** Add picks (validated, at most MAX_SEED_ARTISTS). The error response to send, or null once they are saved. */
   async add(artists: ReadonlyArray<ValidatedSeedArtist>, tag: string): Promise<Response | null> {
-    // At most MAX_SEED_ARTISTS (200 = IN_CHUNK) ids, so one `.in()` read.
+    // At most MAX_SEED_ARTISTS (200: the most ids one list-read request carries) ids, so one `.in()` read.
     const { data: roster, error: readErr } = await this.supabase.from("artists").select("id, name").in("id", artists.map((a) => a.id))
     if (readErr) return dbError(readErr, `${tag}/roster`)
     const names = new Map((roster ?? []).map((r) => [r.id as string, r.name as string]))

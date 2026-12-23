@@ -19,11 +19,10 @@
  * `seen_at` cooldown is by id only: it is not a verdict on the artist.
  */
 
-import { IN_CHUNK } from "@/lib/supabase/in-chunk"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { artistNameKey, leadArtistName } from "@/lib/artist-identity"
 import { COOLDOWN_DAYS, FeedQueue } from "@/lib/feed-queue"
-import { readAllRows } from "@/lib/supabase/read-all-rows"
+import { readAllRows, readIn } from "@/lib/supabase/list-read"
 import type { createServiceClient } from "@/lib/supabase/server"
 
 type ServiceClient = ReturnType<typeof createServiceClient>
@@ -139,11 +138,9 @@ export async function loadGate(
 /** uuid → artistNameKey for roster rows. Throws on a failed read: both callers use it to block artists by name (#284). */
 export async function readNameKeys(supabase: Pick<SupabaseClient, "from">, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
-  for (let i = 0; i < ids.length; i += IN_CHUNK) {
-    const { data, error } = await supabase.from("artists").select("id, name").in("id", ids.slice(i, i + IN_CHUNK))
-    if (error) throw new Error(`artists name read failed: ${error.message}`)
-    for (const row of data ?? []) if (row.name) out.set(row.id as string, artistNameKey(row.name as string))
-  }
+  const { data, error } = await readIn<{ id: string; name: string | null }>(() => supabase.from("artists").select("id, name"), "id", ids)
+  if (error) throw new Error(`artists name read failed: ${error.message}`)
+  for (const row of data) if (row.name) out.set(row.id, artistNameKey(row.name))
   return out
 }
 

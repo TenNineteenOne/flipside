@@ -6,7 +6,7 @@ import { loadStats } from "./stats-data"
 
 afterEach(cleanup)
 
-it("chunks the artists read at <=200 ids (IN_CHUNK)", async () => {
+it("chunks the artists read at <=200 ids (lib/supabase/list-read.ts)", async () => {
   const u = await newUser()
   const n = 1200
   const artists = Array.from({ length: n }, (_, i) => ({ id: randomUUID(), name: `${u.tag}-n${i}`, name_lower: `${u.tag}-n${i}`, genres: ["g"], popularity: 50 }))

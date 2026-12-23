@@ -20,7 +20,7 @@
  *    `ensure()` lands on the deterministic pick using the rows `batchRead()`
  *    already read (one read, not two).
  *  - race-safe mint (insert … on conflict do nothing on `spotify_id`, then a
- *    read-back), chunking (`.in()` lists of IN_CHUNK, lib/supabase/in-chunk.ts),
+ *    read-back), list reads sized to the URL limit (lib/supabase/list-read.ts),
  *  - the fill-only write policy: only empty metadata fields are ever filled.
  *
  * Never throws — DB failures degrade to "absent" / null so the doorway can't
@@ -30,8 +30,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Artist } from "@/lib/music-provider/types"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import { artistNameDbKey } from "./name-key"
-import { IN_CHUNK } from "@/lib/supabase/in-chunk"
-import { inText } from "@/lib/supabase/in-text"
+import { readIn } from "@/lib/supabase/list-read"
 
 export { artistNameKey, leadArtistName, artistNameDbKey, stringSimilarity, SIMILARITY_THRESHOLD } from "./name-key"
 
@@ -59,7 +58,6 @@ interface ArtistsRow {
 }
 
 const TABLE = "artists"
-const CHUNK = IN_CHUNK
 /**
  * The by-name candidate window. Wide enough to cover the duplicate pile-ups
  * minted before the #161 write fix (worst observed: 16 rows for one name).
@@ -124,33 +122,25 @@ export class ArtistIdentity {
       console.log(`[cache-search] hit=0 miss=0 total=0`)
       return out
     }
-    const keys = names.map(artistNameDbKey)
-    for (let i = 0; i < keys.length; i += CHUNK) {
-      const chunk = keys.slice(i, i + CHUNK)
-      try {
-        const { data, error } = await this.client.from(TABLE).select(ROW_COLS).filter("name_lower", "in", inText(chunk))
-        if (error) {
-          console.log(`[cache-search] read-fail err="${error.message}" chunk=${i}-${i + chunk.length} total=${names.length}`)
-          return out
-        }
-        const byKey = new Map<string, ArtistsRow[]>()
-        for (const row of (data ?? []) as ArtistsRow[]) {
-          const list = byKey.get(row.name_lower)
-          if (list) list.push(row)
-          else byKey.set(row.name_lower, [row])
-        }
-        for (const [key, rows] of byKey) {
-          if (rows.length === 1) {
-            out.set(key, rowToArtist(rows[0]))
-          } else {
-            console.log(`[cache-search] ambiguous name="${key}" rows=${rows.length} → lookup`)
-            this.ambiguous.set(key, rows)
-          }
-        }
-      } catch (err) {
-        console.log(`[cache-search] read-throw err="${errMsg(err)}" chunk=${i}-${i + chunk.length} total=${names.length}`)
-        return out
+    const { data, error } = await readIn<ArtistsRow>(() => this.client.from(TABLE).select(ROW_COLS), "name_lower", names.map(artistNameDbKey))
+    const byKey = new Map<string, ArtistsRow[]>()
+    for (const row of data) {
+      const list = byKey.get(row.name_lower)
+      if (list) list.push(row)
+      else byKey.set(row.name_lower, [row])
+    }
+    for (const [key, rows] of byKey) {
+      if (rows.length === 1) {
+        out.set(key, rowToArtist(rows[0]))
+      } else {
+        console.log(`[cache-search] ambiguous name="${key}" rows=${rows.length} → lookup`)
+        this.ambiguous.set(key, rows)
       }
+    }
+    // A failed chunk leaves only its own names to the lookup.
+    if (error) {
+      console.log(`[cache-search] read-fail err="${error.message}" hit=${out.size} total=${names.length}`)
+      return out
     }
     console.log(`[cache-search] hit=${out.size} miss=${names.length - out.size} total=${names.length}`)
     return out
@@ -198,23 +188,12 @@ export class ArtistIdentity {
       console.log(`[artists-mint] upsert-throw err="${errMsg(err)}"`)
     }
 
-    const ids = [...bySpotify.keys()]
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const chunk = ids.slice(i, i + CHUNK)
-      try {
-        const { data, error } = await this.client.from(TABLE).select(ROW_COLS).in("spotify_id", chunk)
-        if (error) {
-          console.log(`[artists-mint] read-fail err="${error.message}" chunk=${i}-${i + chunk.length}`)
-          continue
-        }
-        for (const row of (data ?? []) as ArtistsRow[]) {
-          if (!row.spotify_id) continue
-          out.set(row.spotify_id, row.id)
-          this.rows.set(row.id, row)
-        }
-      } catch (err) {
-        console.log(`[artists-mint] read-throw err="${errMsg(err)}"`)
-      }
+    const { data, error } = await readIn<ArtistsRow>(() => this.client.from(TABLE).select(ROW_COLS), "spotify_id", [...bySpotify.keys()])
+    if (error) console.log(`[artists-mint] read-fail err="${error.message}"`)
+    for (const row of data) {
+      if (!row.spotify_id) continue
+      out.set(row.spotify_id, row.id)
+      this.rows.set(row.id, row)
     }
     console.log(`[artists-mint] seeds=${bySpotify.size} resolved=${out.size}`)
     return out
