@@ -8,9 +8,10 @@
 // plus its topTracks (`artistData` below; seed.test.ts checks it against ArtistIdentity's), and why.{sourceArtists,genres};
 // feedback / seen_at / skip_at mirror rpc_record_feedback_v2 (migration 0036).
 //
-// Previews and artwork are real: fetched once from the keyless iTunes Search API and cached in
-// ~/.cache/flipside-verify/itunes-cache.json. An artist iTunes cannot answer for is seeded without
-// tracks and reported; the Feed drops cards without a playable preview, exactly as in production.
+// Previews and artwork come from the fake iTunes (FV_FAKE_URL; the real answers recorded in fakes/recorded/itunes.json
+// by fakes/record.mjs, which records every name below) and are cached in ~/.cache/flipside-verify/itunes-cache.json.
+// An artist the fake cannot answer for is seeded without tracks and reported; the Feed drops cards without a
+// playable preview, exactly as in production. Nothing here reaches the internet.
 const crypto = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
@@ -37,9 +38,12 @@ const SAVED = ["Low", "Radiohead", "Slowdive"] // Radiohead + Slowdive are also 
 
 async function itunes(name, cache) {
   if (cache[name]) return cache[name]
+  const fake = process.env.FV_FAKE_URL
+  if (!fake) throw new Error("FV_FAKE_URL is not set: seed answers previews from the fake iTunes (fv seed sets it)")
   try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=song&attribute=artistTerm&limit=5`
+    const url = `${fake}/host/itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=song&attribute=artistTerm&limit=5`
     const res = await fetch(url, { signal: AbortSignal.timeout(10000) })
+    if (!res.ok) throw new Error(`fake iTunes answered ${res.status}`)
     const json = await res.json()
     const tracks = (json.results || [])
       .filter((t) => t.previewUrl && (t.artistName || "").toLowerCase() === name.toLowerCase())
@@ -141,4 +145,4 @@ async function main() {
   }
 }
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1) })
-module.exports = { artistData }
+module.exports = { artistData, withPreviews: [...FEED.map((f) => f[0]), ...HISTORY.map((h) => h[0])] }

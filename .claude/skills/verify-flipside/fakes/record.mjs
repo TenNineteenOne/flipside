@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { createRequire } from "node:module"
 import { ARTISTS, itunesHasNothing } from "./world.mjs"
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "recorded")
@@ -69,4 +70,6 @@ for (const { name } of ARTISTS) {
   } else if (s.data) s.data = s.data.map((a) => ({ id: a.id, name: a.name }))
   save("deezer.json", deezer)
 }
+// The names scripts/seed.cjs seeds with previews (it asks the fake, by artist, the way recordItunes(name, "artistTerm") records).
+for (const name of createRequire(import.meta.url)("../scripts/seed.cjs").withPreviews) await recordItunes(name, "artistTerm")
 console.log("done")
