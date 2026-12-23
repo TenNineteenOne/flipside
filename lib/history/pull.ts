@@ -181,6 +181,8 @@ async function finishPull(
     const missing = taste.liked.filter((a) => a.genres.length === 0).sort((a, b) => b.score - a.score || b.plays - a.plays).slice(0, GENRE_LOOKUPS)
     if (missing.length > 0) {
       let failed = 0
+      // One cache SELECT for all of them, not one each beside the Feed build.
+      await lastfm.prefetch("getInfo", missing.map((a) => a.name))
       await Promise.all(missing.map(async (a) => {
         const info = await lastfm.artistInfo(a.name).catch(() => { failed++; return null })
         a.genres = pickerTags(info?.genres ?? [])
