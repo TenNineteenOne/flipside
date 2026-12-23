@@ -23,18 +23,18 @@ describe("readStart when Last.fm fails on one genre tag (#352)", () => {
     const start = await readStart(db.client as unknown as ReturnType<typeof createServiceClient>, "u1", { thumbsUp: none, thumbsDown: none, saved: none } as never)
     expect(start.names).toContain("Rock Seed")
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('tag_fail tag="jazz"'))
-    expect(start.tagsDown).toBe(false)
+    expect(start.tags).toEqual({ asked: 2, failed: 1 })
   })
 
-  it("every tag failing with nothing else seeding is reported as down; a pick keeps it up", async () => {
+  it("every tag failing is counted, also when a pick seeds the build (the verdict reads it only with no starting artists)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     vi.spyOn(console, "log").mockImplementation(() => {})
     tagTopArtists.mockRejectedValue(new Error("lastfm tag 500"))
     const none = Promise.resolve({ data: [], error: null })
     const read = (tables: Record<string, Record<string, unknown>[]>) =>
       readStart(createFakeSupabase({ users: [{ id: "u1", selected_genres: ["jazz", "rock"], lastfm_taste: null, statsfm_taste: null }], ...tables }).client as unknown as ReturnType<typeof createServiceClient>, "u1", { thumbsUp: none, thumbsDown: none, saved: none } as never)
-    expect(await read({})).toMatchObject({ names: [], tagsDown: true })
-    expect(await read({ seed_artists: [{ user_id: "u1", name: "Pick" }] })).toMatchObject({ names: ["Pick"], tagsDown: false })
+    expect(await read({})).toMatchObject({ names: [], tags: { asked: 2, failed: 2 } })
+    expect(await read({ seed_artists: [{ user_id: "u1", name: "Pick" }] })).toMatchObject({ names: ["Pick"], tags: { asked: 2, failed: 2 } })
     tagTopArtists.mockReset()
   })
 })

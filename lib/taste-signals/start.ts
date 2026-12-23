@@ -9,6 +9,7 @@ import { readNameKeys, type PreloadedRows } from './gate'
 import coldStartData from '@/data/cold-start-seeds.json'
 import { sampleLikes, shuffle, LIKE_SAMPLE_SIZE } from '@/lib/recommendation/window'
 import { shareSeedPlaces } from '@/lib/recommendation/seed-places'
+import type { TagTallies } from '@/lib/recommendation/build-verdict'
 import { artistNameKey, leadArtistName } from '@/lib/artist-identity/name-key'
 import { currentFavourites, fillGenres, mergeLiked, sampleHistorySeeds, type StoredTaste } from '@/lib/history/taste'
 
@@ -31,8 +32,8 @@ export interface Start {
   genres: string[]
   /** Name keys of the artists passed on: for `curatedArtists`. */
   passed: ReadonlySet<string>
-  /** Every genre tag the build asked Last.fm for failed and nothing else seeds it: a source outage, not "no seeds" (#352). */
-  tagsDown: boolean
+  /** The genre tags asked of Last.fm and those that failed: with no `names`, the build verdict reads them (#352). */
+  tags: TagTallies
 }
 
 /** A credit a passed artist leads ("A B & C" for a passed "A B") is passed too, as in the gate (#290, T4 #313). */
@@ -146,8 +147,7 @@ export async function readStart(
     // Their own artists, old favourites too, before a genre's most famous ones.
     filler: [...sampleHistorySeeds(liked.filter((a) => !history.includes(a.name)), cap), ...genreNames(false), ...curated],
   })
-  const tagsDown = topGenres.length > 0 && tagsFailed === topGenres.length && names.length === 0
-  return { names, picks: dbSeeds, favourites: liked.map((a) => a.name), genres: userGenres, passed: disliked, tagsDown }
+  return { names, picks: dbSeeds, favourites: liked.map((a) => a.name), genres: userGenres, passed: disliked, tags: { asked: topGenres.length, failed: tagsFailed } }
 }
 
 /**

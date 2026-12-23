@@ -131,7 +131,8 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} deezerCalls=${bgCalls.deezer} lastfmCalls=${bgCalls.lastfm.total}`)
     }))
 
-    if (sourceDown && recCount === 0 && !requeued) {
+    // The build verdict's outage (lib/recommendation/build-verdict.ts): such a build wrote and re-queued nothing.
+    if (sourceDown) {
       return apiError("Our music source isn't answering right now. Try again in a few minutes.", 503)
     }
     // X-Feed-Replaced: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of

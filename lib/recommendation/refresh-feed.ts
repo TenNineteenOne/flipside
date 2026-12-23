@@ -3,6 +3,7 @@ import { FeedQueue } from "@/lib/feed-queue"
 import { fillArtistColours, fillArtistPictures } from "@/lib/feed/artist-pictures"
 import { buildRecommendations } from "@/lib/recommendation/engine"
 import { FEED_PLAY_THRESHOLD, type BuildResult } from "@/lib/recommendation/types"
+import { weeklyOutcome } from "@/lib/recommendation/build-verdict"
 import { fameToEngine } from "@/lib/settings/fame"
 import { withinBudget } from "@/lib/within-budget"
 
@@ -27,10 +28,11 @@ export interface FeedBuild extends Omit<BuildResult, "finish"> {
   /**
    * The rest, in the one order: the background tiers (aborted `STOP_GRACE_MS` before the absolute deadline `by`, if given, and waited for), then the replacement
    * settles, then the colour pass. `opts.colours: false` skips the colour pass (a caller on a clock; the nightly job paints). A throw from the background tiers is caught and answers `failed`; the replacement
-   * settling, "replace if full" and the colour pass can still throw. `failed`: the background tiers threw ("replace if full" then stops
-   * there: no replacement, no colour pass). `fresh`: "replace if full" replaced the queue. `cut`: the deadline stopped the background tiers.
+   * settling, "replace if full" and the colour pass can still throw. If the background tiers threw, "replace if full" stops
+   * there: no replacement, no colour pass. Answers the build's outcome (`weeklyOutcome` in lib/recommendation/build-verdict.ts):
+   * "fresh" only when "replace if full" replaced the queue; "down" for an outage, background tiers that threw or a deadline that cut them.
    */
-  finish(by?: number, opts?: { colours?: boolean }): Promise<{ failed: boolean; fresh: boolean; cut: boolean }>
+  finish(by?: number, opts?: { colours?: boolean }): Promise<"fresh" | "thin" | "down">
 }
 
 /** How long an aborted build gets to stop its lookups and writes before the replacement settles. */
@@ -72,7 +74,7 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
         failed = true
         console.error(`[feed-build] background-fail userId=${user.id} mode="${mode}" err="${err instanceof Error ? err.message : err}"`)
       }
-      if (failed && mode === "replace if full") return { failed, fresh: false, cut }
+      if (failed && mode === "replace if full") return weeklyOutcome({ outage: !!build.sourceDown, failed, cut, fresh: false })
       // An outage can cut the rest of the build short: a few cards must not cost the user a full queue.
       await replaced?.settle()
       // Tier 1 wrote nothing, so the old queue stayed: once the rest wrote something, it goes as tier 1's would have.
@@ -80,14 +82,14 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
       const fresh = mode === "replace if full" ? await queue.replaceIfFull(genStart) : false
       // `colours: false` for a caller on a clock (the weekly playlist): the nightly job paints what is left.
       if (colours) await runColorPass(supabase, user.id)
-      return { failed, fresh, cut }
+      return weeklyOutcome({ outage: !!build.sourceDown, failed, cut, fresh })
     },
   }
 }
 
 /**
  * What the Feed's Regenerate does, start to finish, for a scheduled job. "thin": too little came back, and the old
- * queue stays. "down": the same, because the build failed or a music service did not answer.
+ * queue stays. "down": the same, because the build failed or a music service did not answer (`FeedBuild.finish`).
  */
 export async function regenerateFeed(supabase: ServiceClient, userId: string, fameLevel: number, by?: number): Promise<"fresh" | "thin" | "down"> {
   let build: FeedBuild
@@ -97,7 +99,5 @@ export async function regenerateFeed(supabase: ServiceClient, userId: string, fa
     console.error(`[weekly-feed] build failed err="${err instanceof Error ? err.message : err}"`)
     return "down"
   }
-  const { failed, fresh, cut } = await build.finish(by)
-  // A build the deadline cut is thin because of the clock, not the user: it is tried again, like an outage (#349).
-  return fresh ? "fresh" : failed || cut || build.sourceDown ? "down" : "thin"
+  return build.finish(by)
 }
