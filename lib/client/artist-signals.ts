@@ -1,128 +1,14 @@
-import { createKeyedSerializer } from "@/lib/keyed-serializer"
+import { createOptimisticStore, type StoreView } from "@/lib/client/optimistic-store"
 import type { HistorySignal, Signal } from "@/lib/signal"
 
 /**
- * The framework-free per-artist signal controller (verdicts and saves) under
- * `useArtistSignals`. Each half keeps one optimistic keyed store:
- *
- *  - Optimistic: a tap updates the visible state immediately — even while an
- *    earlier request for the same artist is still in flight — and is
- *    classified against what the user saw when they tapped (the intent).
- *  - Serialized: network calls for one artist run strictly in tap order. The
- *    feedback controller picks each job's requests when it runs, from what the
- *    server confirmed (see `restore`), so an earlier failure never leaves a
- *    later job acting on something that did not happen.
- *  - Rollback: the store tracks each artist's last *confirmed* value. When a
- *    call fails and no later call for that artist is still queued, the visible
- *    value falls back to the confirmed one. While later calls are queued the
- *    visible value is left alone — it already shows the user's latest intent,
- *    and the last call to settle decides.
+ * The framework-free per-artist signal controller (verdicts and saves) under `useArtistSignals`. Each half keeps
+ * one optimistic keyed store (lib/client/optimistic-store.ts): a tap shows at once and is classified against what
+ * the user saw when they tapped (the intent); requests for one artist run in tap order; a failure with nothing
+ * queued after it falls back to the last confirmed value. The verdict half picks each job's requests when it runs,
+ * from what the server confirmed (see `restore`), so an earlier failure never leaves a later job acting on
+ * something that did not happen.
  */
-
-// ─── Generic optimistic keyed store ──────────────────────────────────────────
-
-export interface OptimisticStore<V> {
-  get(key: string): V | undefined
-  /** The last value the server confirmed for `key` (what it holds once every earlier request has settled). */
-  confirmed(key: string): V | undefined
-  snapshot(): ReadonlyMap<string, V>
-  subscribe(listener: () => void): () => void
-  /** Show `target` now; run `send` in per-key order; resolve to its success. */
-  optimistic(key: string, target: V | undefined, send: () => Promise<void>): Promise<boolean>
-  /** Run `send` in per-key order; only on success show + confirm `target`. */
-  confirmedOp(key: string, target: V | undefined, send: () => Promise<void>): Promise<boolean>
-  /** From inside a running `send`: the server is known to hold `v` now (a step answered, or a refusal said so). */
-  settle(key: string, v: V | undefined): void
-  /** Resolves once every job queued for `key` so far has run. */
-  after(key: string): Promise<void>
-}
-
-export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): OptimisticStore<V> {
-  let visible: ReadonlyMap<string, V> = new Map(initial)
-  let confirmed: ReadonlyMap<string, V> = visible
-  const pending = new Map<string, number>()
-  const queue = createKeyedSerializer()
-  const listeners = new Set<() => void>()
-
-  // Where each key first appeared: a key put back after a rollback returns to its place, not the end of the map.
-  // Forgotten once it is gone both from the server and from the screen: a re-add then goes to the end, as on the
-  // server. Not while it is still shown (put back before the removal answered): it would jump to the end.
-  const rank = new Map<string, number>()
-  let nextRank = 0
-  const rankOf = (k: string) => rank.get(k) ?? (rank.set(k, nextRank), nextRank++)
-  const forget = (key: string) => {
-    if (!visible.has(key) && !confirmed.has(key)) rank.delete(key)
-  }
-  const confirm = (key: string, v: V | undefined) => {
-    confirmed = withKey(confirmed, key, v)
-    forget(key)
-  }
-  for (const k of visible.keys()) rankOf(k)
-  function withKey(m: ReadonlyMap<string, V>, key: string, v: V | undefined): ReadonlyMap<string, V> {
-    if (m.get(key) === v && (v !== undefined || !m.has(key))) return m
-    const n = new Map(m)
-    if (v === undefined) {
-      n.delete(key)
-      return n
-    }
-    n.set(key, v)
-    const r = rankOf(key)
-    return m.has(key) || ![...m.keys()].some((k) => rankOf(k) > r) ? n : new Map([...n].sort((x, y) => rankOf(x[0]) - rankOf(y[0])))
-  }
-  function show(key: string, v: V | undefined) {
-    const next = withKey(visible, key, v)
-    if (next === visible) return
-    visible = next
-    forget(key)
-    for (const l of listeners) l()
-  }
-
-  return {
-    get: (key) => visible.get(key),
-    confirmed: (key) => confirmed.get(key),
-    snapshot: () => visible,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => { listeners.delete(listener) }
-    },
-
-    optimistic(key, target, send) {
-      show(key, target)
-      pending.set(key, (pending.get(key) ?? 0) + 1)
-      return queue(key, async () => {
-        let ok = true
-        try {
-          await send()
-          confirm(key, target)
-        } catch {
-          ok = false
-        }
-        const left = (pending.get(key) ?? 1) - 1
-        if (left === 0) pending.delete(key)
-        else pending.set(key, left)
-        if (!ok && left === 0) show(key, confirmed.get(key))
-        return ok
-      })
-    },
-
-    settle: confirm,
-
-    after: (key) => queue(key, async () => {}),
-
-    confirmedOp(key, target, send) {
-      return queue(key, async () => {
-        try {
-          await send()
-        } catch {
-          return false
-        }
-        confirm(key, target)
-        show(key, target)
-        return true
-      })
-    },
-  }
-}
 
 export interface ToastErrorLike {
   error: (message: string) => void
@@ -170,8 +56,8 @@ export interface ArtistSignalsDeps {
 
 /** One artist's verdict and save, for every artist: the Feed, History and Saved all go through it. */
 export interface ArtistSignals {
-  verdicts: OptimisticStore<Signal>
-  saved: OptimisticStore<true>
+  verdicts: StoreView<Signal>
+  saved: StoreView<true>
   /**
    * Set a signal (optimistic, serialized per artist). thumbs_up on an already
    * thumbs_up artist → un-like: DELETE /api/feedback/{id} (seen_at stays set, so

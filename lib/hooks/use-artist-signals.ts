@@ -1,8 +1,9 @@
 "use client"
 
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { createArtistSignals, type ArtistSignals, type ArtistSignalsDeps } from "@/lib/client/artist-signals"
+import { useStoreSnapshot } from "@/lib/hooks/use-store-snapshot"
 import type { Signal } from "@/lib/signal"
 
 export interface UseArtistSignalsOptions {
@@ -31,8 +32,8 @@ export function useArtistSignals(opts?: UseArtistSignalsOptions): UseArtistSigna
   const [api] = useState(() =>
     createArtistSignals({ toast, initialSavedIds: opts?.initialSavedIds, messages: opts?.errorMessages }),
   )
-  const signals = useSyncExternalStore(api.verdicts.subscribe, api.verdicts.snapshot, api.verdicts.snapshot)
-  const saved = useSyncExternalStore(api.saved.subscribe, api.saved.snapshot, api.saved.snapshot)
+  const signals = useStoreSnapshot(api.verdicts)
+  const saved = useStoreSnapshot(api.saved)
   const savedIds = useMemo(() => new Set(saved.keys()), [saved])
   return { signals, savedIds, setSignal: api.setSignal, restore: api.restore, toggleSave: api.toggleSave, returnToFeed: api.returnToFeed }
 }

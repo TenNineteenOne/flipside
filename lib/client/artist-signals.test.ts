@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { buildFeedbackDeleteUrl, buildSaveFetchInit, createArtistSignals, createOptimisticStore, hasFeedbackRow } from "./artist-signals"
+import { buildFeedbackDeleteUrl, buildSaveFetchInit, createArtistSignals, hasFeedbackRow } from "./artist-signals"
 import type { Signal } from "@/lib/signal"
 
 /** A fetch whose calls resolve only when the test says so, in any order. */
@@ -432,7 +432,6 @@ describe("feedback: interleavings (sweep 4)", () => {
     await flush()
     expect(calls).toHaveLength(1) // no DELETE dismiss, no retry
     expect(sig()).toBe("thumbs_down")
-    expect(c.verdicts.confirmed("a")).toBe("thumbs_down")
     expect(toast.error.mock.calls).toEqual([["Changed on another device. Showing the latest."]]) // not "Try again"
     // The next tap is judged against the verdict the server holds: a Pass again is no un-like.
     c.setSignal("a", "thumbs_up")
@@ -486,41 +485,6 @@ describe("feedback: interleavings (sweep 4)", () => {
     expect(await undone).toBe(true)
     expect(await saved).toBe(true)
     expect(f.calls.map((x) => `${x.init?.method} ${x.url}`)).toEqual(["DELETE /api/feedback/a?signal=thumbs_up", "DELETE /api/dismiss/a", "POST /api/saves"])
-  })
-})
-
-describe("optimistic store order", () => {
-  /** A send that settles when the test says so. */
-  const gate = () => {
-    let settle!: (ok: boolean) => void
-    const send = () => new Promise<void>((res, rej) => (settle = (ok) => (ok ? res() : rej(new Error("x")))))
-    return { send: () => send(), settle: (ok: boolean) => settle(ok) }
-  }
-
-  it("a key removed and put back before the removal answers keeps its place while it is shown", async () => {
-    const store = createOptimisticStore<true>([["a", true], ["b", true], ["c", true]])
-    const remove = gate()
-    const putBack = gate()
-    const other = gate()
-    store.optimistic("b", undefined, remove.send)
-    store.optimistic("b", true, putBack.send)
-    store.optimistic("c", undefined, other.send)
-    await flush()
-    remove.settle(true) // the server forgot b; b is still on screen (put back, pending)
-    await flush()
-    other.settle(false) // c comes back: the map is re-sorted
-    await flush()
-    expect([...store.snapshot().keys()]).toEqual(["a", "b", "c"])
-    putBack.settle(true)
-    await flush()
-    expect([...store.snapshot().keys()]).toEqual(["a", "b", "c"])
-  })
-  it("a key whose add failed is forgotten: added again later, it goes to the end", async () => {
-    const store = createOptimisticStore<true>([["a", true]])
-    await store.optimistic("d", true, async () => { throw new Error("x") })
-    await store.optimistic("e", true, async () => {})
-    await store.optimistic("d", true, async () => {})
-    expect([...store.snapshot().keys()]).toEqual(["a", "e", "d"])
   })
 })
 
@@ -689,7 +653,6 @@ describe("feedback: random taps, answers, failures and Undo against a fake serve
       const where = `seed ${seed}: ${log.join(" ")} → shows ${c.verdicts.get("a")}, server ${JSON.stringify(server.db)}`
       expect(server.waiting(), where).toBe(0)
       expect(agrees(c.verdicts.get("a"), server.db, unliked), where).toBe(true)
-      expect(c.verdicts.confirmed("a"), where).toBe(c.verdicts.get("a"))
       expect(server.refusals(), where).toBe(0)
       expect(toast.error.mock.calls.length, where).toBeLessThanOrEqual(failures)
     }

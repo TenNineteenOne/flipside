@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { ChevronDown, ChevronUp } from "lucide-react"
 import type { GenreNode } from "@/lib/types"
@@ -9,6 +9,7 @@ import { ArtistSearch, type SpotifyArtist } from "@/components/onboarding/artist
 import { normalizeGenre } from "@/lib/genre/normalize"
 import { MAX_SELECTED_GENRES, patchSettings } from "@/lib/settings/patch-settings"
 import { useSetting, useSettingsWriter } from "@/lib/hooks/use-settings-writer"
+import { useStoreSnapshot } from "@/lib/hooks/use-store-snapshot"
 import { SEED_KEY } from "@/lib/client/settings-writer"
 
 const GENRE_CAP = MAX_SELECTED_GENRES
@@ -41,7 +42,7 @@ export function LibraryEditor({ initialGenreTags }: LibraryEditorProps) {
   // A tag the genre tree no longer has is left out here, and goes from the account with the next genre change (#285).
   const genres = useMemo(() => genreTags.flatMap((tag) => tagLookup.get(normalizeGenre(tag)) ?? []), [genreTags, tagLookup])
   // Seed artists are the writer's keys `seed:<id>`, in add order.
-  const snapshot = useSyncExternalStore(writer.store.subscribe, writer.store.snapshot, writer.store.snapshot)
+  const snapshot = useStoreSnapshot(writer.store)
   const artists = useMemo(
     () => [...snapshot].flatMap(([k, v]) => (k.startsWith(SEED_KEY) && v ? [v as SpotifyArtist] : [])),
     [snapshot],

@@ -1,4 +1,4 @@
-import { createOptimisticStore, type OptimisticStore } from "@/lib/client/artist-signals"
+import { createOptimisticStore, REPLACED, type StoreView } from "@/lib/client/optimistic-store"
 
 /** Key prefix of a seed artist: `seed:<artist id>`, value the artist (absent once removed). */
 export const SEED_KEY = "seed:"
@@ -12,7 +12,7 @@ export interface SaveOutcome {
 
 /**
  * The one writer for Settings: every setting (fame, genres, platform, weekly playlist, each seed
- * artist, source usernames) is a key in one optimistic store (lib/client/artist-signals).
+ * artist, source usernames) is a key in one optimistic store (lib/client/optimistic-store).
  *
  *  - Optimistic: `set` shows the value at once; read it with `store.get(key) ?? <initial>`.
  *  - Ordered: saves of one key reach the server one at a time, in call order. Aborting a request
@@ -25,7 +25,7 @@ export interface SaveOutcome {
  *  - `flush` sends waiting values now; on leaving the page with `keepalive`, so navigation can't cancel them.
  */
 export interface SettingsWriter {
-  store: OptimisticStore<unknown>
+  store: StoreView<unknown>
   set(key: string, value: unknown, send: (keepalive: boolean) => Promise<unknown>, debounceMs?: number): Promise<SaveOutcome | undefined>
   /** Send the waiting value of `key` (default: every key) now. */
   flush(key?: string, keepalive?: boolean): void
@@ -58,15 +58,13 @@ export function createSettingsWriter(initial: Iterable<[string, unknown]> = []):
       const gate: Gate | Promise<Gate> = debounceMs > 0
         ? new Promise<Gate>((open) => waiting.set(key, { open, send, timer: setTimeout(() => release(key, true), debounceMs) }))
         : { send: true, keepalive: false }
-      let replaced = false
       let error: unknown
       const ok = await store.optimistic(key, value, async () => {
         const g = await gate
-        // Replaced while waiting: the store counts the newer value as queued, so this neither confirms nor rolls back.
-        if (!g.send) { replaced = true; throw new Error("replaced") }
+        if (!g.send) return REPLACED // replaced while waiting: nothing sent, nothing confirmed or rolled back
         await (g.direct ?? send(g.keepalive)).catch((e: unknown) => { error = e; throw e })
       })
-      return replaced ? undefined : { ok, newest: latest.get(key) === id, ...(ok ? {} : { error }) }
+      return ok === REPLACED ? undefined : { ok, newest: latest.get(key) === id, ...(ok ? {} : { error }) }
     },
     flushNow() {
       // shortcut: a save still in flight may land after this one (the server has no write order), so an older genre list could win; upgrade with a sequence column on users.
