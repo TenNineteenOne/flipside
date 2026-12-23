@@ -1,4 +1,4 @@
-import { FeedQueue } from "@/lib/feed-queue"
+import { listChangedSince } from "@/lib/feed-queue"
 import { updatesLeft, updatesUsed } from "@/lib/playlist/limit"
 import type { createServiceClient } from "@/lib/supabase/server"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
@@ -26,18 +26,13 @@ export async function getPlaylistState(supabase: ReturnType<typeof createService
   if (!isPlaylistConfigured()) return null
   const { data, error } = await supabase
     .from("users")
-    .select("flipside_playlist_id, weekly_playlist_opt_in, weekly_playlist_updated_at, playlist_artist_ids, playlist_day, playlist_day_count")
+    .select("flipside_playlist_id, weekly_playlist_opt_in, weekly_playlist_updated_at, playlist_artist_ids, playlist_day, playlist_day_count, feed_artist_ids")
     .eq("id", userId)
     .maybeSingle()
   if (error) console.error(`[playlist] state read failed (are migrations 0046 and 0047 applied?) err="${error.message}"`)
   if (error || !data) return null
-  let changed: boolean
-  try {
-    changed = (await FeedQueue.changedSince(supabase, [{ id: userId, since: data.playlist_artist_ids }])).has(userId)
-  } catch (err) {
-    console.error(`[playlist] state read failed (is migration 0047 applied?) err="${err instanceof Error ? err.message : err}"`)
-    return null
-  }
+  // The saved Feed list comes with the same row: one round trip, not two.
+  const changed = listChangedSince(data.feed_artist_ids, data.playlist_artist_ids)
   return {
     // Only once songs are in: a playlist whose first fill failed is empty.
     url: data.flipside_playlist_id && data.weekly_playlist_updated_at ? playlistUrl(data.flipside_playlist_id) : null,
