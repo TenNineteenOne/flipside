@@ -22,3 +22,14 @@ it("a prefetch of names holding , ( ) quotes and backslashes is one read, and ea
   // One batch read, no per-name read.
   expect(kit.counts("lastfm_cache")).toEqual({ "lastfm_cache GET": 1 })
 })
+
+it("search keys holding , ( ) and quotes asked together are one batched read, each answered from it", async () => {
+  const keys = [`${prefix} a, (b) "c":8`, `${prefix} d\\e, (f):8`, `${prefix} plain:8`]
+  const hits = [{ name: "Hit", mbid: null, listeners: 1, imageUrl: null }]
+  const { error } = await admin.from("lastfm_cache").insert(keys.map((k) => ({ kind: "search", key: k, payload: hits, fetched_at: new Date().toISOString() })))
+  expect(error).toBeNull()
+  kit.clearCounts()
+  const live = async () => { throw new Error("live call") }
+  expect(await Promise.all(keys.map((k) => cached("search", k, live)))).toEqual(keys.map(() => hits))
+  expect(kit.counts("lastfm_cache")).toEqual({ "lastfm_cache GET": 1 })
+})
