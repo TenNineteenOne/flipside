@@ -252,7 +252,10 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 `created_at`. A failed or empty build leaves the queue intact, and a build that ends with under
 `MIN_FRESH_CARDS` (5) puts the old queue back (`settle`). When the first part wrote nothing but the background tiers
 did, `finish()` sets the old queue aside then and settles the same way (the replacement's `settle`), so a reload does
-not bring the old cards back; not if another build began meanwhile. See `FeedQueue.replacing` in `lib/feed-queue`.
+not bring the old cards back; not if another build began meanwhile. A Regenerate whose first part returns later than
+30 s before maxDuration (`buildFeed`'s `settleBy`) appends instead and keeps the old queue: a run killed at maxDuration
+between the set-aside and its settle would leave the old queue set aside with nothing to restore it. See
+`FeedQueue.replacing` in `lib/feed-queue`.
 
 ## Key modules (`lib/recommendation/`)
 

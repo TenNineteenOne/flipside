@@ -35,8 +35,12 @@ export interface FeedBuild extends Omit<BuildResult, "finish"> {
   stop(): Promise<void>
 }
 
-/** One Feed build for one person, in `mode`. Rejects if the build fails before it wrote anything. */
-export async function buildFeed(supabase: ServiceClient, user: { id: string; fame_level: unknown }, mode: FeedBuildMode): Promise<FeedBuild> {
+/**
+ * One Feed build for one person, in `mode`. Rejects if the build fails before it wrote anything. `settleBy` (epoch ms,
+ * for "replace now"): a blocking part that returns after it appends instead, keeping the old queue, because a run killed
+ * at maxDuration between the set-aside and its settle would leave the old queue set aside with nothing to restore it.
+ */
+export async function buildFeed(supabase: ServiceClient, user: { id: string; fame_level: unknown }, mode: FeedBuildMode, settleBy?: number): Promise<FeedBuild> {
   const { popularityCurve, undergroundMode } = fameToEngine(user.fame_level)
   const queue = new FeedQueue(supabase, user.id)
   const genStart = Date.now()
@@ -44,7 +48,9 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
   const { live: keepQueue, waiting: cardsWaiting } = mode === "append" ? { live: false, waiting: false } : await queue.queueState()
   const build = await buildRecommendations({ userId: user.id, playThreshold: FEED_PLAY_THRESHOLD, popularityCurve, undergroundMode, keepQueue, cardsWaiting })
   // Only if this build wrote or re-queued something, so a failed or empty build never leaves the user with nothing.
-  const replacement = await queue.replacing(mode, genStart, build.count > 0 || (build.requeued ?? 0) > 0)
+  const late = mode === "replace now" && settleBy !== undefined && Date.now() > settleBy
+  if (late) console.error(`[feed-build] late-regenerate userId=${user.id} ms=${Date.now() - genStart}: appended, old queue kept`)
+  const replacement = await queue.replacing(late ? "append" : mode, genStart, build.count > 0 || (build.requeued ?? 0) > 0)
   return {
     ...build,
     replaced: replacement.replaced,

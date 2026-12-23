@@ -13,7 +13,10 @@ import { after, type NextRequest } from "next/server"
 // finish()/color-extraction work can run long; give it the full
 // Hobby/Fluid function budget (F-hardening).
 export const maxDuration = 300
-/** Left of the run when the background part must be stopped (its abort comes STOP_GRACE_MS earlier): for the restore and colours (#285). */
+/**
+ * Left of the run when the background part must be stopped (its abort comes STOP_GRACE_MS earlier): for the restore and
+ * colours (#285). A Regenerate whose blocking part ends later appends instead of setting the old queue aside.
+ */
 const AFTER_BUILD_MS = 30_000
 
 export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
@@ -85,7 +88,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     const calls = newCallCounts()
     const genStart = Date.now()
     // Replace: the old queue is set aside once the build wrote something, before the background tiers (#285).
-    const build = await withCallCounts(calls, () => buildFeed(supabase, user, replace ? "replace now" : "append"))
+    const build = await withCallCounts(calls, () => buildFeed(supabase, user, replace ? "replace now" : "append", clock.by(AFTER_BUILD_MS)))
     const { count: recCount, requeued, pending, sourceDown, softenedFilters, metrics } = build
 
     // Snapshot before logging — after() work runs after this point and is excluded.

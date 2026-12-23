@@ -93,6 +93,16 @@ describe("buildFeed: a Regenerate sets the old queue aside only once it wrote or
     engine.count = 3
     expect((await buildFeed(db, user, "replace now")).replaced).toBe(true)
   })
+
+  it("one whose blocking part returns past settleBy appends: no set-aside a kill at maxDuration could strand", async () => {
+    engine.finish = async () => {}
+    engine.blockingMs = 2_000
+    expect((await buildFeed(db, user, "replace now", Date.now() + 5_000)).replaced).toBe(true)
+    const late = await buildFeed(db, user, "replace now", Date.now() + 1_000)
+    expect(late.replaced).toBe(false)
+    await late.finish()
+    expect(events).not.toContain("settle") // appended (the fake's non-"replace now" settle): nothing was set aside
+  })
 })
 
 describe("FeedBuild.finish with a budget", () => {

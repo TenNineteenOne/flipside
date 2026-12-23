@@ -36,7 +36,12 @@ describe("POST /api/recommendations/generate", () => {
 
   it("says when the build kept the queue over failed lookups (X-Feed-Kept), and only then", async () => {
     buildFeed.mockResolvedValue(built({ count: 0, replaced: false, kept: true, pending: false }))
+    const t0 = Date.now()
     const kept = await call("?replace=true")
+    // The set-aside deadline: 30 s before maxDuration, so a late Regenerate never strands the old queue.
+    const settleBy = buildFeed.mock.calls[0][3] as number
+    expect(settleBy - t0).toBeGreaterThan(260_000)
+    expect(settleBy - t0).toBeLessThanOrEqual(270_000)
     expect([kept.status, kept.headers.get("X-Feed-Kept")]).toEqual([200, "true"])
     // Not pending: the client shows "Your Feed is unchanged" at once instead of waiting for cards (and a playlist update).
     expect(await kept.json()).toMatchObject({ count: 0, pending: false })
@@ -66,9 +71,9 @@ describe("POST /api/recommendations/generate", () => {
       return (await call(query)).headers.get("X-Feed-Replaced")
     }
     expect(await answer(true)).toBe("true")
-    expect(buildFeed).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "replace now")
+    expect(buildFeed).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "replace now", expect.any(Number))
     expect(await answer(false)).toBe("false")
     expect(await answer(false, "")).toBe("false")
-    expect(buildFeed).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "append")
+    expect(buildFeed).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "append", expect.any(Number))
   })
 })
