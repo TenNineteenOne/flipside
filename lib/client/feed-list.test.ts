@@ -135,6 +135,19 @@ describe("Regenerate", () => {
     expect(f.calls).toEqual(["swapped o1,o2", "refresh", "playlist o1,o2,r1"])
   })
 
+  it("a late Regenerate that appended instead (count > 0, X-Feed-Replaced: false): a list with new artists is swapped in", async () => {
+    const f = regenFeed([["o1", "o2", "o3", "n1"]])
+    await f.run({ ...READY, body: { count: 1 }, replaced: false }, "both")
+    expect(f.calls).toEqual(["swapped o1,o2,o3,n1", "refresh", "playlist o1,o2,o3,n1,r1"])
+  })
+
+  it("a late Regenerate whose new artists wait behind the full list: the cards stay and the toast says so; 'both' sends nothing", async () => {
+    const f = regenFeed([["o1", "o2", "o3"]])
+    await f.run({ ...READY, body: { count: 5 }, replaced: false }, "both")
+    expect(f.calls).toEqual(["toast Making a new Feed took too long, so yours is unchanged. Try again. Your playlist wasn't updated."])
+    expect(f.shown()).toBe("r1,o1,o2,o3")
+  })
+
   it("a lost request whose list is still the old, full queue is provisional: no swap, and the poller waits for ids it has not seen", async () => {
     const f = regenFeed([["o1", "o2", "o3"], ["o1", "o2", "o3"], ["o2", "n1"], ["o2", "n1", "n2"]])
     await f.run(DROPPED, "both")

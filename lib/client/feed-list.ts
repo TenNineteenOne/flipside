@@ -23,6 +23,7 @@ const HARD_CEILING_MS = 60_000
 
 const LOST_BOTH = "Lost the connection. Looking for your new Feed. Your playlist wasn't updated."
 const NOT_FOUND = "Couldn't find your new Feed. Reload the page to look again."
+const LATE = "Making a new Feed took too long, so yours is unchanged. Try again."
 /** A list stamped this much before the press (on the server's clock) is still the old one: covers the request's trip. */
 const STAMP_SLACK_MS = 2000
 
@@ -169,11 +170,16 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
     const run = runs
     const again = await readList()
     if (!alive || run !== runs) return
+    const list = again?.list ?? []
+    if (differs(list)) swap(list, p)
+    else p.toast(NOT_FOUND)
+  }
+
+  /** `list` is not just the unrated cards on screen now. */
+  function differs(list: A[]) {
     const rated = o.rated()
     const unrated = new Set(cards.filter((a) => !rated.has(a.id)).map((a) => a.id))
-    const list = again?.list ?? []
-    if (list.length && (list.length !== unrated.size || list.some((a) => !unrated.has(a.id)))) swap(list, p)
-    else p.toast(NOT_FOUND)
+    return list.length > 0 && (list.length !== unrated.size || list.some((a) => !unrated.has(a.id)))
   }
 
   async function regenerate(choice: RegenChoice, p: RegeneratePorts<A>): Promise<void> {
@@ -201,8 +207,14 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
     const fresh = got?.list ?? []
     const dropped = r.status === 0
     const known = new Set(before)
+    // A blocking part past its deadline appends instead and keeps the old queue (count > 0, X-Feed-Replaced: false).
+    // Its artists join the list only where it has room: none, and nothing on screen would change.
+    if (r.kind === "ready" && r.replaced === false && !differs(fresh)) {
+      p.toast(choice === "both" ? `${LATE} Your playlist wasn't updated.` : LATE)
+      return
+    }
     const old = r.ok
-      ? r.replaced === false // in flight with nothing set aside (count 0, no re-picked rows)
+      ? r.replaced === false && r.kind !== "ready" // in flight with nothing set aside (count 0, no re-picked rows)
       : got?.builtAt && got.now
         ? Date.parse(got.builtAt) < pressed + (Date.parse(got.now) - clock()) - STAMP_SLACK_MS
         : fresh.every((a) => known.has(a.id))
