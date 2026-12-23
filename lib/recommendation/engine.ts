@@ -17,6 +17,7 @@ import { splitResolvePools } from './resolve-pools'
 import { fetchFarNames, type FarName } from './far-picks'
 import { makeScorer } from './score'
 import { startOutsidePicks } from './outside-picks'
+import { NO_TALLIES, isOutage, nextStep, type RunTallies } from './build-verdict'
 
 const FEED_SIZE = 20
 
@@ -228,40 +229,15 @@ export interface RunPipelineOpts {
  * softening flushes EVERY run's confirms but finishes only the returned run.
  */
 export interface PipelineRun {
-  count: number
+  /** What the run counted, read by the build verdict (./build-verdict.ts). `written` is the tier-1 count. */
+  tallies: RunTallies
   metrics: BuildResult['metrics']
   /** Tier-2 + secondary confirm/write; null when the run failed early. `stop`: abort ends it before its next write. */
   runSecondary: ((stop?: AbortSignal) => Promise<number>) | null
   /** Stop the run's own background lookups (far, adjacent, secondary): another run took its place. */
   discard?: () => void
-  /**
-   * Re-running the same seeds can only fail the same way: every seed's similar-artists lookup failed, or the
-   * names they gave could not be looked up at all. Softening goes straight to the cold-start seeds.
-   */
-  seedsFailed?: boolean
-  /** A zero-card run that did find names (they were all kept out): the lookups worked, so an empty result is not an outage (#349). */
-  namesFound?: boolean
-  /** Some of this zero-card run's lookups failed (not all of them): a hint that a source is struggling, which `keepQueue` heeds (#349). */
-  partlyFailed?: boolean
   /** Persist this run's confirm outcomes. Never throws. */
   flush: () => Promise<void>
-  /**
-   * The tier-1 write hit a DB error (#175 R7). A count of 0 then means "the
-   * write failed", not "nothing eligible", so softening must not kick in.
-   */
-  writeError?: boolean
-  /**
-   * Last.fm answered nothing for the curated seeds, or tier 1 confirmed nothing while at
-   * least half its preview lookups failed. A count of 0 then means "a source is down", not "nothing eligible": softening would
-   * rerun the whole pipeline into the same outage.
-   */
-  sourceDown?: boolean
-  /**
-   * Tier-1 rows already queued unseen and re-written (not in `count`). A run
-   * that only re-queues has a feed: softening must not widen the filters
-   * over a quick regenerate.
-   */
-  requeued?: number
 }
 
 async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
@@ -284,6 +260,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const widenSeedCap = userGenres.length >= ADAPTIVE_BROADEN_THRESHOLD
   const seedCap = seedCapFor(userGenres)
   const capSeedNames = seedNames.slice(0, seedCap)
+  // Filled in stage by stage; an early exit leaves the later stages at 0.
+  const tallies: RunTallies = { ...NO_TALLIES, coldStart: source.endsWith('cold_start'), seeds: capSeedNames.length }
   console.log(
     `[engine] seeds-post-shuffle source=${source} seedCap=${seedCap} ` +
     `seeds=${JSON.stringify(capSeedNames)} userGenres=${userGenres.length}`
@@ -354,14 +332,13 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const allNames = buildRoundRobinNames(lfmResults, knownNames, { tailFirst: true })
   const { blocking: uniqueNames, secondary: secondaryNames } = splitResolvePools(allNames)
   const lfmTotal = lfmResults.reduce((sum, r) => sum + r.names.length, 0)
+  // Before the top-up's lookups, which ask other seeds.
+  tallies.seedsFailed = similarFailed
+  tallies.names = lfmTotal
 
   if (uniqueNames.length === 0) {
     console.error(`[engine] FAIL no_unique seeds=${capSeedNames.length} lfm=${lfmTotal} similarFailed=${similarFailed} source=${source}`)
-    // The curated cold-start seeds always have similar artists, so none at all means Last.fm is down or refusing us.
-    // A run whose own seeds all failed (similarFailed) still softens to cold start first: those lists are usually cached.
-    const sourceDown = lfmTotal === 0 && source.endsWith('cold_start')
-    const seedsFailed = capSeedNames.length > 0 && similarFailed === capSeedNames.length
-    return { count: 0, sourceDown, seedsFailed, partlyFailed: similarFailed > 0, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs } }
+    return { tallies, runSecondary: null, flush, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs } }
   }
 
   const gate = await gatePromise
@@ -409,6 +386,9 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   })
   const primary = await resolvePrimary(uniqueNames)
   const resolved = primary.stats
+  tallies.lookups = uniqueNames.length
+  tallies.lookupsFailed = resolved.lookupFail
+  tallies.found = resolved.resolved.size
   // One or two niche favourites can lead to a handful of artists, most of them already known (#242).
   if (o.topUpSeeds && primary.artists.size + secondaryNames.length < FEED_SIZE) {
     const extraSeeds = o.topUpSeeds()
@@ -466,6 +446,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   /** Show the feed with this many rather than wait for the slowest lookups; the rest follow in tier 2. */
   const FIRST_BATCH_ENOUGH = 3
   const baseTop = greedyPickTop(pool, TARGET)
+  tallies.picked = baseTop.length
 
   if (baseTop.length === 0) {
     console.error(
@@ -474,13 +455,9 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
       `filtListened=${filtListenedIds.size} cands=${candsCount} source=${source}`
     )
     discard.abort()
-    // Names came back (perhaps from the cache) but not one could be looked up: Last.fm is failing.
-    // A name list that was all misses is not an outage; a failed mint is the database failing, and fails the build (#349).
+    // A failed mint is the database failing, not an outage of the provider, and fails the build (#349).
     if (resolved.resolved.size === 0 && resolved.mintFail > 0) throw new Error(`artist rows could not be written (${resolved.mintFail} mints failed)`)
-    const lookupsDown = resolved.resolved.size === 0 && resolved.lookupFail > 0 && resolved.searchOk === 0
-    // Only the cold-start seeds (often in the name cache) can still work: the user's own run goes on to them.
-    const sourceDown = lookupsDown && source.endsWith('cold_start')
-    return { count: 0, sourceDown, seedsFailed: lookupsDown && !sourceDown, namesFound: resolved.resolved.size > 0, partlyFailed: resolved.lookupFail > 0, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, similarMs, exclusionsMs } }
+    return { tallies, runSecondary: null, flush, metrics: { primaryMs: Date.now() - primaryStart, previewMs, firstBatchMs: 0, misses: resolved.cacheMisses, similarMs, exclusionsMs } }
   }
 
   // The secondary resolve starts once the run has a pick (a zero-top run never
@@ -544,12 +521,16 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const { kept: firstBatch } = await candidates.confirm(ordered, FIRST_BATCH_TARGET, FIRST_BATCH_ENOUGH)
   const firstBatchMs = Date.now() - firstBatchStart
   previewMs = firstBatchMs // time the user waited for first paint
-  // An outage, not one stray error: at least half of this run's iTunes lookups failed.
-  const sourceDown = firstBatch.length === 0 && candidates.sourceFailures > 0 && candidates.sourceFailures * 2 >= candidates.sourceLookups
-  if (sourceDown) console.error(`[engine] preview_source_down source=${source} failures=${candidates.sourceFailures}/${candidates.sourceLookups}`)
+  tallies.previews = candidates.sourceLookups
+  tallies.previewsFailed = candidates.sourceFailures
+  tallies.confirmed = firstBatch.length
 
   attempted.push(...firstBatch)
   const tier1Written = await queue.write(firstBatch)
+  // Tier 1 only: taken before the background tiers run.
+  tallies.written = tier1Written
+  tallies.requeued = queue.requeued
+  tallies.writeFailed = queue.failed
 
   console.log(
     `[engine] tier1 seeds=${capSeedNames.length} lfm=${lfmTotal} uniq=${uniqueNames.length} ` +
@@ -651,10 +632,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   }
 
   return {
-    count: tier1Written,
-    writeError: queue.failed, // tier-1 only: snapshotted before the background tiers run
-    requeued: queue.requeued, // tier-1 only, likewise
-    sourceDown,
+    tallies,
     runSecondary,
     discard: () => discard.abort(),
     flush,
@@ -673,7 +651,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 // ── Main entry point ────────────────────────────────────────────────────────
 
 /**
- * Runs the cascade for when the primary pipeline returns count=0.
+ * Runs the cascade for when the primary pipeline returns count=0. Which step comes next, and whether the build is an
+ * outage, is the build verdict's (./build-verdict.ts `nextStep`); this runs the steps.
  *
  * Order:
  *   1. Retry with playThreshold + 5 (in-memory re-filter) — users with
@@ -699,11 +678,11 @@ export interface SoftenDeps {
  * then EVERY run's flush (each run has its own collector; a softened retry
  * must not discard the earlier runs' confirmed previews — #162, b3e402c).
  */
-function composeResult(final: PipelineRun, runs: PipelineRun[], softenedFilters?: SoftenedFilters): BuildResult {
+function composeResult(final: PipelineRun, runs: PipelineRun[], sourceDown: boolean, softenedFilters?: SoftenedFilters): BuildResult {
   return {
-    count: final.count,
-    requeued: final.requeued ?? 0,
-    sourceDown: final.sourceDown ?? false,
+    count: final.tallies.written,
+    requeued: final.tallies.requeued,
+    sourceDown,
     metrics: final.metrics,
     pending: final.runSecondary != null,
     ...(softenedFilters ? { softenedFilters } : {}),
@@ -721,61 +700,39 @@ export async function runWithSoftening(
   baseOpts: RunPipelineOpts,
   deps: SoftenDeps
 ): Promise<BuildResult> {
-  const runs: PipelineRun[] = []
-  const run = async (opts: RunPipelineOpts) => {
-    const r = await deps.run(opts)
-    runs.push(r)
-    return r
-  }
-
-  // A failed write is not an empty pool (#175 R7): softening would widen the
-  // filters for a transient DB error.
-  // Likewise a preview-source outage (`sourceDown`).
-  const done = (r: PipelineRun) => r.count > 0 || !!r.writeError || !!r.sourceDown || (r.requeued ?? 0) > 0
-
-  const primary = await run(baseOpts)
-  if (done(primary)) return composeResult(primary, runs)
-  primary.discard?.()
-
+  const runs: PipelineRun[] = [await deps.run(baseOpts)]
   const softened: SoftenedFilters = { playThreshold: false, coldStart: false }
   const originalPlayThreshold = baseOpts.playThreshold
 
-  let last = primary
-  // Soften 1: bump play threshold. Not when the seeds themselves failed: the same lookups would fail again.
-  if (!primary.seedsFailed) {
-    console.log(`[engine] soften_play_threshold userId=${baseOpts.userId} from=${originalPlayThreshold} to=${originalPlayThreshold + 5}`)
-    softened.playThreshold = true
-    const r1 = await run({
-      ...baseOpts,
-      playThreshold: originalPlayThreshold + 5,
-      source: 'soften_play_threshold',
-    })
-    if (done(r1)) return composeResult(r1, runs, softened)
-    r1.discard?.()
-    last = r1
+  for (;;) {
+    const step = nextStep(runs.map((r) => r.tallies), { keepQueue: !!deps.keepQueue })
+    const last = runs[runs.length - 1]
+    if (step === 'done' || step === 'outage') {
+      if (step === 'outage') console.error(`[engine] source_down userId=${baseOpts.userId} runs=${runs.length} tallies=${JSON.stringify(last.tallies)}`)
+      return composeResult(last, runs, isOutage(step), softened.playThreshold || softened.coldStart ? softened : undefined)
+    }
+    last.discard?.()
+    if (step === 'withhold' || step === 'keep') {
+      // Lookups failed: a cold-start Feed would replace their queue with strangers. An outage only for "withhold".
+      console.error(`[engine] cold_start_${step === 'keep' ? 'kept_queue' : 'withheld'} userId=${baseOpts.userId} tallies=${JSON.stringify(runs.map((r) => r.tallies))}`)
+      return composeResult(runs[0], runs, isOutage(step))
+    }
+    if (step === 'soften') {
+      console.log(`[engine] soften_play_threshold userId=${baseOpts.userId} from=${originalPlayThreshold} to=${originalPlayThreshold + 5}`)
+      softened.playThreshold = true
+      runs.push(await deps.run({ ...baseOpts, playThreshold: originalPlayThreshold + 5, source: 'soften_play_threshold' }))
+    } else {
+      console.log(`[engine] soften_cold_start userId=${baseOpts.userId}`)
+      softened.coldStart = true
+      runs.push(await deps.run({
+        ...baseOpts,
+        seedNames: deps.coldStartSeeds(),
+        playThreshold: originalPlayThreshold + 5,
+        source: 'soften_cold_start',
+        userGenres: [],
+      }))
+    }
   }
-
-  // The user's own lookups failed (an outage): a cold-start Feed would replace their queue with strangers.
-  // Some failing lookups and nothing written are the same warning, in part: with a queue to keep, say so rather than guess.
-  if (deps.keepQueue && (primary.seedsFailed || primary.partlyFailed || last.partlyFailed)) {
-    console.error(`[engine] cold_start_withheld userId=${baseOpts.userId} seedsFailed=${!!primary.seedsFailed} partly=${!!(primary.partlyFailed || last.partlyFailed)}`)
-    return { ...composeResult(primary, runs), sourceDown: true }
-  }
-
-  // Soften 2: cold-start fallback (curated seeds).
-  console.log(`[engine] soften_cold_start userId=${baseOpts.userId}`)
-  softened.coldStart = true
-  const r3 = await run({
-    ...baseOpts,
-    seedNames: deps.coldStartSeeds(),
-    playThreshold: originalPlayThreshold + 5,
-    source: 'soften_cold_start',
-    userGenres: [],
-  })
-  const result = composeResult(r3, runs, softened)
-  // The user's own lookups failed, so an empty cold start says nothing about their taste: an outage, not "nothing fits" (#352).
-  if (primary.seedsFailed && !done(r3) && !r3.namesFound) result.sourceDown = true
-  return result
 }
 
 /**
@@ -827,17 +784,18 @@ export async function buildRecommendations(input: RecommendationInput): Promise<
     }))
   }
 
-  if (start.tagsDown && input.keepQueue) {
-    // Last.fm failed every genre tag and nothing else seeds: a generic cold-start Feed would replace the queue they have (#352, #349).
-    console.error(`[engine] FAIL tags_down userId=${userId} genres=${start.genres.length}`)
-    const none: PipelineRun = { count: 0, sourceDown: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs: 0 } }
-    return withGather(composeResult(none, [none]))
+  const noStart = nextStep([], { keepQueue: !!input.keepQueue, tags: start.tags })
+  if (noStart !== 'cold start') {
+    // Last.fm failed genre tags and nothing else seeds: a generic cold-start Feed would replace the queue they have (#352, #349).
+    console.error(`[engine] FAIL tags_down userId=${userId} genres=${start.genres.length} failed=${start.tags.failed}/${start.tags.asked}`)
+    const none: PipelineRun = { tallies: NO_TALLIES, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, similarMs: 0 } }
+    return withGather(composeResult(none, [none], isOutage(noStart)))
   }
 
   console.log(`[engine] cold_start userId=${userId}`)
   const coldSeeds = curatedArtists(start.passed)
   const run = await runPipeline(makeBaseOpts({ seedNames: coldSeeds, source: 'cold_start', userGenres: [] }))
-  return withGather(composeResult(run, [run]))
+  return withGather(composeResult(run, [run], isOutage(nextStep([run.tallies], { keepQueue: !!input.keepQueue }))))
 }
 
 /**

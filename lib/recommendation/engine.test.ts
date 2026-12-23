@@ -9,6 +9,7 @@ import {
   type PipelineRun,
 } from "./engine"
 import type { ScoredArtist } from "./types"
+import { NO_TALLIES, type RunTallies } from "./build-verdict"
 import type { ArtistWithTracks } from "@/lib/music-provider/types"
 import type { SimilarArtistRef } from "@/lib/lastfm"
 
@@ -382,6 +383,12 @@ describe("runWithSoftening cascade order", () => {
   }
 
   const coldSeeds = () => ["ColdA", "ColdB", "ColdC"]
+  const metrics = { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 }
+  /** What a run that reached tier 1 counts, having written `count` (0: an ordinary empty run). The verdict's rules are in build-verdict.test.ts. */
+  const tallies = (opts: RunPipelineOpts, count: number, over: Partial<RunTallies> = {}): RunTallies => ({
+    ...NO_TALLIES, coldStart: opts.source.endsWith("cold_start"), seeds: 2, names: 10, lookups: 10, found: 5, picked: 5, previews: 5,
+    confirmed: count > 0 ? 5 : 0, written: count, ...over,
+  })
 
   interface CallRecord {
     source: string
@@ -404,7 +411,7 @@ describe("runWithSoftening cascade order", () => {
         seedNames: opts.seedNames,
       })
       const count = results[idx++] ?? 0
-      return { count, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } }
+      return { tallies: tallies(opts, count), runSecondary: null, flush: async () => {}, metrics }
     }
     return { run, calls }
   }
@@ -427,10 +434,10 @@ describe("runWithSoftening cascade order", () => {
       const label = opts.source
       const count = counts[idx++] ?? 0
       return {
-        count,
+        tallies: tallies(opts, count),
         runSecondary: async () => { events.push(`secondary:${label}`); return 0 },
         flush: async () => { events.push(`flush:${label}`) },
-        metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 },
+        metrics,
       }
     }
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
@@ -445,11 +452,11 @@ describe("runWithSoftening cascade order", () => {
 
   it("finish still flushes when the secondary pass throws, then rethrows", async () => {
     const flushed: string[] = []
-    const run = async (): Promise<PipelineRun> => ({
-      count: 3,
+    const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => ({
+      tallies: tallies(opts, 3),
       runSecondary: async () => { throw new Error("boom") },
       flush: async () => { flushed.push("x") },
-      metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 },
+      metrics,
     })
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
     await expect(result.finish()).rejects.toThrow("boom")
@@ -507,83 +514,20 @@ describe("runWithSoftening cascade order", () => {
     expect(result.softenedFilters).toEqual({ playThreshold: true, coldStart: true })
   })
 
-  it("a write error is not an empty pool: no softening (#175 R7)", async () => {
-    const calls: string[] = []
-    const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => {
-      calls.push(opts.source)
-      return { count: 0, writeError: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } }
-    }
-    const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
-    expect(calls).toEqual(["multi_source"])
-    expect(result.count).toBe(0)
-    expect(result.softenedFilters).toBeUndefined()
-  })
-
-  it("a run that only re-queued rows is done: count stays 0, no softening", async () => {
-    const calls: string[] = []
-    const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => {
-      calls.push(opts.source)
-      return { count: 0, requeued: 3, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } }
-    }
-    const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
-    expect(calls).toEqual(["multi_source"])
-    expect(result.count).toBe(0)
-    expect(result.softenedFilters).toBeUndefined()
-  })
-
-  it("an empty cold start after the user's own lookups failed is an outage, not 'nothing fits' (#352)", async () => {
-    const runs: PipelineRun[] = [
-      { count: 0, seedsFailed: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
-      { count: 0, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
-    ]
+  it("the verdict's outage reaches the result; a withheld cold start is never run and the first run is returned (#349)", async () => {
     const sources: string[] = []
-    const run = async (o: RunPipelineOpts) => (sources.push(o.source), runs.shift()!)
-    const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
-    expect(sources).toEqual(["multi_source", "soften_cold_start"])
-    expect(result.sourceDown).toBe(true)
-  })
-
-  it("during an outage a queue that exists is not swapped for a cold-start Feed: the cold start is not run, and it is an outage (#349)", async () => {
-    const runs: PipelineRun[] = [
-      { count: 0, seedsFailed: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
-    ]
-    const sources: string[] = []
-    const run = async (o: RunPipelineOpts) => (sources.push(o.source), runs.shift()!)
-    const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds, keepQueue: true })
+    const seedsDown = (opts: RunPipelineOpts) => tallies(opts, 0, { seedsFailed: 2, names: 0, lookups: 0, found: 0, picked: 0, previews: 0 })
+    const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => (sources.push(opts.source), { tallies: seedsDown(opts), runSecondary: null, flush: async () => {}, metrics })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const withheld = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds, keepQueue: true })
     expect(sources).toEqual(["multi_source"])
-    expect(result).toMatchObject({ count: 0, sourceDown: true })
-  })
-
-  it("with a queue to keep, some failed lookups and nothing written is also answered as an outage, not a cold start (#349)", async () => {
-    const runs: PipelineRun[] = [
-      { count: 0, partlyFailed: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
-      { count: 0, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
-    ]
-    const sources: string[] = []
-    const run = async (o: RunPipelineOpts) => (sources.push(o.source), runs.shift()!)
-    const kept = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds, keepQueue: true })
-    expect(sources).not.toContain("soften_cold_start")
-    expect(kept.sourceDown).toBe(true)
-    // Without a queue to keep the cold start still runs.
-    const empty: PipelineRun = { count: 0, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } }
-    const again: PipelineRun[] = [{ ...empty, partlyFailed: true }, { ...empty }, { ...empty }]
-    const seen: string[] = []
-    await runWithSoftening(baseOpts, { run: async (o) => (seen.push(o.source), again.shift()!), coldStartSeeds: coldSeeds })
-    expect(seen).toContain("soften_cold_start")
-  })
-
-  it("an empty cold start whose names were found and then all kept out is not an outage (#349)", async () => {
-    const runs: PipelineRun[] = [
-      { count: 0, seedsFailed: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
-      { count: 0, namesFound: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 } },
-    ]
-    const run = async () => runs.shift()!
-    expect((await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })).sourceDown).toBe(false)
-  })
-
-  it("an empty cold start after an ordinary empty primary is not an outage", async () => {
-    const { run } = makeRunner([0, 0, 0])
-    expect((await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })).sourceDown).toBe(false)
+    expect(withheld).toMatchObject({ count: 0, sourceDown: true })
+    expect(withheld.softenedFilters).toBeUndefined()
+    sources.length = 0
+    // Without a queue to keep the cold start runs; it got nothing either, after the user's own lookups failed: an outage.
+    const down = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
+    expect(sources).toEqual(["multi_source", "soften_cold_start"])
+    expect(down).toMatchObject({ count: 0, sourceDown: true, softenedFilters: { playThreshold: false, coldStart: true } })
   })
 
   it("returns zero from cold-start with flags still set when nothing works", async () => {

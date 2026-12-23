@@ -46,6 +46,24 @@ export function listChangedSince(feedList: readonly string[] | null | undefined,
   return !feedList || feedList.some((id) => !before.has(id))
 }
 
+/**
+ * What a Feed build does to the queue already there (`FeedQueue.replacing`):
+ * - "append": nothing; the new cards join it (Generate, the weekly playlist's top-up).
+ * - "replace now": Regenerate. Someone is waiting, so the old queue is set aside as soon as the build wrote or
+ *   re-queued something, before the background tiers; it settles once they are done (#285).
+ * - "replace if full": the weekly Feed job. Nobody is waiting, so the old queue goes only once the whole build is in,
+ *   and only if the new one fills the Feed.
+ */
+export type FeedBuildMode = "append" | "replace now" | "replace if full"
+
+/** One build's replacement of the queue, begun once the build's blocking part is in. */
+export interface Replacement {
+  /** The old queue was set aside already: the Feed's list is the new one, even with no new card yet. */
+  replaced: boolean
+  /** Once the whole build is in. True: "replace if full" found the build full (the queue holds a fresh Feed). */
+  settle(): Promise<boolean>
+}
+
 /** A build's claim on the build stamp. */
 export interface BuildClaim {
   /** Take the stamp back to `at` (#285 F2: a failed weekly build is due again), unless another build stamped since. */
@@ -259,13 +277,41 @@ export class FeedQueue {
   }
 
   /**
-   * Regenerate: set the waiting rows written before `since` aside at once. Take `since` just before the build, and
-   * call `settle` when the whole build is in: if it left too few artists, or they can't be counted, the old ones return.
+   * The replacement a build that began at `since` makes in `mode` (`FeedBuildMode`), once its blocking part is in;
+   * `wrote`: that part wrote or re-queued rows. Every row a build writes carries created_at >= `since`.
+   * - "replace now" that wrote: the waiting rows written before `since` are set aside at once; `settle` brings them
+   *   back if the whole build left under MIN_FRESH_CARDS artists, or they can't be counted.
+   * - "replace now" that wrote nothing: `settle` sets the old queue aside if the rest wrote something, and settles the
+   *   same way, so a reload does not bring the old cards back.
+   * - "replace if full": `settle` replaces only if the whole build left MIN_FRESH_CARDS.
+   * Neither late replacement happens if another build began since (Regenerate, Generate): it set the old queue aside
+   * and the person may be looking at its list, so the new rows join it and the list is not reset.
    *
    * Set aside means expired, not deleted: a card may be open on a screen, and rating it must still find its row. The
    * next `load` starts a new list, which fills up from the old queue if that came back.
    */
-  async replaceNow(since: number): Promise<{ settle(): Promise<void> }> {
+  async replacing(mode: FeedBuildMode, since: number, wrote: boolean): Promise<Replacement> {
+    if (mode === "replace now" && wrote) {
+      const set = await this.setAside(since)
+      return { replaced: true, settle: async () => (await set.settle(), false) }
+    }
+    return {
+      replaced: false,
+      settle: async () => {
+        if (mode === "append") return false
+        const full = await this.isFullBuild(since, mode === "replace now" ? 1 : MIN_FRESH_CARDS)
+        if (full && !(await this.builtSince(since))) {
+          const set = await this.setAside(since)
+          // A late Regenerate settles as tier 1's would have; "replace if full" has just counted a full Feed.
+          if (mode === "replace now") await set.settle()
+        }
+        return mode === "replace if full" && full
+      },
+    }
+  }
+
+  /** Set the waiting rows written before `since` aside now; `settle` restores them if the build left too few. */
+  private async setAside(since: number): Promise<{ settle(): Promise<void> }> {
     const stamp = new Date().toISOString()
     const { error } = await this.supabase
       .from("recommendation_cache")
@@ -282,27 +328,6 @@ export class FeedQueue {
         if (!(await this.isFullBuild(since))) await this.restore(stamp)
       },
     }
-  }
-
-  /**
-   * The weekly job, once the whole build is in: replace only if it left enough. False: the old queue stays.
-   * If another build began since (Regenerate, Generate), it already set the old queue aside and the person may be
-   * looking at its list: the new rows join it and the list is not reset.
-   */
-  async replaceIfFull(since: number): Promise<boolean> {
-    const full = await this.isFullBuild(since)
-    if (full && !(await this.builtSince(since))) await this.replaceNow(since)
-    return full
-  }
-
-  /**
-   * Regenerate whose first part wrote nothing (no `replaceNow`), once the rest is in: if the rest wrote something,
-   * set the old queue aside and settle as `replaceNow` does, so a reload does not bring the old cards back. Not if
-   * another build began since: it set the old queue aside, and the person may be looking at its list.
-   */
-  async replaceLate(since: number): Promise<void> {
-    if (!(await this.isFullBuild(since, 1)) || (await this.builtSince(since))) return
-    await (await this.replaceNow(since)).settle()
   }
 
   /** Did a build stamp the user after `since`? A failed read says no, as the job did before. */

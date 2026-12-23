@@ -466,6 +466,26 @@ describe("buildRecommendations — cold start", () => {
     expect(cacheRows()).toHaveLength(0)
   })
 
+  it("one failed getSimilar among starting artists whose names were all found (and known) is not an outage: a queue to keep stays, and without one the cold start runs", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }, { user_id: "u1", name: "SeedB" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      if (name === "SeedA") throw new Error("lastfm getSimilar 500")
+      if (name === "SeedB") return similarRefs(["SeedA"]) // a pick: known, so kept out
+      return name.includes("-") ? [] : similarRefs([`${name}-x`, `${name}-y`])
+    })
+    const kept = await buildRecommendations({ ...baseInput(), keepQueue: true })
+    await kept.finish()
+    expect(kept).toMatchObject({ count: 0, sourceDown: false, pending: false })
+    expect(kept.softenedFilters).toBeUndefined()
+    expect(cacheRows()).toHaveLength(0)
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(result.sourceDown).toBeFalsy()
+    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+
   it("getSimilar failing for every seed, cold start included, is an outage (#349)", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
     vi.spyOn(console, "error").mockImplementation(() => {})
@@ -1709,6 +1729,27 @@ describe("buildRecommendations — listening history (#242)", () => {
     const seeds = new Set(asked.mock.calls.map(([n]) => n).filter((n) => !n.includes("-sim")))
     expect([...seeds].filter((n) => n.startsWith("Old"))).toHaveLength(10)
     expect([...seeds].filter((n) => n.startsWith("Chart"))).toEqual([])
+  })
+
+  it("a cold start whose own names all fail getInfo but whose top-up writes cards is a Feed, not an outage", async () => {
+    seed({ users: user({ statsfm_taste: taste(fav("Fav1")) }) })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    let toppingUp = false // the cold start's own names fail; the top-up's, asked after them, answer
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      if (name === "Fav1") throw new Error("lastfm getSimilar 500")
+      if (name.includes("-")) return []
+      return similarRefs(toppingUp ? [`${name}-t0`, `${name}-t1`] : [`${name}-x0`, `${name}-x1`])
+    })
+    const info = lf.artistInfo.bind(lf)
+    vi.spyOn(lf, "artistInfo").mockImplementation(async (name, ...rest) => {
+      if (/-x\d$/.test(name)) { toppingUp = true; throw new Error("lastfm getInfo 500") }
+      return info(name, ...rest)
+    })
+    const result = await buildRecommendations(baseInput()) // nothing queued: the cold start runs
+    await result.finish()
+    expect(result.count).toBeGreaterThan(0)
+    expect(result.sourceDown).toBeFalsy()
+    expect(result.softenedFilters).toMatchObject({ coldStart: true })
   })
 
   it("a favourite under another spelling is not recommended back", async () => {

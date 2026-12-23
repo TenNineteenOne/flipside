@@ -34,6 +34,13 @@ describe("POST /api/recommendations/generate", () => {
     expect((await call()).status).toBe(503)
   })
 
+  it("never answers 503 once the build wrote or re-queued cards (a Regenerate has set the old queue aside)", async () => {
+    buildFeed.mockResolvedValue(built({ sourceDown: true, count: 3, replaced: true }))
+    expect((await call("?replace=true")).status).toBe(200)
+    buildFeed.mockResolvedValue(built({ sourceDown: true, count: 0, requeued: 2, replaced: true }))
+    expect((await call("?replace=true")).status).toBe(200)
+  })
+
   it("logs the stage clocks it is given, skipping absent ones", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
     buildFeed.mockResolvedValue(built({ count: 1, metrics: { firstBatchMs: 1, primaryMs: 2, previewMs: 1, misses: 0, gatherMs: 3, similarMs: 4, exclusionsMs: 5 } }))
@@ -43,14 +50,15 @@ describe("POST /api/recommendations/generate", () => {
     expect(line).not.toContain("bleed=")
   })
 
-  it("says whether a Regenerate set the old queue aside (X-Feed-Replaced): also for a build of only re-picked waiting rows (count 0)", async () => {
-    const answer = async (over: Record<string, unknown>, query = "?replace=true") => {
-      buildFeed.mockResolvedValue(built(over))
+  it("says whether the build set the old queue aside (X-Feed-Replaced), and asks for the mode the query names", async () => {
+    const answer = async (replaced: boolean, query = "?replace=true") => {
+      buildFeed.mockResolvedValue(built({ count: 0, replaced }))
       return (await call(query)).headers.get("X-Feed-Replaced")
     }
-    expect(await answer({ count: 0, requeued: 3, pending: true })).toBe("true")
-    expect(await answer({ count: 0, requeued: 0, pending: true })).toBe("false")
-    expect(await answer({ count: 5 })).toBe("true")
-    expect(await answer({ count: 5 }, "")).toBe("false") // append: nothing is set aside
+    expect(await answer(true)).toBe("true")
+    expect(buildFeed).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "replace now")
+    expect(await answer(false)).toBe("false")
+    expect(await answer(false, "")).toBe("false")
+    expect(buildFeed).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "append")
   })
 })

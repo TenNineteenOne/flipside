@@ -24,8 +24,10 @@ vi.mock("@/lib/recommendation/engine", () => ({
 vi.mock("@/lib/feed-queue", () => ({
   FeedQueue: class {
     async hasLive() { return engine.live }
-    async replaceNow() { return { settle: async () => void events.push("settle") } }
-    async replaceIfFull() { events.push("replaceIfFull"); return engine.full }
+    async replacing(mode: string) {
+      if (mode === "replace now") return { replaced: true, settle: async () => (events.push("settle"), false) }
+      return { replaced: false, settle: async () => (events.push("replaceIfFull"), engine.full) }
+    }
     async paint(coloursFor: (rows: unknown[]) => Promise<unknown>) { events.push("paint"); await coloursFor([]); return null }
   },
 }))

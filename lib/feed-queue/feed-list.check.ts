@@ -55,20 +55,35 @@ it("after the list is reset, the next read starts a new one from what is queued 
   const u = await newUser()
   await seedRows(u, many(20))
   await queue(u).load()
-  await queue(u).replaceNow(Date.now())
+  await queue(u).replacing("replace now", Date.now(), true)
   await seedRows(u, [{ key: "n1", score: 0.5 }, { key: "n2", score: 0.4 }])
   const feed = await queue(u).load()
   expect([named(u, feed.ids), feed.filling]).toEqual([["n1", "n2"], true])
 })
 
-it("replaceNow resets the list and nothing else on the users row: no cooldown (#175 S1)", async () => {
+it("a Regenerate that wrote resets the list and nothing else on the users row: no cooldown (#175 S1)", async () => {
   const u = await newUser({ last_generated_at: "2026-10-01T00:00:00Z", playlist_requested_at: "2026-10-01T00:00:00Z" })
   await seedRows(u, many(2))
   await setList(u, ["r00"])
   const read = async () => (await admin.from("users").select("*").eq("id", u.id).single()).data
   const before = await read()
-  await queue(u).replaceNow(Date.now())
+  await queue(u).replacing("replace now", Date.now(), true)
   expect(await read()).toEqual({ ...before, feed_artist_ids: null })
+})
+
+it.each([
+  ["replace now", true, true],
+  ["replace now", false, false],
+  ["replace if full", true, false],
+  ["append", true, false],
+] as const)("%s, blocking part wrote: %s: the old queue is set aside at once (and says so) only for a Regenerate that wrote", async (mode, wrote, replaced) => {
+  const u = await newUser()
+  await seedRows(u, many(3))
+  await setList(u, keys(0, 3))
+  const since = Date.now() + 1000 // the old rows were written before the build began
+  expect((await queue(u).replacing(mode, since, wrote)).replaced).toBe(replaced)
+  const { data } = await admin.from("recommendation_cache").select("expires_at").eq("user_id", u.id)
+  expect([await listOf(u), data!.every((r) => Date.parse(r.expires_at) > Date.now())]).toEqual(replaced ? [null, false] : [keys(0, 3), true])
 })
 
 it("a row without a name is never a card: in the reserve it takes no place, on the list it keeps the one it has", async () => {

@@ -132,14 +132,14 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} deezerCalls=${bgCalls.deezer} lastfmCalls=${bgCalls.lastfm.total}`)
     }))
 
+    // The build verdict's outage (lib/recommendation/build-verdict.ts). Never once something was written or re-queued:
+    // a Regenerate has then already set the old queue aside, and the cards are there to show.
     if (sourceDown && recCount === 0 && !requeued) {
       return apiError("Our music source isn't answering right now. Try again in a few minutes.", 503)
     }
     // X-Feed-Replaced: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of
-    // re-picked waiting rows: requeued). The same test buildFeed makes before replaceNow (lib/recommendation/refresh-feed.ts).
-    // A header, not a body field: the feed-queue checks record the bodies.
-    const replaced = replace && (recCount > 0 || (requeued ?? 0) > 0)
-    return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(replaced) } })
+    // re-picked waiting rows). A header, not a body field: the feed-queue checks record the bodies.
+    return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(build.replaced) } })
   } catch (err) {
     console.error(`[generate] fail err=${err instanceof Error ? err.message : err}`)
     return apiError("Recommendation generation failed", 500)
