@@ -13,6 +13,8 @@ export const GENERATE_URL = "/api/recommendations/generate"
 
 /** What the Feed says when a generate run found nothing new. */
 export const NO_NEW_ARTISTS = "No new artists found. Try adding genres or artists in Settings."
+/** What the Feed says when the server kept the queue because some music-source lookups failed (X-Feed-Kept). */
+export const QUEUE_KEPT = "Couldn't reach the music source for new artists. Your Feed is unchanged."
 
 export type GenerateKind =
   /** 2xx with new recs written. */
@@ -50,6 +52,8 @@ export interface GenerateResult {
   error?: string
   /** Replace mode (X-Feed-Replaced): the old unrated queue was set aside, so the list read next is the new Feed (also with count 0). */
   replaced?: boolean
+  /** X-Feed-Kept: nothing new because some music-source lookups failed, so the server kept the queue as it was. */
+  kept?: boolean
 }
 
 /**
@@ -71,7 +75,8 @@ export function classifyGenerate(status: number, body: GenerateBody): GenerateKi
 export async function readGenerateResponse(res: Response): Promise<GenerateResult> {
   const body = (await res.json().catch(() => ({}))) as GenerateBody
   const replaced = res.headers?.get("X-Feed-Replaced")
-  return { kind: classifyGenerate(res.status, body), status: res.status, ok: res.ok, body, error: body.error, ...(replaced && { replaced: replaced === "true" }) }
+  const kept = res.headers?.get("X-Feed-Kept") === "true"
+  return { kind: classifyGenerate(res.status, body), status: res.status, ok: res.ok, body, error: body.error, ...(replaced && { replaced: replaced === "true" }), ...(kept && { kept }) }
 }
 
 /** POST generate and classify. Never throws: a network failure is `{kind:"error", status:0}`. */

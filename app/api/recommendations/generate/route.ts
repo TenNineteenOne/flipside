@@ -139,7 +139,8 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     }
     // X-Feed-Replaced: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of
     // re-picked waiting rows). A header, not a body field: the feed-queue checks record the bodies.
-    return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(build.replaced) } })
+    // X-Feed-Kept: some lookups failed, so the queue stayed as it was (the build verdict's "keep"): not "nothing fits".
+    return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(build.replaced), ...(build.kept && { "X-Feed-Kept": "true" }) } })
   } catch (err) {
     console.error(`[generate] fail err=${err instanceof Error ? err.message : err}`)
     return apiError("Recommendation generation failed", 500)

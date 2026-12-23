@@ -34,6 +34,14 @@ describe("POST /api/recommendations/generate", () => {
     expect((await call()).status).toBe(503)
   })
 
+  it("says when the build kept the queue over failed lookups (X-Feed-Kept), and only then", async () => {
+    buildFeed.mockResolvedValue(built({ count: 0, replaced: false, kept: true }))
+    const kept = await call("?replace=true")
+    expect([kept.status, kept.headers.get("X-Feed-Kept")]).toEqual([200, "true"])
+    buildFeed.mockResolvedValue(built({ count: 0, replaced: false }))
+    expect((await call("?replace=true")).headers.get("X-Feed-Kept")).toBeNull()
+  })
+
   it("never answers 503 once the build wrote or re-queued cards (a Regenerate has set the old queue aside)", async () => {
     buildFeed.mockResolvedValue(built({ sourceDown: true, count: 3, replaced: true }))
     expect((await call("?replace=true")).status).toBe(200)

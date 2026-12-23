@@ -113,6 +113,14 @@ describe("Regenerate", () => {
     expect(f.fetchImpl).not.toHaveBeenCalled()
   })
 
+  it("nothing new because the server kept the queue over failed lookups (X-Feed-Kept): the cards stay, and the toast says why", async () => {
+    const f = regenFeed([["n1"]])
+    await f.run({ ...result("empty", 200), kept: true })
+    expect(f.calls).toEqual(["toast Couldn't reach the music source for new artists. Your Feed is unchanged."])
+    expect(f.shown()).toBe("r1,o1,o2,o3")
+    expect(f.fetchImpl).not.toHaveBeenCalled()
+  })
+
   it("a lost request whose list is still the old, full queue is provisional: no swap, and the poller waits for ids it has not seen", async () => {
     const f = regenFeed([["o1", "o2", "o3"], ["o1", "o2", "o3"], ["o2", "n1"], ["o2", "n1", "n2"]])
     await f.run(DROPPED, "both")

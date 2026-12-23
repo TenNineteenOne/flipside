@@ -1,5 +1,5 @@
 import { createPoller } from "@/lib/client/poll"
-import { NO_NEW_ARTISTS, type GenerateResult } from "@/lib/client/feed-generation"
+import { NO_NEW_ARTISTS, QUEUE_KEPT, type GenerateResult } from "@/lib/client/feed-generation"
 import { FEED_LOW, FEED_SIZE } from "@/lib/feed/list"
 
 /** The shape needed from GET /api/recommendations (a CardArtist[], lib/cards/card-artist.ts) without coupling to it. */
@@ -189,7 +189,8 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
     if (r.kind === "unauthorized") return p.signIn()
     // Nothing new: the server kept the old queue, so keep what is on screen too, rated cards included.
     if (r.kind === "empty") {
-      p.toast(choice === "both" ? `${NO_NEW_ARTISTS} Your playlist wasn't updated.` : NO_NEW_ARTISTS)
+      const said = r.kept ? QUEUE_KEPT : NO_NEW_ARTISTS
+      p.toast(choice === "both" ? `${said} Your playlist wasn't updated.` : said)
       return
     }
     if (!r.ok && r.status !== 0) return

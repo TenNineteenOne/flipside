@@ -53,6 +53,12 @@ describe("readGenerateResponse", () => {
     expect((await readGenerateResponse(withHeader(null))).replaced).toBeUndefined()
     expect((await readGenerateResponse(res(200))).replaced).toBeUndefined() // no headers at all
   })
+
+  it("reads X-Feed-Kept into kept; absent stays undefined", async () => {
+    const kept = { ...res(200, { count: 0 }), headers: new Headers({ "X-Feed-Kept": "true" }) } as Response
+    expect(await readGenerateResponse(kept)).toMatchObject({ kind: "empty", kept: true })
+    expect((await readGenerateResponse(res(200, { count: 0 }))).kept).toBeUndefined()
+  })
 })
 
 describe("loaderAction (RecommendationsLoader)", () => {
