@@ -152,6 +152,14 @@ describe("searchTracksByArtist", () => {
       expect((await searchTracksByArtist("Henryk Gorecki"))!.map((x) => x.id)).toEqual(["1", "3"])
     })
 
+    it("an accented namesake on the first page still waits for the artist retry, which may hold the exact spelling", async () => {
+      const fetchMock = mockSequence([row("Górecki")], [{ ...row("Gorecki"), trackId: 8 }, row("Górecki")])
+      expect((await searchTracksByArtist("Gorecki"))!.map((x) => x.id)).toEqual(["8"])
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      mockSequence([row("Górecki")], [row("Somebody")])
+      expect((await searchTracksByArtist("Gorecki"))!.map((x) => x.id)).toEqual(["7"]) // no exact one anywhere: the first page's accent match
+    })
+
     it("letters that don't decompose stay apart (Bjørk is not Bjork)", async () => {
       mockITunes([t(1, "Bjørk Band")])
       expect(await searchTracksByArtist("Bjork Band")).toEqual([])
