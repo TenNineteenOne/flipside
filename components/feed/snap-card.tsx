@@ -23,7 +23,7 @@ const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches
  * straight to the element so a drag never re-renders. Reduced motion: no tilt, no spring, the card jumps back.
  */
 function useSwipe(ref: React.RefObject<HTMLElement | null>, onCommit: (dir: 1 | -1) => void) {
-  const st = useRef({ busy: false, cancelled: false, x: 0, timer: 0 })
+  const st = useRef({ busy: false, cancelled: false, moved: false, x: 0, timer: 0 })
   const set = (x: number) => { st.current.x = x; ref.current?.style.setProperty("--ev-x", String(x)) }
   const settle = () => { Object.assign(st.current, { busy: false, x: 0 }); delete ref.current?.dataset.drag; delete ref.current?.dataset.snap }
 
@@ -51,6 +51,7 @@ function useSwipe(ref: React.RefObject<HTMLElement | null>, onCommit: (dir: 1 | 
       removeEventListener("pointermove", move)
       removeEventListener("pointerup", end)
       removeEventListener("pointercancel", end)
+      s.moved = Math.abs(s.x - from) >= 4
       const dir = s.cancelled || u.type === "pointercancel" || axis !== "x" ? 0 : swipeDirection(s.x - from, velocity(trail))
       s.cancelled = false
       if (reduced()) { set(0); settle() }
@@ -69,8 +70,8 @@ function useSwipe(ref: React.RefObject<HTMLElement | null>, onCommit: (dir: 1 | 
   return {
     onPointerDown,
     onCancel: () => { st.current.cancelled = true },
-    /** A click that ends a drag is not a tap. */
-    tap: () => Math.abs(st.current.x) < 4,
+    /** A click that ends a drag is not a tap (a keyboard click, detail 0, always is). */
+    tap: (e: React.MouseEvent) => e.detail === 0 || !st.current.moved,
   }
 }
 
@@ -128,7 +129,7 @@ export const SnapCard = memo(function SnapCard({ a, triage, eager = false, enter
         <Art a={a} src={art} size={600} className="ev-m-img" alt={`${tracks[0]?.albumName || a.name} cover art`} eager={eager} priority={eager} />
         {/* Shown by feed.css only where the preview rows are hidden (short pages, #214). A click that ends a drag is not a tap. */}
         {playable && (
-          <button type="button" className="ev-m-play" onClick={() => { if (sw.tap()) triage.togglePlay(a) }} aria-label={`${playing ? "Pause" : "Play"} ${a.name} preview`}>
+          <button type="button" className="ev-m-play" onClick={(e) => { if (sw.tap(e)) triage.togglePlay(a) }} aria-label={`${playing ? "Pause" : "Play"} ${a.name} preview`}>
             <span aria-hidden>{playing ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} />}</span>
           </button>
         )}
