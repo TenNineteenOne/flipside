@@ -64,7 +64,7 @@ Per-user scored queue, unique `(user_id, artist_id)`. Columns: `user_id`, `artis
 far-pool picks — read back onto `CardArtist.why` by `assembleFeedCards`), `seen_at` (drives 7-day cooldown), `skip_at` (drives 30-day
 cooldown / permanent dismiss), `expires_at` (hard TTL), `source`. Hot query uses a partial
 index `WHERE seen_at IS NULL` on `(user_id, score DESC, expires_at DESC)`.
-RPCs: `rpc_record_feedback_v2`, `rpc_delete_feedback_v2`, `rpc_clear_dismiss_v2` (uuid-keyed, 0036).
+RPCs: `rpc_record_feedback_v2`, `rpc_clear_dismiss_v2` (uuid-keyed, 0036); `rpc_delete_feedback_v2` (0036) is no longer called: `DELETE /api/feedback/[artistId]` runs its update itself, conditionally.
 
 Most rows do not live forever. The daily cron (`app/api/cron/recommendations/route.ts`) calls
 `rpc_prune_recommendation_cache(p_cutoff)` (migration `0045`), which deletes every row whose `expires_at` is more than 30 days in the past
