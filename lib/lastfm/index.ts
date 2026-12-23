@@ -222,11 +222,8 @@ export function createLastfm(deps: LastfmDeps = {}): Lastfm {
     const names = await tagOnce(tag, limit, key)
     if (names.length > 0 || !tag.includes("-")) return names
     const name = genreTagName(tag)
-    try {
-      return await tagOnce(name === tag ? tag.replace(/-/g, " ") : name, limit, key)
-    } catch {
-      return names // primary spelling was genuinely empty; don't let a retry blip mask that
-    }
+    // A failed retry throws: [] here would be cached as "no artists" for 12 h (#352: failed throws, empty is []).
+    return tagOnce(name === tag ? tag.replace(/-/g, " ") : name, limit, key)
   }
 
   async function similarRaw(artistName: string): Promise<SimilarArtistRef[]> {

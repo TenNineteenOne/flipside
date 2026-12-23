@@ -276,11 +276,11 @@ describe("tagTopArtists hyphen→space retry", () => {
     expect(cache.rows.size).toBe(0)
   })
 
-  it("a transient retry failure does not mask a genuinely-empty primary result", async () => {
+  it("an empty slug whose real-name retry fails throws and caches nothing (failed is not empty, #352)", async () => {
     const { fn } = fakeFetch(tags([]), new Response("server error", { status: 500 }))
     const { lf, cache } = make(fn)
-    expect(await lf.tagTopArtists("flaky-genre", 30)).toEqual([])
-    expect(cache.rows.get("tag_top:flaky-genre:30")?.payload).toEqual([])
+    await expect(lf.tagTopArtists("flaky-genre", 30)).rejects.toThrow("500")
+    expect(cache.rows.size).toBe(0)
   })
 })
 
