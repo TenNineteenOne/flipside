@@ -121,6 +121,14 @@ describe("Regenerate", () => {
     expect(f.fetchImpl).not.toHaveBeenCalled()
   })
 
+  it("a kept queue that still reports pending (X-Feed-Kept, in-flight): the kept toast at once, no wait, and 'both' sends no playlist", async () => {
+    const f = regenFeed([["o1", "o2", "o3"], ["n1"]])
+    await f.run({ ...IN_FLIGHT(false), kept: true }, "both")
+    expect(f.calls).toEqual(["toast Couldn't reach the music source for new artists. Your Feed is unchanged. Your playlist wasn't updated."])
+    expect(f.shown()).toBe("r1,o1,o2,o3")
+    expect(f.fetchImpl).not.toHaveBeenCalled()
+  })
+
   it("a lost request whose list is still the old, full queue is provisional: no swap, and the poller waits for ids it has not seen", async () => {
     const f = regenFeed([["o1", "o2", "o3"], ["o1", "o2", "o3"], ["o2", "n1"], ["o2", "n1", "n2"]])
     await f.run(DROPPED, "both")
