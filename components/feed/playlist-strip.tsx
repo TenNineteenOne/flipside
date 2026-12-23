@@ -13,9 +13,18 @@ export function OpenPlaylist({ url, updatedAt, ref }: { url: string; updatedAt: 
   )
 }
 
-/** The first Make turns the Thursday update on only once the playlist exists; a failed Make leaves it off (#237). */
-export async function pressMake({ url, weekly, setWeekly, onSend }: { url: string | null; weekly: boolean; setWeekly: (next: boolean) => void; onSend: () => Promise<boolean> }) {
-  if ((await onSend()) && !url && !weekly) setWeekly(true)
+/** The Thursday switch as it is now, and how many times it changed while the strip was shown. */
+export type WeeklyNow = () => { on: boolean; changes: number }
+
+/**
+ * The first Make turns the Thursday update on only once the playlist exists; a failed Make leaves it off (#237).
+ * Read when the Make succeeds: a switch the person turned during the send is theirs, so it is left as they set it.
+ */
+export async function pressMake({ url, weekly, setWeekly, onSend }: { url: string | null; weekly: WeeklyNow; setWeekly: (next: boolean) => void; onSend: () => Promise<boolean> }) {
+  const before = weekly()
+  if (!(await onSend()) || url || before.on) return
+  const now = weekly()
+  if (!now.on && now.changes === before.changes) setWeekly(true)
 }
 
 /**
@@ -32,6 +41,10 @@ export function PlaylistStrip({ url, updatedAt, weekly, setWeekly, sending, chan
   // The button turns into a link when the playlist is ready: keep the keyboard focus on it.
   const link = useRef<HTMLAnchorElement>(null)
   const clicked = useRef(false)
+  const weeklyNow = useRef({ on: weekly, changes: 0 })
+  useEffect(() => {
+    if (weeklyNow.current.on !== weekly) weeklyNow.current = { on: weekly, changes: weeklyNow.current.changes + 1 }
+  }, [weekly])
   useEffect(() => {
     if (justUpdated && clicked.current && document.activeElement === document.body) link.current?.focus()
   }, [justUpdated, changed, sending])
@@ -40,7 +53,7 @@ export function PlaylistStrip({ url, updatedAt, weekly, setWeekly, sending, chan
   function run() {
     if (sending || waiting) return
     clicked.current = true
-    void pressMake({ url, weekly, setWeekly, onSend })
+    void pressMake({ url, weekly: () => weeklyNow.current, setWeekly, onSend })
   }
   return (
     <div className="ev-plist">
