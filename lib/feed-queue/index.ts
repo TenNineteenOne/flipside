@@ -179,40 +179,25 @@ export class FeedQueue {
   }
 
   /**
-   * Does the person have a Feed that `load()` would show: a saved list (its cards stay whatever their `expires_at`, rated
-   * or not) or a live waiting row? Unknown (a failed read) counts as yes: it is never a reason to swap it.
+   * What a replacing build must not swap for a cold start, from one read of the saved list. `live`: the person has a
+   * Feed that `load()` would show: a saved list (its cards stay whatever their `expires_at`, rated or not) or a live
+   * waiting row. `waiting`: an unrated card the Feed shows is waiting: a listed one not rated or dismissed (whatever its
+   * expiry), or a live waiting row; unlike `live`, a list of only rated cards says no. Unknown (a failed read) counts as
+   * yes for each: it is never a reason to swap it.
    */
-  async hasLive(): Promise<boolean> {
+  async queueState(): Promise<{ live: boolean; waiting: boolean }> {
     const { data: user, error: userErr } = await this.supabase.from("users").select("feed_artist_ids").eq("id", this.userId).maybeSingle()
-    if (userErr || (user?.feed_artist_ids as string[] | null)?.length) return true
-    const { data, error } = await this.supabase
-      .from("recommendation_cache")
-      .select("id")
-      .eq("user_id", this.userId)
-      .is("seen_at", null)
-      .gt("expires_at", new Date().toISOString())
-      .limit(1)
-    return error ? true : (data?.length ?? 0) > 0
-  }
-
-  /**
-   * Is an unrated card waiting that the Feed shows: a listed one not rated or dismissed (whatever its expiry), or a live
-   * waiting row? Unlike `hasLive`, a list of only rated cards says no. Unknown (a failed read) counts as yes.
-   */
-  async hasWaiting(): Promise<boolean> {
-    const { data: user, error: userErr } = await this.supabase.from("users").select("feed_artist_ids").eq("id", this.userId).maybeSingle()
-    if (userErr) return true
+    if (userErr) return { live: true, waiting: true }
     const listed = (user?.feed_artist_ids as string[] | null) ?? []
-    const live = `expires_at.gt."${new Date().toISOString()}"`
-    const { data, error } = await this.supabase
-      .from("recommendation_cache")
-      .select("id")
-      .eq("user_id", this.userId)
-      .is("seen_at", null)
-      .is("skip_at", null)
-      .or(listed.length ? `${live},artist_id.in.(${listed.join(",")})` : live)
-      .limit(1)
-    return error ? true : (data?.length ?? 0) > 0
+    const now = new Date().toISOString()
+    const unseen = () => this.supabase.from("recommendation_cache").select("id").eq("user_id", this.userId).is("seen_at", null)
+    const found = ({ data, error }: { data: unknown[] | null; error: unknown }) => !!error || (data?.length ?? 0) > 0
+    const unexpired = `expires_at.gt."${now}"`
+    const [liveRow, waiting] = await Promise.all([
+      listed.length ? true : unseen().gt("expires_at", now).limit(1).then(found),
+      unseen().is("skip_at", null).or(listed.length ? `${unexpired},artist_id.in.(${listed.join(",")})` : unexpired).limit(1).then(found),
+    ])
+    return { live: liveRow, waiting }
   }
 
   /** Every artist the person rated, saved or dismissed, since `since` when given. */

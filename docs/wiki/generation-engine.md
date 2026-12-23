@@ -78,13 +78,13 @@ far pool (step 10; always on).
    of a run fails: the user's own run never reports an outage, only the cold-start run does.
    **Outage rule (#349):** while Last.fm is failing (every starting artist's lookup failed, or every genre tag failed with
    nothing else to start from: `Start.tags`), a replacing build ("replace now", "replace if full") over a queue that has cards
-   (`RecommendationInput.keepQueue`, set by `buildFeed` from `FeedQueue.hasLive`: a saved list or a live waiting row, as `load()` reads them, and a failed read counts as yes) never runs the cold start (the verdict's "withhold"), also when only some lookups failed, if failures and not filtering
+   (`RecommendationInput.keepQueue`, set by `buildFeed` from `FeedQueue.queueState().live`: a saved list or a live waiting row, as `load()` reads them, and a failed read counts as yes) never runs the cold start (the verdict's "withhold"), also when only some lookups failed, if failures and not filtering
    explain the empty run: nothing came back for the filters to keep out, and at least half the lookups of the stage the
    run stopped at failed. It answers
    `sourceDown` and the old queue stays (the route answers 503, the weekly job answers "down" and releases its claim).
    A lesser failure over a queue to keep (one blip, or 40% of the lookups failing while the rest were known or kept out,
    or some genre tags failing) is the verdict's "keep", when unrated cards are waiting in that queue
-   (`RecommendationInput.cardsWaiting`, from `FeedQueue.hasWaiting`: a listed card not rated or dismissed, or a live
+   (`RecommendationInput.cardsWaiting`, from `FeedQueue.queueState().waiting`: a listed card not rated or dismissed, or a live
    waiting row; a failed read counts as yes): the cold start is not run either, because the lookups that failed could
    have held the picks and a generic Feed must not replace a good queue, but it is no outage (the route answers 200
    with count 0 and `X-Feed-Kept: true`, which the Feed shows as "Couldn't reach the music source for new artists. Your
@@ -252,7 +252,10 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 `created_at`. A failed or empty build leaves the queue intact, and a build that ends with under
 `MIN_FRESH_CARDS` (5) puts the old queue back (`settle`). When the first part wrote nothing but the background tiers
 did, `finish()` sets the old queue aside then and settles the same way (the replacement's `settle`), so a reload does
-not bring the old cards back; not if another build began meanwhile. See `FeedQueue.replacing` in `lib/feed-queue`.
+not bring the old cards back; not if another build began meanwhile. A Regenerate whose first part returns later than
+30 s before maxDuration (`buildFeed`'s `settleBy`) appends instead and keeps the old queue: a run killed at maxDuration
+between the set-aside and its settle would leave the old queue set aside with nothing to restore it. See
+`FeedQueue.replacing` in `lib/feed-queue`.
 
 ## Key modules (`lib/recommendation/`)
 

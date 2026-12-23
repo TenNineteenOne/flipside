@@ -530,6 +530,21 @@ describe("runWithSoftening cascade order", () => {
     expect(down).toMatchObject({ count: 0, sourceDown: true, softenedFilters: { playThreshold: false, coldStart: true } })
   })
 
+  it("a queue kept after a soften run is not pending: the first run's background part was discarded with it", async () => {
+    let idx = 0
+    const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => ({
+      // Run 0 picks but writes nothing (soften); run 1 picks nothing and a lookup failed (keep).
+      tallies: idx++ === 0 ? tallies(opts, 0) : tallies(opts, 0, { picked: 0, previews: 0, lookupsFailed: 1 }),
+      runSecondary: async () => 0,
+      discard: () => {},
+      flush: async () => {},
+      metrics,
+    })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const kept = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds, keepQueue: true, waiting: true })
+    expect(kept).toMatchObject({ count: 0, sourceDown: false, pending: false, kept: true })
+  })
+
   it("returns zero from cold-start with flags still set when nothing works", async () => {
     const { run, calls } = makeRunner([0, 0, 0])
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })

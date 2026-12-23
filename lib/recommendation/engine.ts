@@ -717,7 +717,8 @@ export async function runWithSoftening(
     if (step === 'withhold' || step === 'keep') {
       // Lookups failed: a cold-start Feed would replace their queue with strangers. An outage only for "withhold".
       console.error(`[engine] cold_start_${step === 'keep' ? 'kept_queue' : 'withheld'} userId=${baseOpts.userId} tallies=${JSON.stringify(runs.map((r) => r.tallies))}`)
-      return { ...composeResult(runs[0], runs, isOutage(step)), ...(step === 'keep' ? { kept: true } : {}) }
+      // Every run was discarded by now (runs[0] before any soften run), so nothing of runs[0] runs on: not pending.
+      return { ...composeResult(runs[0], runs, isOutage(step)), pending: false, ...(step === 'keep' ? { kept: true } : {}) }
     }
     if (step === 'soften') {
       console.log(`[engine] soften_play_threshold userId=${baseOpts.userId} from=${originalPlayThreshold} to=${originalPlayThreshold + 5}`)
