@@ -13,6 +13,17 @@ const cold = (over: Partial<RunTallies> = {}) => empty({ coldStart: true, ...ove
 const step = (runs: RunTallies[], keepQueue = false) => nextStep(runs, { keepQueue })
 
 describe("nextStep: the soften cascade", () => {
+  it("a run that wrote or re-queued is never an outage, whatever failed on the way (a replacing build has set the old queue aside)", () => {
+    // A cold start whose own names all failed getInfo, rescued by its top-up's names.
+    expect(step([seedsDown(), cold({ found: 0, lookupsFailed: 10, lookups: 10, confirmed: 3, written: 3 })])).toBe("done")
+    expect(step([cold({ found: 0, lookupsFailed: 10, lookups: 10, confirmed: 3, written: 3 })])).toBe("done")
+    expect(step([empty({ previewsFailed: 5, requeued: 2 })])).toBe("done")
+    // The first names all failing is not "all failed" once the top-up's names reached the pick.
+    const rescued = empty({ found: 0, lookupsFailed: 30, lookups: 30 })
+    expect(step([rescued])).toBe("soften")
+    expect(step([rescued, rescued], true)).toBe("cold start")
+  })
+
   it("a run that wrote, only re-queued, or whose write failed is done: never softened (#175 R7)", () => {
     expect(step([empty({ confirmed: 5, written: 5 })])).toBe("done")
     expect(step([empty({ confirmed: 3, requeued: 3 })])).toBe("done")

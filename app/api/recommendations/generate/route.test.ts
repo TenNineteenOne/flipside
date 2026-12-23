@@ -34,6 +34,13 @@ describe("POST /api/recommendations/generate", () => {
     expect((await call()).status).toBe(503)
   })
 
+  it("never answers 503 once the build wrote or re-queued cards (a Regenerate has set the old queue aside)", async () => {
+    buildFeed.mockResolvedValue(built({ sourceDown: true, count: 3, replaced: true }))
+    expect((await call("?replace=true")).status).toBe(200)
+    buildFeed.mockResolvedValue(built({ sourceDown: true, count: 0, requeued: 2, replaced: true }))
+    expect((await call("?replace=true")).status).toBe(200)
+  })
+
   it("logs the stage clocks it is given, skipping absent ones", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
     buildFeed.mockResolvedValue(built({ count: 1, metrics: { firstBatchMs: 1, primaryMs: 2, previewMs: 1, misses: 0, gatherMs: 3, similarMs: 4, exclusionsMs: 5 } }))

@@ -84,7 +84,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     const genStart = Date.now()
     // Replace: the old queue is set aside once the build wrote something, before the background tiers (#285).
     const build = await withCallCounts(calls, () => buildFeed(supabase, user, replace ? "replace now" : "append"))
-    const { count: recCount, pending, sourceDown, softenedFilters, metrics } = build
+    const { count: recCount, requeued, pending, sourceDown, softenedFilters, metrics } = build
 
     // Snapshot before logging — after() work runs after this point and is excluded.
     const apiCalls = snapshotCalls(calls)
@@ -131,8 +131,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} deezerCalls=${bgCalls.deezer} lastfmCalls=${bgCalls.lastfm.total}`)
     }))
 
-    // The build verdict's outage (lib/recommendation/build-verdict.ts): such a build wrote and re-queued nothing.
-    if (sourceDown) {
+    // The build verdict's outage (lib/recommendation/build-verdict.ts). Never once something was written or re-queued:
+    // a Regenerate has then already set the old queue aside, and the cards are there to show.
+    if (sourceDown && recCount === 0 && !requeued) {
       return apiError("Our music source isn't answering right now. Try again in a few minutes.", 503)
     }
     // X-Feed-Replaced: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of

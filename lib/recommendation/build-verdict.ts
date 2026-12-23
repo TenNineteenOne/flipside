@@ -67,7 +67,9 @@ export function nextStep(runs: readonly RunTallies[], o: { keepQueue: boolean; t
   const last = runs[runs.length - 1]
   // A failed write is not an empty pool (#175 R7), nor is an outage, nor a run that only re-queued: softening would
   // widen the filters for a database error, rerun into the same outage, or widen them over a quick Regenerate.
-  if (last.written > 0 || last.requeued > 0 || last.writeFailed || sourceDown(last)) return sourceDown(last) ? "outage" : "done"
+  // A run that wrote or re-queued is never an outage: a replacing build may already have set the old queue aside.
+  if (last.written > 0 || last.requeued > 0) return "done"
+  if (last.writeFailed || sourceDown(last)) return sourceDown(last) ? "outage" : "done"
   // The user's own lookups failed, so an empty cold start says nothing about their taste, unless it found names and
   // kept every one out: that is "nothing fits" (#352, #349).
   if (last.coldStart) return allFailed(first) && !keptOut(last) ? "outage" : "done"
@@ -97,8 +99,11 @@ function sourceDown(r: RunTallies): boolean {
   return r.confirmed === 0 && r.previewsFailed > 0 && r.previewsFailed * 2 >= r.previews
 }
 
-/** Names came back, but not one could be looked up and at least one lookup threw. All misses is not an outage. */
-const lookupsDown = (r: RunTallies) => r.found === 0 && r.lookupsFailed > 0
+/**
+ * Names came back, but not one could be looked up and at least one lookup threw, and nothing reached the pick (the
+ * top-up's own lookups can still rescue a run whose first names all failed). All misses is not an outage.
+ */
+const lookupsDown = (r: RunTallies) => r.picked === 0 && r.found === 0 && r.lookupsFailed > 0
 
 /** Every starting artist's similar-artists lookup failed, or not one of their names could be looked up. */
 const allFailed = (r: RunTallies) => (r.seeds > 0 && r.seedsFailed === r.seeds) || lookupsDown(r)
@@ -112,7 +117,8 @@ const keptOut = (r: RunTallies) => r.found > 0 && r.picked === 0
  * those). One failed lookup among names that were found, or among misses, is not an outage (#349).
  */
 function failuresExplain(r: RunTallies): boolean {
-  // A run that picked artists found some, so only a run that stopped before tier 1 can qualify.
+  // A run that picked artists (its top-up's included) is not explained by failures.
+  if (r.picked > 0) return false
   if (r.lookups === 0) return r.names === 0 && r.seedsFailed > 0 && r.seedsFailed * 2 >= r.seeds
   return r.found === 0 && r.lookupsFailed > 0 && r.lookupsFailed * 2 >= r.lookups
 }
