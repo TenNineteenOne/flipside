@@ -129,6 +129,12 @@ describe("Regenerate", () => {
     expect(f.fetchImpl).not.toHaveBeenCalled()
   })
 
+  it("nothing new written but re-picked rows set the old queue aside (empty + X-Feed-Replaced): the list read is the new Feed", async () => {
+    const f = regenFeed([["o1", "o2"]])
+    await f.run({ ...result("empty", 200), body: { count: 0 }, replaced: true }, "both")
+    expect(f.calls).toEqual(["swapped o1,o2", "refresh", "playlist o1,o2,r1"])
+  })
+
   it("a lost request whose list is still the old, full queue is provisional: no swap, and the poller waits for ids it has not seen", async () => {
     const f = regenFeed([["o1", "o2", "o3"], ["o1", "o2", "o3"], ["o2", "n1"], ["o2", "n1", "n2"]])
     await f.run(DROPPED, "both")

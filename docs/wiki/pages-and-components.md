@@ -208,7 +208,9 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   Regenerate). If that read fails or finds nothing yet, every card stays and the poller restarts; its first new
   cards then take the unrated cards' place (#327). The list read is the old queue, so it waits too, when the answer says
   nothing was set aside (`X-Feed-Replaced: false`, an in-flight count 0), or, for a lost request, when the list's `X-Feed-Built-At` is
-  older than the press (no stamp: when it holds nothing new); "both" then sends the server's Feed. A lost request whose
+  older than the press (no stamp: when it holds nothing new); "both" then sends the server's Feed. A count 0 that set the
+  old queue aside (`X-Feed-Replaced: true`, re-picked rows only) is read and swapped like any finished run; `X-Feed-Kept`
+  toasts "Your Feed is unchanged" at once, even when the answer says pending. A lost request whose
   poller then stops with nothing new reads the list once more: one that differs from the unrated cards on screen at that moment (not those at the press; a newer Regenerate meanwhile drops the read) is
   swapped in, else a toast says "Couldn't find your new Feed. Reload the page to look again." "Both" still sends
   the playlist when the Feed was left before the new list was read (the Feed's list, `lib/client/feed-list.ts`). Cancel has initial focus, so a stray Enter never regenerates.

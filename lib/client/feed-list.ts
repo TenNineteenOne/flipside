@@ -189,7 +189,8 @@ export function createFeedList<A extends FeedRec>(o: FeedListOpts<A>) {
     if (r.kind === "unauthorized") return p.signIn()
     // Nothing new: the server kept the old queue, so keep what is on screen too, rated cards included.
     // A kept queue can still report pending (its aborted run had picks), so X-Feed-Kept wins over "in-flight".
-    if (r.kept || r.kind === "empty") {
+    // Count 0 with the old queue set aside (re-picked rows only) is a new Feed: read it like a finished run.
+    if (r.kept || (r.kind === "empty" && !r.replaced)) {
       const said = r.kept ? QUEUE_KEPT : NO_NEW_ARTISTS
       p.toast(choice === "both" ? `${said} Your playlist wasn't updated.` : said)
       return
