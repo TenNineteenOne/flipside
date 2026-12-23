@@ -63,7 +63,8 @@ const realFetch = globalThis.fetch
 const chunks = <T,>(all: T[]) => Array.from({ length: Math.ceil(all.length / 1000) }, (_, i) => all.slice(i * 1000, (i + 1) * 1000))
 const round = (n: number) => Number(n.toFixed(4))
 /** The ids a read asks for: what it is for, whatever its columns or their order. */
-const idsIn = (query: string) => /[?&]id=in\.\(([^)]*)\)/.exec(query)?.[1].split(",") ?? []
+// list-read quotes every value: "uuid".
+const idsIn = (query: string) => /[?&]id=in\.\(([^)]*)\)/.exec(query)?.[1].split(",").map((v) => v.replace(/^"|"$/g, "")) ?? []
 const many = (word: string, n: number) => Array.from({ length: n }, (_, i) => `${word} ${String(i + 1).padStart(2, "0")}`)
 
 // ── 1. Starting artists ──────────────────────────────────────────────────────

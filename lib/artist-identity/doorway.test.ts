@@ -124,12 +124,6 @@ describe("batchRead — exact hits", () => {
     const { identity } = setup([row(U(1), "Phoenix"), row(U(2), "Phoenix")])
     expect((await identity.batchRead(["Phoenix"])).has("phoenix")).toBe(false)
   })
-
-  it("chunks .in() lists at IN_CHUNK (200) so a big batch can't trip the URL limit", async () => {
-    const { identity, inSizes } = setup()
-    await identity.batchRead(Array.from({ length: 1201 }, (_, i) => `n${i}`))
-    expect(inSizes).toEqual([200, 200, 200, 200, 200, 200, 1])
-  })
 })
 
 describe("ensure — rule 2: a bare name reuses the one stable row", () => {

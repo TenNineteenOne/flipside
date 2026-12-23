@@ -1,5 +1,5 @@
 /**
- * List reads: the one module that puts a list of values into a PostgREST `in` filter.
+ * List reads: the one module that puts a list of values into a PostgREST `in` filter, and the keyset full read.
  *
  * The `in` list goes in the request URL, and hosted Supabase refuses a request whose URL and headers pass 16 KB
  * (supabase.com/docs/guides/troubleshooting/fixing-520-errors-in-the-database-rest-api-Ur5-B2; the local verify
@@ -14,6 +14,8 @@
 const MAX_LIST_BYTES = 9_000
 /** Values per request at most, whatever their length: a by-name read returns several rows per name, under PostgREST's 1000-row cap. */
 const MAX_VALUES = 200
+/** PostgREST's default max-rows cap; a plain select silently truncates past it. */
+const PAGE_SIZE = 1000
 
 type Failure = { message: string }
 export type ListRead<T> = { data: T[]; error: Failure | null }
@@ -24,8 +26,10 @@ const quote = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"
  * comma. PostgREST echoes the URL back in a Content-Location header with every non-ASCII byte escaped twice
  * (`%E5` → `%C3%A5`), and Node's fetch refuses response headers over 16 KB, so such a byte counts double.
  */
-const cost = (quoted: string) => {
-  const encoded = new URLSearchParams({ v: quoted }).toString().slice(2)
+const cost = (v: string) => {
+  // Fast path (a uuid, a Spotify id): only characters the encoding keeps, and the two quotes at 3 bytes each.
+  if (/^[\w.*-]*$/.test(v)) return v.length + 9
+  const encoded = new URLSearchParams({ v: quote(v) }).toString().slice(2)
   return encoded.length + 3 * (encoded.match(/%[89A-F][0-9A-F]/g)?.length ?? 0) + 3
 }
 
@@ -39,7 +43,7 @@ export function inChunks(values: readonly string[]): string[] {
   let bytes = 0
   for (const v of new Set(values)) {
     const q = quote(v)
-    const c = cost(q)
+    const c = cost(v)
     if (chunk.length > 0 && (chunk.length === MAX_VALUES || bytes + c > MAX_LIST_BYTES)) {
       out.push(`(${chunk.join(",")})`)
       chunk = []
@@ -72,4 +76,43 @@ export async function readIn<T>(query: () => InQuery, column: string, values: re
     ),
   )
   return { data: reads.flatMap((r) => (r.data ?? []) as T[]), error: reads.find((r) => r.error)?.error ?? null }
+}
+
+/** The slice of a PostgREST select builder keyset paging needs. */
+interface KeysetQuery<T> {
+  order(column: "id", opts: { ascending: boolean }): KeysetQuery<T>
+  gt(column: "id", value: string): KeysetQuery<T>
+  limit(n: number): PromiseLike<{ data: T[] | null; error: Failure | null }>
+}
+
+/**
+ * Read EVERY row of a per-user query in PAGE_SIZE pages (#175 F16 — a heavy
+ * Last.fm user easily has >1000 listened rows, and a truncated read silently
+ * un-excludes the rest). Keyset paging on `id` (#175 R8): offset paging over
+ * random-uuid order skips a row whenever an insert lands before the offset
+ * mid-read. `query()` builds a fresh filtered select that includes `id`;
+ * ordering, the `id > last` cursor and the limit are applied here. On a
+ * mid-read page error the rows read so far are returned with the error —
+ * callers already degrade that to "fewer exclusions" (logged by the caller).
+ */
+export async function readAllRows<T extends { id: string }>(
+  query: () => KeysetQuery<T>,
+  /** The log prefix of a failed page (most callers read exclusions). */
+  label = "exclusions",
+): Promise<ListRead<T>> {
+  const rows: T[] = []
+  let last: string | null = null
+  for (;;) {
+    let q = query().order("id", { ascending: true })
+    if (last !== null) q = q.gt("id", last)
+    const { data, error } = await q.limit(PAGE_SIZE)
+    if (error) {
+      console.error(`[${label}] page read failed after ${rows.length} rows: ${error.message}`)
+      return { data: rows, error }
+    }
+    const page = data ?? []
+    rows.push(...page)
+    if (page.length < PAGE_SIZE) return { data: rows, error: null }
+    last = page[page.length - 1].id
+  }
 }

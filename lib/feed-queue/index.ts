@@ -17,7 +17,7 @@ import { FEED_LOW, FEED_SIZE, nextFeedList } from "@/lib/feed/list"
 import { UNDERGROUND_MAX_POPULARITY } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 import { claimCooldown } from "@/lib/cooldown"
-import { readAllRows } from "@/lib/supabase/read-all-rows"
+import { readAllRows, readIn } from "@/lib/supabase/list-read"
 import type { createServiceClient } from "@/lib/supabase/server"
 import { expiryFrom, QueueWriter } from "./writer"
 
@@ -247,16 +247,10 @@ export class FeedQueue {
 
   /** Of `users`, the ids whose saved Feed list changed since their `since` list (`listChangedSince`). Throws. */
   static async changedSince(supabase: ServiceClient, users: Array<{ id: string; since: string[] | null }>): Promise<Set<string>> {
-    const out = new Set<string>()
-    const CHUNK = 100 // the ids go in the URL
-    for (let i = 0; i < users.length; i += CHUNK) {
-      const part = users.slice(i, i + CHUNK)
-      const { data, error } = await supabase.from("users").select("id, feed_artist_ids").in("id", part.map((u) => u.id))
-      if (error) throw new Error(`feed list read failed: ${error.message}`)
-      const lists = new Map((data ?? []).map((r) => [r.id as string, r.feed_artist_ids as string[] | null]))
-      for (const u of part) if (listChangedSince(lists.get(u.id), u.since)) out.add(u.id)
-    }
-    return out
+    const { data, error } = await readIn<{ id: string; feed_artist_ids: string[] | null }>(() => supabase.from("users").select("id, feed_artist_ids"), "id", users.map((u) => u.id))
+    if (error) throw new Error(`feed list read failed: ${error.message}`)
+    const lists = new Map(data.map((r) => [r.id, r.feed_artist_ids]))
+    return new Set(users.filter((u) => listChangedSince(lists.get(u.id), u.since)).map((u) => u.id))
   }
 
   /** What one build run writes through. Open it when the run starts writing: it fixes the run's clock. */

@@ -8,7 +8,7 @@
  */
 import "server-only"
 import type { ListenedGenres } from "@/lib/recommendation/far-picks"
-import { readAllRows } from "@/lib/supabase/read-all-rows"
+import { readAllRows } from "@/lib/supabase/list-read"
 import type { createServiceClient } from "@/lib/supabase/server"
 import { loadGate, preloadExclusionRows, type Gate, type GateRun } from "./gate"
 import { loadPassCut, type PassCut } from "./pass-cut"

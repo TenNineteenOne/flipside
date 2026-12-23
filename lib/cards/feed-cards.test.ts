@@ -3,6 +3,7 @@ import { assembleFeedCards, interleave, loadFeedCards, type CardRow } from "./fe
 import { liftArtistColor } from "./card-artist"
 import { resolveArtistColor, stringToVibrantHex } from "@/lib/color-utils"
 import type { Track } from "@/lib/music-provider/types"
+import { parsePostgrestList } from "@/lib/recommendation/__fixtures__/fake-supabase"
 
 function track(id: string, previewUrl: string | null = `https://p/${id}.m4a`): Track {
   return { id, spotifyTrackId: null, name: id, previewUrl, durationMs: 1, albumName: "A", albumImageUrl: null, source: "itunes" }
@@ -71,13 +72,14 @@ describe("assembleFeedCards", () => {
 const clientWith = (artists: { id: string; spotify_id: string | null }[] = [], asked: string[][] = []) =>
   ({
     from: (table: string) => ({
-      select: () => ({
-        in: async (_c: string, ids: string[]) => {
+      select: () => {
+        const read = async (ids: string[]) => {
           if (table === "artists") return { data: artists.filter((a) => ids.includes(a.id)) }
           asked.push(ids)
           return { data: ids.map((artist_id) => ({ artist_id, tracks: [track(`${artist_id}c`)] })) }
-        },
-      }),
+        }
+        return { in: (_c: string, ids: string[]) => read(ids), filter: (_c: string, _op: string, list: string) => read(parsePostgrestList(list) ?? []) }
+      },
     }),
   }) as unknown as Parameters<typeof loadFeedCards>[0]
 

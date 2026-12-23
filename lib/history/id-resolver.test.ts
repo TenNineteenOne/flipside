@@ -92,7 +92,7 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
               }))
             return { data, error: null }
           },
-          // The same read for names, as `inText` writes the list (quotes and backslashes escaped).
+          // The same read for names, as `inChunks` (lib/supabase/list-read.ts) writes the list (quotes and backslashes escaped).
           filter(column: string, _op: "in", list: string) {
             const values = (list.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((v) => v.slice(1, -1).replace(/\\(.)/g, "$1"))
             return this.in(column, values)

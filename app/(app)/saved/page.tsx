@@ -3,8 +3,7 @@ import { safeAuth } from "@/lib/auth"
 import { createServiceClient } from "@/lib/supabase/server"
 import { getCachedUser } from "@/lib/user-cache"
 import { SavedClient, type SavedArtistRow } from "@/components/saved/saved-client"
-import { readAllRows } from "@/lib/supabase/read-all-rows"
-import { IN_CHUNK } from "@/lib/supabase/in-chunk"
+import { readAllRows, readIn } from "@/lib/supabase/list-read"
 import { DEFAULT_MUSIC_PLATFORM, isMusicPlatform, type MusicPlatform } from "@/lib/music-links"
 
 type ArtistMeta = {
@@ -48,19 +47,13 @@ export default async function SavedPage() {
   // hard-deleted by the cron after ~33 days, which stripped art from older saves.
   // saves.artist_id references artists(id), so every save has a row.
   const artistsById = new Map<string, ArtistMeta>()
-  const ids = saveRows.map((r) => r.artist_id)
-  const reads = await Promise.all(
-    Array.from({ length: Math.ceil(ids.length / IN_CHUNK) }, (_, i) =>
-      supabase
-        .from("artists")
-        .select("id, spotify_id, name, genres, image_url, artist_color")
-        .in("id", ids.slice(i * IN_CHUNK, (i + 1) * IN_CHUNK)),
-    ),
+  const read = await readIn<ArtistMeta>(
+    () => supabase.from("artists").select("id, spotify_id, name, genres, image_url, artist_color"),
+    "id",
+    saveRows.map((r) => r.artist_id),
   )
-  for (const { data, error } of reads) {
-    if (error) throw new Error(`[saved-page] artists read failed: ${error.message}`)
-    for (const a of (data ?? []) as ArtistMeta[]) artistsById.set(a.id, a)
-  }
+  if (read.error) throw new Error(`[saved-page] artists read failed: ${read.error.message}`)
+  for (const a of read.data) artistsById.set(a.id, a)
 
   const artists: SavedArtistRow[] = saveRows.map((row) => {
     const a = artistsById.get(row.artist_id)

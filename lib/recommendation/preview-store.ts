@@ -24,7 +24,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Artist, Track } from "@/lib/music-provider/types"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import type { ConfirmOutcome } from "./confirm-previews"
-import { IN_CHUNK } from "@/lib/supabase/in-chunk"
+import { readIn } from "@/lib/supabase/list-read"
 
 /** Anything with `.from()` — the real service client or the test fake. */
 export type PreviewStoreClient = Pick<SupabaseClient, "from">
@@ -39,8 +39,8 @@ export type PreviewStoreClient = Pick<SupabaseClient, "from">
 export const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000
 
 const TABLE = "artist_tracks_cache"
-/** Chunk size for `.in()` reads and batch upserts. */
-const CHUNK = IN_CHUNK
+/** Rows per batch upsert. */
+const UPSERT_CHUNK = 200
 
 export interface ConfirmCollector {
   /** Wire into confirmPlayableTracks so each live confirm is recorded. */
@@ -76,25 +76,23 @@ export class PreviewStore {
     const tracksById = new Map<string, Track[]>()
     const knownEmptyIds = new Set<string>()
     const now = Date.now()
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const chunk = ids.slice(i, i + CHUNK)
-      const { data, error } = await this.client
-        .from(TABLE)
-        .select("artist_id, tracks, fetched_at")
-        .in("artist_id", chunk)
-      if (error) {
-        console.log(`[engine] rehydrate read-fail err="${error.message}" chunk=${i}-${i + chunk.length} total=${ids.length}`)
-        return // degrade to no rehydration
-      }
-      for (const row of data ?? []) {
-        const id = row.artist_id as string | null
-        if (!id) continue
-        const tracks = (row.tracks as Track[] | null) ?? []
-        if (tracks.length > 0) {
-          tracksById.set(id, tracks)
-        } else if (row.fetched_at && now - new Date(row.fetched_at as string).getTime() < PREVIEW_TTL_MS) {
-          knownEmptyIds.add(id)
-        }
+    const { data, error } = await readIn<{ artist_id: string | null; tracks: Track[] | null; fetched_at: string | null }>(
+      () => this.client.from(TABLE).select("artist_id, tracks, fetched_at"),
+      "artist_id",
+      ids,
+    )
+    if (error) {
+      console.log(`[engine] rehydrate read-fail err="${error.message}" total=${ids.length}`)
+      return // degrade to no rehydration
+    }
+    for (const row of data) {
+      const id = row.artist_id
+      if (!id) continue
+      const tracks = row.tracks ?? []
+      if (tracks.length > 0) {
+        tracksById.set(id, tracks)
+      } else if (row.fetched_at && now - new Date(row.fetched_at).getTime() < PREVIEW_TTL_MS) {
+        knownEmptyIds.add(id)
       }
     }
 
@@ -111,12 +109,9 @@ export class PreviewStore {
 
   /** Of `ids`, those with NO cache row at all (any age, positive or negative). Throws on a read error. */
   async withoutRow(ids: string[]): Promise<string[]> {
-    const have = new Set<string>()
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const { data, error } = await this.client.from(TABLE).select("artist_id").in("artist_id", ids.slice(i, i + CHUNK))
-      if (error) throw new Error(error.message)
-      for (const row of data ?? []) have.add(row.artist_id as string)
-    }
+    const { data, error } = await readIn<{ artist_id: string }>(() => this.client.from(TABLE).select("artist_id"), "artist_id", ids)
+    if (error) throw new Error(error.message)
+    const have = new Set(data.map((row) => row.artist_id))
     return ids.filter((id) => !have.has(id))
   }
 
@@ -130,15 +125,9 @@ export class PreviewStore {
   async readForDisplay(ids: string[]): Promise<Map<string, Track[]>> {
     const out = new Map<string, Track[]>()
     if (ids.length === 0) return out
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const { data, error } = await this.client.from(TABLE).select("artist_id, tracks").in("artist_id", ids.slice(i, i + CHUNK))
-      if (error) throw new Error(`artist_tracks_cache read failed: ${error.message}`)
-      for (const row of data ?? []) {
-        const id = row.artist_id as string | null
-        if (!id) continue
-        out.set(id, (row.tracks as Track[] | null) ?? [])
-      }
-    }
+    const { data, error } = await readIn<{ artist_id: string | null; tracks: Track[] | null }>(() => this.client.from(TABLE).select("artist_id, tracks"), "artist_id", ids)
+    if (error) throw new Error(`artist_tracks_cache read failed: ${error.message}`)
+    for (const row of data) if (row.artist_id) out.set(row.artist_id, row.tracks ?? [])
     return out
   }
 
@@ -212,16 +201,9 @@ export class PreviewStore {
     guard = true,
   ): Promise<{ written: TracksRow[]; error: string | null }> {
     const canonical = new Map<string, string>()
-    const ids = guard ? rows.map((r) => r.artist_id) : []
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const { data } = await this.client
-        .from("artists")
-        .select("id, name")
-        .in("id", ids.slice(i, i + CHUNK))
-      for (const row of data ?? []) {
-        if (row.name) canonical.set(row.id as string, row.name as string)
-      }
-    }
+    // A failed canonical read allows the write (see above): only the rows read are checked.
+    const { data } = await readIn<{ id: string; name: string | null }>(() => this.client.from("artists").select("id, name"), "id", guard ? rows.map((r) => r.artist_id) : [])
+    for (const row of data) if (row.name) canonical.set(row.id, row.name)
 
     const written: TracksRow[] = []
     for (const { name, ...row } of rows) {
@@ -235,10 +217,10 @@ export class PreviewStore {
       written.push(row)
     }
 
-    for (let i = 0; i < written.length; i += CHUNK) {
+    for (let i = 0; i < written.length; i += UPSERT_CHUNK) {
       const { error } = await this.client
         .from(TABLE)
-        .upsert(written.slice(i, i + CHUNK), { onConflict: "artist_id" })
+        .upsert(written.slice(i, i + UPSERT_CHUNK), { onConflict: "artist_id" })
       if (error) return { written, error: error.message }
     }
     return { written, error: null }

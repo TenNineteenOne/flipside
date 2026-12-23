@@ -1,7 +1,6 @@
 import type { createServiceClient } from "@/lib/supabase/server"
 import { FeedQueue } from "@/lib/feed-queue"
-import { readAllRows } from "@/lib/supabase/read-all-rows"
-import { IN_CHUNK } from "@/lib/supabase/in-chunk"
+import { readAllRows, readIn } from "@/lib/supabase/list-read"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
 
@@ -53,15 +52,13 @@ export async function loadStats(supabase: SupabaseClient, userId: string): Promi
 
   const artists = new Map<string, { name: string; genres: string[] | null; popularity: number | null }>()
   const allIds = Array.from(new Set([...savedIds, ...likedIds]))
-  const chunks: string[][] = []
-  for (let i = 0; i < allIds.length; i += IN_CHUNK) chunks.push(allIds.slice(i, i + IN_CHUNK))
-  const reads = await Promise.all(
-    chunks.map((chunk) => supabase.from("artists").select("id, name, genres, popularity").in("id", chunk)),
+  const read = await readIn<{ id: string; name: string; genres: string[] | null; popularity: number | null }>(
+    () => supabase.from("artists").select("id, name, genres, popularity"),
+    "id",
+    allIds,
   )
-  for (const { data, error } of reads) {
-    if (error) throw new Error(`[stats] artists read failed: ${error.message}`)
-    for (const a of data ?? []) artists.set(a.id, a)
-  }
+  if (read.error) throw new Error(`[stats] artists read failed: ${read.error.message}`)
+  for (const a of read.data) artists.set(a.id, a)
 
   // Top genres: each liked artist counts once per genre it carries.
   const genreCounts = new Map<string, number>()
