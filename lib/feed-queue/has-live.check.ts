@@ -88,15 +88,28 @@ describe("FeedQueue.queueState waiting: an unrated card the Feed shows (a kept q
 })
 
 describe("FeedQueue.queueState: one read of the saved list answers both", () => {
-  it("reads users once; a saved list skips the live-row probe", async () => {
+  it("reads users once; a live waiting row answers both, read alongside it", async () => {
     const u = await newUser()
     await seedRows(u, [{ key: "l", expires: 5 }])
     kit.clearCounts()
     expect(await new FeedQueue(countingClient(), u.id).queueState()).toEqual({ live: true, waiting: true })
-    expect(kit.counts("users", "recommendation_cache")).toEqual({ "recommendation_cache GET": 2, "users GET": 1 })
+    expect(kit.counts("users", "recommendation_cache")).toEqual({ "recommendation_cache GET": 1, "users GET": 1 })
     await list(u, ["l"])
     kit.clearCounts()
     expect(await new FeedQueue(countingClient(), u.id).queueState()).toEqual({ live: true, waiting: true })
     expect(kit.counts("users", "recommendation_cache")).toEqual({ "recommendation_cache GET": 1, "users GET": 1 })
+  })
+
+  it("asks for a live waiting row without waiting for the saved list: one round trip", async () => {
+    const u = await newUser()
+    await seedRows(u, [{ key: "l", expires: 5 }])
+    let probeSent!: () => void
+    const probe = new Promise<boolean>((r) => (probeSent = () => r(true)))
+    kit.before({ table: "recommendation_cache", method: "GET" }, async () => probeSent())
+    let overlapped = false
+    // The users read is held until the probe is sent, or 1 s: a probe sent only after it answers says no.
+    kit.before({ table: "users", method: "GET" }, async () => void (overlapped = await Promise.race([probe, new Promise<boolean>((r) => setTimeout(() => r(false), 1000))])))
+    expect(await new FeedQueue(countingClient(), u.id).queueState()).toEqual({ live: true, waiting: true })
+    expect(overlapped).toBe(true)
   })
 })
