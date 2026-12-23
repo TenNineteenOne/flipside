@@ -125,6 +125,7 @@ describe("feedback: confirmed ops (History undo/unblock)", () => {
     expect(sig()).toBeUndefined()
     calls[3].resolve(true)
     expect(await undo2).toBe("returned")
+    expect(c.confirmedVerdict("a")).toBe(sig()) // the screen and the confirmed verdict agree
   })
 
   it("Return to feed removes feedback only for rated rows; skipped and dismissed rows go straight to the un-seen call", () => {
@@ -432,6 +433,7 @@ describe("feedback: interleavings (sweep 4)", () => {
     await flush()
     expect(calls).toHaveLength(1) // no DELETE dismiss, no retry
     expect(sig()).toBe("thumbs_down")
+    expect(c.confirmedVerdict("a")).toBe("thumbs_down")
     expect(toast.error.mock.calls).toEqual([["Changed on another device. Showing the latest."]]) // not "Try again"
     // The next tap is judged against the verdict the server holds: a Pass again is no un-like.
     c.setSignal("a", "thumbs_up")
@@ -653,6 +655,7 @@ describe("feedback: random taps, answers, failures and Undo against a fake serve
       const where = `seed ${seed}: ${log.join(" ")} → shows ${c.verdicts.get("a")}, server ${JSON.stringify(server.db)}`
       expect(server.waiting(), where).toBe(0)
       expect(agrees(c.verdicts.get("a"), server.db, unliked), where).toBe(true)
+      expect(c.confirmedVerdict("a"), where).toBe(c.verdicts.get("a"))
       expect(server.refusals(), where).toBe(0)
       expect(toast.error.mock.calls.length, where).toBeLessThanOrEqual(failures)
     }

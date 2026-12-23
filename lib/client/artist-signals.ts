@@ -58,6 +58,8 @@ export interface ArtistSignalsDeps {
 export interface ArtistSignals {
   verdicts: StoreView<Signal>
   saved: StoreView<true>
+  /** @internal Tests only: the verdict the server confirmed (what `verdicts` falls back to). */
+  confirmedVerdict(artistId: string): Signal | undefined
   /**
    * Set a signal (optimistic, serialized per artist). thumbs_up on an already
    * thumbs_up artist → un-like: DELETE /api/feedback/{id} (seen_at stays set, so
@@ -288,6 +290,7 @@ export function createArtistSignals({
   return {
     verdicts: store,
     saved,
+    confirmedVerdict: store.confirmed,
 
     async toggleSave(artistId) {
       const willUnsave = saved.get(artistId) === true
