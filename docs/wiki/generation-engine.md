@@ -316,6 +316,9 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
   (Last.fm 160 ms, iTunes 600 ms, 30 ms per DB query), and prints live calls / DB round trips / tier-1 wall-clock per scenario. Most
   remaining DB round trips on a cold build are the doorway's per-miss by-name SELECT +
   INSERT; batching them needs a unique index on name-only `artists` rows (D2, #168).
+  The same file's "request guard" test always runs (npm run check): one cold build on a virtual clock, with ceilings on
+  request counts per outside service and on when each kind first starts (hide-list reads before Last.fm, far pool not awaited), so a
+  change that adds a call or a serial await fails. Lower a ceiling when a build gets cheaper on purpose.
 
 - `FIRST_BATCH_TARGET = 5` and `FIRST_BATCH_ENOUGH = 3` are hardcoded; not per-user settable.
 - **Last.fm outage:** expired `lastfm_cache` rows are used while its calls fail. If even the curated

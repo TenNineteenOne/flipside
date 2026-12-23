@@ -142,7 +142,7 @@ describe("single tab, every request succeeds", () => {
     expect(await readState()).toEqual(["none", false, false, false])
   })
 
-  it("UndoRestores (F10): Like, Dismiss, Like, then Undo: the Like that was on record before the last tap is gone", async () => {
+  it("F10 (not reproduced here; the model still over-approximates it): Like, Dismiss, Like, then Undo: the Like stays on record and no row changes", async () => {
     const tab = openTab(), card = feedCard(tab)
     card.tap("thumbs_up")
     card.tap("skip")
@@ -151,11 +151,11 @@ describe("single tab, every request succeeds", () => {
     const before = await readState()
     card.tap("thumbs_up")
     card.undo()
-    expect(await tab.server()).toBe("postUp")
-    expect(await tab.server()).toBe("delFeedback")
+    expect(await tab.server()).toBe("postUp") // the Undo itself sends nothing: the Like it would restore is the Like already there
+    expect(await tab.waiting()).toBe(0)
     expect(tab.shows()).toBe("skip")
     expect(before).toEqual(["up", true, true, false])
-    expect(await readState()).toEqual(["none", true, true, false])
+    expect(await readState()).toEqual(before)
   })
 
   it("UndoRestores holds for Dismiss, then Undo (the one undo that does go back)", async () => {
@@ -239,18 +239,34 @@ describe("single tab, one answer lost", () => {
     expect(await readState()).toEqual(["none", false, false, false])
   })
 
-  it("NoQueuedVerdict: Like, Dismiss, Undo, and the undo's answer is lost: card shows Dismissed, server has it queued with a Like", async () => {
+  it("F6 narrowed, F12 (UndoRestores): Like, Dismiss, Undo: Undo posts the Like again, so the artist is not queued with a Like, but skip_at stays set (not as before the Dismiss)", async () => {
+    const tab = openTab(), card = feedCard(tab)
+    card.tap("thumbs_up")
+    expect(await tab.server()).toBe("postUp")
+    const before = await readState()
+    card.tap("skip")
+    card.undo()
+    expect(await tab.server()).toBe("postSkip")
+    expect(await tab.server()).toBe("postUp") // no delDismiss: it would clear seen_at and put a rated card back in the queue
+    expect(await tab.waiting()).toBe(0)
+    expect(tab.shows()).toBe("up")
+    expect(before).toEqual(["up", true, false, false])
+    expect(await readState()).toEqual(["up", true, true, false]) // F12: skip_at is left behind
+    expect(await pages()).toMatchObject({ inQueue: false, inHistory: true, historySignal: "thumbs_up", excluded: "liked" })
+  })
+
+  it("F6 narrowed, the answer lost: the card shows Dismissed, the server holds the Like and is not queued (skip_at set, as in F12)", async () => {
     const tab = openTab(), card = feedCard(tab)
     card.tap("thumbs_up")
     card.tap("skip")
     expect(await tab.server()).toBe("postUp")
     card.undo()
     expect(await tab.server()).toBe("postSkip")
-    expect(await tab.server("lost")).toBe("delDismiss")
-    expect(await tab.waiting()).toBe(0) // the follow-up Like is never sent
+    expect(await tab.server("lost")).toBe("postUp")
+    expect(await tab.waiting()).toBe(0)
     expect(tab.shows()).toBe("skip")
-    expect(await readState()).toEqual(["up", false, false, false])
-    expect(await pages()).toMatchObject({ inQueue: true, inHistory: false, excluded: "liked" })
+    expect(await readState()).toEqual(["up", true, true, false])
+    expect(await pages()).toMatchObject({ inQueue: false, inHistory: true, historySignal: "thumbs_up", excluded: "liked" })
   })
 })
 

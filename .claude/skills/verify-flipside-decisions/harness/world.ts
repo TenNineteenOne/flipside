@@ -1,7 +1,6 @@
 // One user, one artist, the real code: the client store, the route handlers,
 // the SQL functions and the functions the pages read with.
-import { createArtistFeedback, createArtistSaves, type ArtistFeedback } from "@/lib/client/artist-signals"
-import { hasFeedbackRow } from "@/components/history/history-client"
+import { createArtistSignals, type ArtistSignals } from "@/lib/client/artist-signals"
 import { FeedQueue } from "@/lib/feed-queue"
 import { getHistoryPage } from "@/lib/history/query"
 import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
@@ -86,7 +85,7 @@ export function requestName(url: string, init?: RequestInit): string {
 export async function route(url: string, init?: RequestInit): Promise<Response> {
   const request = () =>
     new Request(ORIGIN + url, { method: init?.method, body: init?.body, headers: { origin: ORIGIN, host: "flipside.test", "content-type": "application/json" } })
-  const params = { params: Promise.resolve({ artistId: decodeURIComponent(url.split("/").pop()!) }) }
+  const params = { params: Promise.resolve({ artistId: decodeURIComponent(url.split("?")[0].split("/").pop()!) }) }
   switch (requestName(url, init)) {
     case "delFeedback": return feedbackDelete(request(), params)
     case "delDismiss": return dismissDelete(request(), params)
@@ -120,13 +119,18 @@ const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) =
  *   lost the server applies it, the tab sees a failure
  *   fail the server never sees it
  */
+/** The one controller for ratings and saves, shaped as the harness reads it: `feedback.store` the verdicts, `saves.store` the saved ids. */
+export function clientOver(fetchImpl: typeof fetch) {
+  const signals = createArtistSignals({ fetchImpl, toast: { error: () => {} } })
+  return { signals, feedback: { ...signals, store: signals.verdicts }, saves: { toggleSave: signals.toggleSave, store: signals.saved } }
+}
+export type Client = ReturnType<typeof clientOver>
+
 export function openTab() {
   const waiting: { url: string; init?: RequestInit; resolve: (r: Response) => void; reject: (e: Error) => void }[] = []
   const fetchImpl = ((url: string, init?: RequestInit) =>
     new Promise<Response>((resolve, reject) => waiting.push({ url: String(url), init, resolve, reject }))) as typeof fetch
-  const toast = { error: () => {} }
-  const feedback = createArtistFeedback({ fetchImpl, toast })
-  const saves = createArtistSaves({ fetchImpl, toast })
+  const { feedback, saves } = clientOver(fetchImpl)
   return {
     feedback,
     saves,
@@ -151,26 +155,11 @@ export function openTab() {
   }
 }
 
-/**
- * History's "Return to feed": components/history/history-client.tsx handleUndo.
- * That line lives inside a React component, so it is repeated here;
- * conformance.check.ts fails if the source line changes.
- */
-export const RETURN_TO_FEED_SOURCE =
-  "const ok = (!hasFeedbackRow(signal) || (await removeSignal(artistId))) && (await dismiss(artistId))"
-export const returnToFeed = async (fb: ArtistFeedback, signal: string) =>
-  (!hasFeedbackRow(signal) || (await fb.removeSignal(ARTIST))) && (await fb.dismiss(ARTIST))
+/** History's "Return to feed" (the controller's `returnToFeed`: DELETE the verdict when there is one, then DELETE dismiss). */
+export const returnToFeed = async (fb: Client["feedback"], signal: string) => (await fb.returnToFeed(ARTIST, signal as never)) === "returned"
 
-/**
- * The Feed's Save button: lib/hooks/use-feed-triage.ts save. A save that
- * answered OK tells the feedback store that seen_at is stamped. Repeated here
- * for the same reason; conformance.check.ts fails if the source line changes.
- */
-export const SAVE_SOURCE = "void toggleSave(a.id).then((ok) => { if (ok && !was) markSeen(a.id); else if (!ok && toastId.current === shown) dismissToast() })"
-export const feedSave = (tab: { feedback: ArtistFeedback; saves: ReturnType<typeof createArtistSaves> }) => {
-  const was = tab.saves.store.get(ARTIST) === true
-  void tab.saves.toggleSave(ARTIST).then((ok) => { if (ok && !was) tab.feedback.markSeen(ARTIST) })
-}
+/** The Feed's Save button: `toggleSave`, which itself marks seen_at once the save has answered. */
+export const feedSave = (tab: { saves: Client["saves"] }) => { void tab.saves.toggleSave(ARTIST) }
 
 /** The signal a History row shows: the store's, else the one it was loaded with (history-client.tsx `shown`). */
-export const historyShows = (fb: ArtistFeedback, loaded: string) => fb.store.get(ARTIST) ?? loaded
+export const historyShows = (fb: Client["feedback"], loaded: string) => fb.store.get(ARTIST) ?? loaded

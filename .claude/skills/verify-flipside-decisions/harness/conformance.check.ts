@@ -3,13 +3,10 @@
 // handlers, read functions and client store. A failure here means the code
 // and the model have drifted apart: read SKILL.md before changing either.
 import { afterAll, describe, expect, it } from "vitest"
-import fs from "node:fs"
-import path from "node:path"
-import { createArtistFeedback } from "@/lib/client/artist-signals"
 import { decide } from "@/lib/feed/decision"
 import { loadTables, type Row } from "./tables"
 import { closeSql, sql, statements } from "./supabase-pg"
-import { APP, ARTIST, MODEL, USER, RETURN_TO_FEED_SOURCE, SAVE_SOURCE, pages, readState, requestName, returnToFeed, send, setState } from "./world"
+import { APP, ARTIST, MODEL, USER, clientOver, pages, readState, requestName, returnToFeed, send, setState } from "./world"
 
 const T = loadTables()
 afterAll(closeSql)
@@ -79,17 +76,19 @@ describe("what the pages read (InQueue, InHistory, ServerSignal)", () => {
 
 /**
  * A feedback client showing `cur`, and the requests it sent since; requests after the first `failFrom` fail.
- * `kept`: the card was saved before the verdict (the model's `kept`; the store's seenBefore).
+ * `kept`: the card was saved before the verdict (the model's `kept`; the store's Held.kept).
  */
-async function clientShowing(cur: string, failFrom = Infinity, kept = false) {
+async function clientShowing(cur: string, failFrom = Infinity, kept = false, prev = "") {
   const sent: string[] = []
   let ready = false
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     sent.push(requestName(String(url), init))
     return ready && sent.length > failFrom ? new Response(null, { status: 500 }) : new Response(null, { status: 200 })
   }) as typeof fetch
-  const fb = createArtistFeedback({ fetchImpl, toast: { error: () => {} } })
-  if (kept) fb.markSeen(ARTIST)
+  const { feedback: fb, saves } = clientOver(fetchImpl)
+  if (kept) await saves.toggleSave(ARTIST) // an answered save is what sets the store's `kept`
+  // An Undo back to Dismissed comes after a Dismiss: the server holds skip_at under the verdict now showing.
+  if (prev === "skip" && (cur === "up" || cur === "down")) await fb.setSignal(ARTIST, "skip")
   if (cur !== "U") await fb.setSignal(ARTIST, APP[cur as "up"])
   sent.length = 0
   ready = true
@@ -117,12 +116,12 @@ describe("client taps (JudgeSteps, RestoreSteps, RtfFirst)", () => {
 
   it("Undo sends what the model says; only the second request of a two-request undo may fail quietly", async () => {
     for (const [cur, prev, kept, steps, soft] of T.RESTORE) {
-      const { fb, sent } = await clientShowing(cur, Infinity, kept)
+      const { fb, sent } = await clientShowing(cur, Infinity, kept, prev)
       expect(await fb.restore(ARTIST, prev === "U" ? undefined : APP[prev as "up"])).toBe(true)
       expect(sent, `undo from ${cur} to ${prev}, kept ${kept}`).toEqual(steps)
       expect(shown(fb)).toBe(prev)
       if (steps.length === 0) continue
-      const last = await clientShowing(cur, steps.length - 1, kept)
+      const last = await clientShowing(cur, steps.length - 1, kept, prev)
       expect(await last.fb.restore(ARTIST, prev === "U" ? undefined : APP[prev as "up"]), `last request fails, ${cur} to ${prev}, kept ${kept}`).toBe(soft)
     }
   })
@@ -149,13 +148,9 @@ describe("client taps (JudgeSteps, RestoreSteps, RtfFirst)", () => {
     await cleared.fb.restore(ARTIST, undefined) // delDismiss
     expect(await undoOfLike(cleared.fb, cleared.sent), "after a dismiss-clear").toEqual(["delFeedback", "delDismiss"])
 
-    const source = fs.readFileSync(path.join(process.env.FLIPSIDE_REPO!, "lib/hooks/use-feed-triage.ts"), "utf8")
-    expect(source, "the Feed's save changed: update world.ts feedSave and the model's SaveStep (kept)").toContain(SAVE_SOURCE)
   })
 
   it("Return to feed starts with the request the model says", async () => {
-    const source = fs.readFileSync(path.join(process.env.FLIPSIDE_REPO!, "components/history/history-client.tsx"), "utf8")
-    expect(source, "handleUndo changed: update world.ts returnToFeed and the model's TapReturnToFeed").toContain(RETURN_TO_FEED_SOURCE)
     for (const [label, first] of T.RTF) {
       const { fb, sent } = await clientShowing("U")
       expect(await returnToFeed(fb, APP[label as "up"])).toBe(true)
