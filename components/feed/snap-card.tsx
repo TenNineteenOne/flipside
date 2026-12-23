@@ -1,52 +1,76 @@
 "use client"
 
 import "./feed.css"
-import { memo, useRef, useState } from "react"
-import { motion, useMotionValue, useReducedMotion, useTransform, type PanInfo } from "framer-motion"
+import { memo, useRef } from "react"
 import { Heart, Pause, Play, ThumbsDown, X } from "lucide-react"
 import { Art, artistVar, CardActions, TrackList, verdictOf, WhyLine } from "@/components/feed/feed-parts"
 import { artworkFor } from "@/lib/feed/artwork"
-import { SWIPE_THRESHOLD, swipeDirection } from "@/lib/feed/swipe"
+import { swipeDirection, velocity } from "@/lib/feed/swipe"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
 
 
+/** The snap-back: framer-motion's drag spring (stiffness 200, damping 40) as a CSS linear() curve in feed.css. */
+const SNAP_MS = 900
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches
+
 /**
- * Horizontal swipe on a card that stays where it is (the scroller moves on):
- * a release past the threshold commits at once and the card springs back to
- * rest (dragSnapToOrigin); it ignores new drags until it is back. A cancelled
- * pointer (the browser took the gesture over, a call came in) never commits:
- * framer-motion ends the drag on pointercancel like on pointerup, so the
- * cancel is noted first (React's listener runs before framer's window one).
- * Reduced motion: no rotation, no spring, the card jumps back.
+ * Horizontal swipe on a card that stays where it is (the scroller moves on): the card follows the finger once
+ * the gesture passes 10px sideways (10px down first: the gesture is the page's), and a release past the
+ * threshold commits at once while the card springs back to rest; it ignores new drags until it is back.
+ * A cancelled pointer (the browser took the gesture over, a call came in) never commits.
+ * The offset lives in the card's --ev-x (feed.css draws the shift, tilt and verdict overlays from it), written
+ * straight to the element so a drag never re-renders. Reduced motion: no tilt, no spring, the card jumps back.
  */
-function useSwipe(onCommit: (dir: 1 | -1) => void) {
-  const reduce = !!useReducedMotion()
-  const x = useMotionValue(0)
-  const rotate = useTransform(x, [-240, 240], [-7, 7])
-  const more = useTransform(x, [24, SWIPE_THRESHOLD], [0, 1])
-  const less = useTransform(x, [-24, -SWIPE_THRESHOLD], [0, 1])
-  const [busy, setBusy] = useState(false)
-  const cancelled = useRef(false)
-  const onDragEnd = (_: unknown, info: PanInfo) => {
-    const dir = cancelled.current ? null : swipeDirection(info.offset.x, info.velocity.x)
-    cancelled.current = false
-    if (reduce) x.jump(0)
-    else if (dir) setBusy(true)
-    if (dir) onCommit(dir)
+function useSwipe(ref: React.RefObject<HTMLElement | null>, onCommit: (dir: 1 | -1) => void) {
+  const st = useRef({ busy: false, cancelled: false, x: 0, timer: 0 })
+  const set = (x: number) => { st.current.x = x; ref.current?.style.setProperty("--ev-x", String(x)) }
+  const settle = () => { Object.assign(st.current, { busy: false, x: 0 }); delete ref.current?.dataset.drag; delete ref.current?.dataset.snap }
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    const el = ref.current, s = st.current
+    if (s.busy || !el || e.button !== 0 || !e.isPrimary) return
+    // Caught mid snap-back: carry on from where the card is.
+    clearTimeout(s.timer)
+    const from = el.dataset.drag ? parseFloat(getComputedStyle(el).getPropertyValue("--ev-x")) || 0 : 0
+    delete el.dataset.snap
+    set(from)
+    s.cancelled = false
+    const id = e.pointerId, x0 = e.clientX, y0 = e.clientY
+    let axis: "x" | "y" | null = null
+    const trail: { x: number; t: number }[] = [{ x: x0, t: e.timeStamp }]
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== id) return
+      const dx = m.clientX - x0, dy = m.clientY - y0
+      trail.push({ x: m.clientX, t: m.timeStamp })
+      if (!axis) axis = Math.abs(dy) > 10 ? "y" : Math.abs(dx) > 10 ? "x" : null
+      if (axis === "x") { el.dataset.drag = ""; set(from + dx) }
+    }
+    const end = (u: PointerEvent) => {
+      if (u.pointerId !== id) return
+      removeEventListener("pointermove", move)
+      removeEventListener("pointerup", end)
+      removeEventListener("pointercancel", end)
+      const dir = s.cancelled || u.type === "pointercancel" || axis !== "x" ? 0 : swipeDirection(s.x - from, velocity(trail))
+      s.cancelled = false
+      if (reduced()) { set(0); settle() }
+      else if (el.dataset.drag !== undefined) {
+        s.busy = !!dir
+        el.dataset.snap = ""
+        set(0)
+        s.timer = window.setTimeout(settle, SNAP_MS)
+      }
+      if (dir) onCommit(dir)
+    }
+    addEventListener("pointermove", move)
+    addEventListener("pointerup", end)
+    addEventListener("pointercancel", end)
   }
   return {
-    reduce,
-    // touch-action is in feed.css (pan-y pinch-zoom): framer-motion's inline pan-y would block pinch-zoom.
-    style: { x, rotate: reduce ? 0 : rotate },
-    onPointerDown: () => { cancelled.current = false },
-    onCancel: () => { cancelled.current = true },
-    drag: busy ? false : ("x" as const),
-    dragSnapToOrigin: !reduce,
-    onDragEnd,
-    onDragTransitionEnd: () => setBusy(false),
-    more,
-    less,
+    onPointerDown,
+    onCancel: () => { st.current.cancelled = true },
+    /** A click that ends a drag is not a tap. */
+    tap: () => Math.abs(st.current.x) < 4,
   }
 }
 
@@ -85,22 +109,16 @@ export const SnapCard = memo(function SnapCard({ a, triage, eager = false, enter
   const playing = triage.isPlaying(a)
 
   const v = verdictOf(triage.signals.get(a.id))
-  const sw = useSwipe((dir) => triage.judge(a.id, dir > 0 ? "thumbs_up" : "thumbs_down", { toggle: false, advance: true }))
+  const ref = useRef<HTMLElement>(null)
+  const sw = useSwipe(ref, (dir) => triage.judge(a.id, dir > 0 ? "thumbs_up" : "thumbs_down", { toggle: false, advance: true }))
 
   return (
-    <motion.article
+    <article
+      ref={ref}
       className="ev-m-card"
       data-v={v}
-      style={{ ...artistVar(a), ...sw.style }}
-      initial={enter && !sw.reduce ? { scale: 0.96 } : false}
-      animate={{ scale: 1 }}
-      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-      drag={sw.drag}
-      dragDirectionLock
-      dragMomentum={false}
-      dragSnapToOrigin={sw.dragSnapToOrigin}
-      onDragEnd={sw.onDragEnd}
-      onDragTransitionEnd={sw.onDragTransitionEnd}
+      data-enter={enter || undefined}
+      style={artistVar(a)}
       onPointerDown={sw.onPointerDown}
       onPointerCancel={sw.onCancel}
       onTouchCancel={sw.onCancel}
@@ -110,7 +128,7 @@ export const SnapCard = memo(function SnapCard({ a, triage, eager = false, enter
         <Art a={a} src={art} size={600} className="ev-m-img" alt={`${tracks[0]?.albumName || a.name} cover art`} eager={eager} priority={eager} />
         {/* Shown by feed.css only where the preview rows are hidden (short pages, #214). A click that ends a drag is not a tap. */}
         {playable && (
-          <button type="button" className="ev-m-play" onClick={() => { if (Math.abs(sw.style.x.get()) < 4) triage.togglePlay(a) }} aria-label={`${playing ? "Pause" : "Play"} ${a.name} preview`}>
+          <button type="button" className="ev-m-play" onClick={() => { if (sw.tap()) triage.togglePlay(a) }} aria-label={`${playing ? "Pause" : "Play"} ${a.name} preview`}>
             <span aria-hidden>{playing ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} />}</span>
           </button>
         )}
@@ -118,12 +136,12 @@ export const SnapCard = memo(function SnapCard({ a, triage, eager = false, enter
           <h2 className="ev-m-name">{a.name}</h2>
           {a.genres.length > 0 && <p className="ev-m-genres">{a.genres.join(" · ")}</p>}
         </div>
-        <motion.div className="ev-m-verdict ev-m-verdict-more" style={{ opacity: sw.more }} aria-hidden>
+        <div className="ev-m-verdict ev-m-verdict-more" aria-hidden>
           <span><Heart size={18} fill="currentColor" strokeWidth={0} />More like this</span>
-        </motion.div>
-        <motion.div className="ev-m-verdict ev-m-verdict-less" style={{ opacity: sw.less }} aria-hidden>
+        </div>
+        <div className="ev-m-verdict ev-m-verdict-less" aria-hidden>
           <span><ThumbsDown size={18} strokeWidth={2} />Less like this</span>
-        </motion.div>
+        </div>
         {v && <Badge v={v} />}
       </div>
 
@@ -136,7 +154,7 @@ export const SnapCard = memo(function SnapCard({ a, triage, eager = false, enter
           <p className="ev-tracks-empty">No preview available</p>
         )}
       </div>
-    </motion.article>
+    </article>
   )
 }, sameCard)
 

@@ -13,9 +13,9 @@ auto-deploys `main`).
 ## `next.config.ts`
 - **CSP** (static, no nonce): locks `frame-ancestors`, `form-action`, `base-uri`,
   `object-src`; allows `'unsafe-inline'` for scripts/styles (App Router hydration +
-  framer-motion); `'unsafe-eval'` dev-only.
+  React inline style attributes); `'unsafe-eval'` dev-only.
 - **Image `remotePatterns`**: `i.scdn.co`, `*.mzstatic.com`.
-- **`optimizePackageImports`**: `lucide-react`, `framer-motion`, `sonner`.
+- **`optimizePackageImports`**: `lucide-react`, `sonner`.
 - **Security headers** everywhere: `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY`, strict `Referrer-Policy`, HSTS (prod).
 

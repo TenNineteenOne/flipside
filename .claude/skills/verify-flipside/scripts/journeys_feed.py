@@ -165,7 +165,7 @@ class F(P):
             p.mouse.down()
             for i in range(1, 9):
                 p.mouse.move(x + dx * i / 8, y)
-        # framer starts the drag 3 px in, so the card trails the finger a little
+        # the card starts to follow 10 px in (direction lock), and may trail the finger a frame
         self.until(shift, lambda v: not isinstance(v, str) and v * dx > 0 and abs(dx) * 0.5 < abs(v) < abs(dx) + 1, f"{artist}'s card follows the finger ({dx} px)")
         t0 = p.evaluate("() => performance.now()")
         if touch:
