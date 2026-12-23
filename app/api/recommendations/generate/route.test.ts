@@ -5,10 +5,12 @@ import { NextRequest } from "next/server"
 const user = { data: { id: "u1", fame_level: 2 }, error: null }
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => user }) }) }) }) }))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })) }))
-vi.mock("@/lib/feed-queue", () => ({ FeedQueue: class { isFull = async () => ({ full: false, error: null }); claimBuild = async () => ({}) } }))
+vi.mock("@/lib/feed-queue", () => ({ FeedQueue: class { isFull = async () => ({ full: false, error: null }); claimBuild = async () => ({ release }) } }))
+const release = vi.fn(async () => {})
 const buildFeed = vi.fn()
 vi.mock("@/lib/recommendation/refresh-feed", () => ({ buildFeed: (...a: unknown[]) => buildFeed(...a) }))
-vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: () => {} }))
+const background: (() => Promise<unknown>)[] = []
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => Promise<unknown>) => void background.push(fn) }))
 
 import { POST } from "./route"
 
@@ -24,6 +26,8 @@ const built = (over: Record<string, unknown>) => ({
 
 beforeEach(() => {
   buildFeed.mockReset()
+  release.mockClear()
+  background.length = 0
   vi.spyOn(console, "log").mockImplementation(() => {})
   vi.spyOn(console, "error").mockImplementation(() => {})
 })
@@ -32,6 +36,22 @@ describe("POST /api/recommendations/generate", () => {
   it("a source outage answers 503 even while background work is pending", async () => {
     buildFeed.mockResolvedValue(built({ sourceDown: true, pending: true, metrics: {} }))
     expect((await call()).status).toBe(503)
+  })
+
+  it("gives the 30 s cooldown back after a failed build, and keeps it after a good one (#256)", async () => {
+    // A 503's background part still runs: the cooldown comes back once it ends (it can throw), not with the answer.
+    buildFeed.mockResolvedValue(built({ sourceDown: true, metrics: {}, finish: async () => { throw new Error("late") } }))
+    expect((await call()).status).toBe(503)
+    expect(release).not.toHaveBeenCalled()
+    await expect(background.shift()!()).rejects.toThrow("late")
+    expect(release).toHaveBeenCalledTimes(1)
+    buildFeed.mockRejectedValue(new Error("boom"))
+    expect((await call()).status).toBe(500)
+    expect(release).toHaveBeenCalledTimes(2)
+    release.mockClear()
+    buildFeed.mockResolvedValue(built({ count: 5, replaced: true }))
+    expect((await call()).status).toBe(200)
+    expect(release).not.toHaveBeenCalled()
   })
 
   it("says when the build kept the queue over failed lookups (X-Feed-Kept), and only then", async () => {

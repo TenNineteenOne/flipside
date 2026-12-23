@@ -15,8 +15,8 @@ export interface PlaylistControls extends PlaylistState {
   sending: boolean
   /** An update succeeded since this page opened. */
   justUpdated: boolean
-  /** Make or update the playlist. `shown`: the artists on screen, so they don't read as new afterwards. */
-  send: (shown?: string[]) => Promise<void>
+  /** Make or update the playlist; true when it worked. `shown`: the artists on screen, so they don't read as new afterwards. */
+  send: (shown?: string[]) => Promise<boolean>
 }
 
 const NONE: PlaylistState = { url: null, weekly: false, updatedAt: null, changed: false, artistIds: [], updatesLeft: null }
@@ -56,8 +56,8 @@ export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
   useEffect(() => () => { if (justUpdated) router.refresh() }, [justUpdated, router])
 
   // A second send (Regenerate and update, pressed during an update) waits its turn: its Feed is newer.
-  const queue = useRef({ last: Promise.resolve(), waiting: 0 })
-  function send(shown: string[] = []): Promise<void> {
+  const queue = useRef({ last: Promise.resolve(false), waiting: 0 })
+  function send(shown: string[] = []): Promise<boolean> {
     const q = queue.current
     q.waiting++
     setSending(true)
@@ -66,7 +66,7 @@ export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
     })
     return q.last
   }
-  async function run(shown: string[]) {
+  async function run(shown: string[]): Promise<boolean> {
     const data = await postPlaylistSend({ toast, signIn: goToSignIn }, (refused) => {
       // The day's updates were used up on another device.
       if (refused.updatesLeft === 0) {
@@ -74,7 +74,7 @@ export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
         setLeftDay(easternDay())
       }
     })
-    if (!data?.playlistUrl) return
+    if (!data?.playlistUrl) return false
     const { playlistUrl: url, trackCount, missingArtists } = data
     setMade((m) => ({
       ...m, url, updatedAt: data.updatedAt ?? null, changed: false,
@@ -87,6 +87,7 @@ export function usePlaylist(initial: PlaylistState | null): PlaylistControls {
       trackCount === undefined ? "Your playlist is ready" : `Playlist updated with ${trackCount} ${trackCount === 1 ? "song" : "songs"}`,
       missingArtists ? { description: `No songs found on Spotify for ${missingArtists} ${missingArtists === 1 ? "artist" : "artists"}.` } : undefined,
     )
+    return true
   }
 
   const updatesLeft = leftDay === easternDay() ? made.updatesLeft : null

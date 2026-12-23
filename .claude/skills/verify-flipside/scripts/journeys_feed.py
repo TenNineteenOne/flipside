@@ -672,6 +672,10 @@ def feed_keys():
         for k in "lxdbzj":
             p.keyboard.press(k)
         r.expect(len(r.sent()) == n and p.locator("dialog").count() == 0, f"on History the Feed's keys do nothing: {r.sent()[n:]}")
+        # Back within a build's 30 s cooldown: the top-up is refused (429) and the Feed keeps its two. Set here because
+        # onboarding's build failed with Last.fm down and gave its stamp back once its background part ended (#256), so
+        # the top-up would run, and what it adds then depends on caches other journeys warmed. That path is a DB check.
+        sql(f"update users set last_generated_at = now() where id = '{r.uid}'")
         back = time.monotonic()
         nav.get_by_role("link", name=re.compile("^Feed")).first.click()
         p.wait_for_url(at("/feed"))

@@ -13,20 +13,38 @@ export function OpenPlaylist({ url, updatedAt, ref }: { url: string; updatedAt: 
   )
 }
 
+/** The Thursday switch as it is now, and how many times it changed while the strip was shown. */
+export type WeeklyNow = () => { on: boolean; changes: number }
+
+/**
+ * The first Make turns the Thursday update on only once the playlist exists; a failed Make leaves it off (#237).
+ * Read when the Make succeeds: a switch the person turned during the send is theirs, so it is left as they set it.
+ */
+export async function pressMake({ url, weekly, setWeekly, onSend }: { url: string | null; weekly: WeeklyNow; setWeekly: (next: boolean) => void; onSend: () => Promise<boolean> }) {
+  const before = weekly()
+  if (!(await onSend()) || url || before.on) return
+  const now = weekly()
+  if (!now.on && now.changes === before.changes) setWeekly(true)
+}
+
 /**
  * Top of the Feed, only while there is something to do: make the playlist, update it when the Feed
  * has new artists, or open it. Open stays, across visits, until it has been pressed once after each
  * update. Making it the first time also turns the Thursday
- * update on, so the link keeps up (Settings turns it off).
+ * update on once it is made, so the link keeps up (Settings turns it off).
  */
 export function PlaylistStrip({ url, updatedAt, weekly, setWeekly, sending, changed, justUpdated, onSend, waiting }: Omit<PlaylistControls, "send"> & {
-  onSend: () => void
+  onSend: () => Promise<boolean>
   /** A new batch is on its way: an update now would miss it. */
   waiting: boolean
 }) {
   // The button turns into a link when the playlist is ready: keep the keyboard focus on it.
   const link = useRef<HTMLAnchorElement>(null)
   const clicked = useRef(false)
+  const weeklyNow = useRef({ on: weekly, changes: 0 })
+  useEffect(() => {
+    if (weeklyNow.current.on !== weekly) weeklyNow.current = { on: weekly, changes: weeklyNow.current.changes + 1 }
+  }, [weekly])
   useEffect(() => {
     if (justUpdated && clicked.current && document.activeElement === document.body) link.current?.focus()
   }, [justUpdated, changed, sending])
@@ -35,8 +53,7 @@ export function PlaylistStrip({ url, updatedAt, weekly, setWeekly, sending, chan
   function run() {
     if (sending || waiting) return
     clicked.current = true
-    if (!url && !weekly) setWeekly(true)
-    onSend()
+    void pressMake({ url, weekly: () => weeklyNow.current, setWeekly, onSend })
   }
   return (
     <div className="ev-plist">

@@ -4,6 +4,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { X, Bookmark, Share2 } from "lucide-react"
 import { toast } from "sonner"
+import { plural } from "@/lib/plural"
 import { hexToRgba } from "@/lib/color-utils"
 import { artworkAt } from "@/lib/feed/artwork"
 import { resolveArtistColor } from "@/lib/color-utils"
@@ -48,7 +49,7 @@ export function SavedClient({ artists, musicPlatform }: SavedClientProps) {
     <div>
       <div className="page-head">
         <h1>Saved</h1>
-        <span className="sub">{visible.length} artists</span>
+        <span className="sub">{plural(visible.length, "artist")}</span>
       </div>
 
       {visible.length === 0 ? (

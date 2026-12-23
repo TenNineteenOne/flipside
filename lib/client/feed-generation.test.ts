@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from "vitest"
+import { createSettingsWriter } from "./settings-writer"
 import {
   classifyGenerate,
   createFeedGeneration,
+  SAVED_WAIT_MS,
   loaderAction,
   pollRecsUntilReady,
   postGenerate,
@@ -102,6 +104,47 @@ describe("#175 F13 pollRecsUntilReady", () => {
 })
 
 describe("createFeedGeneration.requestMore", () => {
+  it("waits for a settings save on its way before it asks for the build (#318)", async () => {
+    let land!: () => void
+    const landed = new Promise<void>((r) => { land = r })
+    const writer = createSettingsWriter()
+    void writer.set("selectedGenres", ["jazz"], () => landed)
+    await new Promise((r) => setTimeout(r, 0)) // the save is sent a moment after set()
+    const fetchImpl = vi.fn(async () => res(200, { count: 1 }))
+    const run = createFeedGeneration({ fetchImpl, toast: makeToast() }).requestMore({ replace: true })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(fetchImpl).not.toHaveBeenCalled()
+    land()
+    await run
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it("waits only for saves a build reads, and at most SAVED_WAIT_MS (#318)", async () => {
+    vi.useFakeTimers()
+    let land!: () => void
+    const hung = new Promise<void>((r) => { land = r })
+    try {
+      const writer = createSettingsWriter()
+      void writer.set("weeklyPlaylist", true, () => hung) // never lands, and no build reads it
+      await vi.advanceTimersByTimeAsync(0)
+      const fetchImpl = vi.fn(async () => res(200, { count: 1 }))
+      await createFeedGeneration({ fetchImpl, toast: makeToast() }).requestMore({})
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      void writer.set("fameLevel", 1, () => hung) // a build reads it, but it hangs
+      await vi.advanceTimersByTimeAsync(0)
+      const run = createFeedGeneration({ fetchImpl, toast: makeToast() }).requestMore({})
+      await vi.advanceTimersByTimeAsync(SAVED_WAIT_MS - 1)
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      await run
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+    } finally {
+      land() // the saves are tracked page-wide: the next tests start with none on its way
+      vi.useRealTimers()
+      await hung
+    }
+  })
+
   it("guards re-entry synchronously and flips generating", async () => {
     let resolve: (r: Response) => void = () => {}
     const fetchImpl = vi.fn(() => new Promise<Response>((r) => { resolve = r }))
