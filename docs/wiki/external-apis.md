@@ -32,8 +32,9 @@ UPDATE; the 23505 conflict fallback does the same), so rows that held the old pe
 correct themselves on the next sync and two sources never lower each other. An artist with no
 count (stats.fm `streams: null`, seen on accounts without imported history) is stored as 1
 and never raised by re-reading the list: both sources send their whole list on every pull (#348). When the resolver merges a name-only row into an existing
-artist row it keeps the higher count (it used to add them). Id/name lists go out 200 per
-request (#222).
+artist row it keeps the higher count (it used to add them), with the same guarded UPDATE, so a
+raise another sync lands meanwhile is kept. Id/name lists go out at most 200 per request, fewer
+when long names would pass the URL limit (`lib/supabase/list-read.ts`, #222).
 
 > Last.fm **artist images are dead** (placeholder star since years ago; confirmed still
 > true 2026) and its license excludes images — images come from Spotify today.
