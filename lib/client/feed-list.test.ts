@@ -350,6 +350,27 @@ describe("the poller", () => {
     expect(f.fetchImpl).toHaveBeenCalledTimes(3)
   })
 
+  it("a remount (StrictMode: start, stop, start) drops the first run's poll in flight, and polling goes on", async () => {
+    const f = feed(["a1"], [], [["b"]], { filling: true })
+    let release!: () => void
+    f.fetchImpl.mockImplementationOnce(() => new Promise<Response>((r) => { release = () => r(new Response(JSON.stringify({ recommendations: [card("x")] }))) }))
+    await f.ticks(1)
+    f.list.stop()
+    f.list.start()
+    release()
+    await f.ticks(1)
+    expect(f.shown()).toBe("a1,b")
+  })
+
+  it("a card rated during a wait stays when the new batch takes the unrated cards' place", async () => {
+    const rated = ["r1"]
+    const f = feed(["r1", "o1", "o2"], rated, [[], ["n1"]])
+    await f.run(READY)
+    rated.push("o1")
+    await f.ticks(1)
+    expect(f.shown()).toBe("r1,o1,n1")
+  })
+
   it("a poll still in flight when the Feed unmounts never appends", async () => {
     const f = feed([], [], [["a"]], { filling: true })
     let release!: () => void
