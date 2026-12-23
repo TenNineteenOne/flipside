@@ -182,17 +182,24 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
       update(patch: Partial<ListenedRow>) {
         return {
           eq(_col: string, id: string) {
-            const target = listened.find((r) => r.id === id)
-            if (!target) return Promise.resolve({ error: null })
-            // Simulate the (user_id, artist_id) partial-unique constraint.
-            if (patch.artist_id != null) {
-              const clash = listened.find(
-                (r) => r.id !== id && r.user_id === target.user_id && r.artist_id === patch.artist_id
-              )
-              if (clash) return Promise.resolve({ error: { code: "23505", message: "duplicate" } })
+            const apply = (when: (r: ListenedRow) => boolean) => {
+              const target = listened.find((r) => r.id === id)
+              if (!target || !when(target)) return { error: null }
+              // Simulate the (user_id, artist_id) partial-unique constraint.
+              if (patch.artist_id != null) {
+                const clash = listened.find(
+                  (r) => r.id !== id && r.user_id === target.user_id && r.artist_id === patch.artist_id
+                )
+                if (clash) return { error: { code: "23505", message: "duplicate" } }
+              }
+              Object.assign(target, patch)
+              return { error: null }
             }
-            Object.assign(target, patch)
-            return Promise.resolve({ error: null })
+            // Lazy, as a PostgREST builder is: `.lt()` may still narrow the update.
+            const run = (when: (r: ListenedRow) => boolean) => ({
+              then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve().then(() => apply(when)).then(res, rej),
+            })
+            return { ...run(() => true), lt: (col: "play_count", v: number) => run((r) => r[col] < v) }
           },
         }
       },
@@ -489,7 +496,7 @@ describe("resolveUnresolvedArtistIds — #175 F5/F23 failure paths", () => {
       if (table === "listened_artists") {
         const origUpdate = t.update.bind(t)
         t.update = (patch: Partial<ListenedRow>) =>
-          patch.play_count != null
+          patch.last_seen_at != null
             ? { eq: () => Promise.resolve({ error: { code: "XX000", message: "merge failed" } }) }
             : origUpdate(patch)
       }
