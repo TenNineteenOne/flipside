@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest"
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
-import { HistoryClient } from "./history-client"
+import { HistoryClient, withoutVerdict } from "./history-client"
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
@@ -41,6 +41,14 @@ describe("#175 F12 history hydration", () => {
     expect(empty).toContain("Load more")
     const some = renderToString(createElement(HistoryClient, { history: [entry("a", new Date().toISOString())], hasMore: true }))
     expect(some).toMatch(/1<!-- -->\+/)
+  })
+})
+
+describe("Return to feed, the verdict gone but the dismiss failed", () => {
+  it("relabels the row as the server holds it: Dismissed when skip_at lies under the verdict, else Unrated", () => {
+    expect(withoutVerdict({ signal: "thumbs_up", dismissed: true }).signal).toBe("dismissed")
+    expect(withoutVerdict({ signal: "thumbs_down", dismissed: false }).signal).toBe("skip")
+    expect(withoutVerdict({ signal: "thumbs_up" }).signal).toBe("skip")
   })
 })
 

@@ -76,11 +76,12 @@ export interface ArtistSignals {
   /**
    * History's "Return to feed" for a row showing `row`: DELETE the feedback when the row has one (unconditional:
    * whatever verdict is there goes), then DELETE dismiss (clears skip_at + seen_at). Not optimistic: the verdict
-   * clears only once the server confirms (History keeps the row until then). "returned": the artist is a Feed card again. "unrated": the
-   * verdict went but the dismiss failed, so the server holds an Unrated row (seen, no verdict); a retry as "skip"
-   * sends only the dismiss. "failed": nothing changed. Failures toast undoFailed.
+   * clears only once the server confirms (History keeps the row until then). "returned": the artist is a Feed card
+   * again. "verdict gone": the verdict went but the dismiss failed, so the row is what lay under the verdict (Unrated,
+   * or Dismissed when skip_at is set) and a retry as that sends only the dismiss. "failed": nothing changed.
+   * Failures toast undoFailed.
    */
-  returnToFeed(artistId: string, row: HistorySignal): Promise<"returned" | "unrated" | "failed">
+  returnToFeed(artistId: string, row: HistorySignal): Promise<"returned" | "verdict gone" | "failed">
   /**
    * The feed's Undo: put the artist back to `previous` (a signal, or undefined
    * = undecided). Optimistic and serialized like `setSignal`, so a later tap
@@ -330,7 +331,7 @@ export function createArtistSignals({
       const rated = hasFeedbackRow(row)
       if (rated && !(await removeSignal(artistId))) return "failed"
       if (await dismiss(artistId)) return "returned"
-      return rated ? "unrated" : "failed"
+      return rated ? "verdict gone" : "failed"
     },
   }
 }

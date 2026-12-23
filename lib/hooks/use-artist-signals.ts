@@ -23,7 +23,7 @@ export interface UseArtistSignalsResult {
   restore: ArtistSignals["restore"]
   /** Optimistic; a save is ordered after the artist's verdict requests by the controller. */
   toggleSave: ArtistSignals["toggleSave"]
-  /** History's Return to feed (not optimistic); "unrated" when only the verdict went. */
+  /** History's Return to feed (not optimistic); "verdict gone" when only the verdict went. */
   returnToFeed: ArtistSignals["returnToFeed"]
 }
 

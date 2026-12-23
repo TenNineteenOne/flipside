@@ -139,7 +139,7 @@ describe("feedback: confirmed ops (History undo/unblock)", () => {
     calls[0].resolve(true) // DELETE /api/feedback/a
     await flush()
     calls[1].resolve(false) // DELETE /api/dismiss/a
-    expect(await first).toBe("unrated")
+    expect(await first).toBe("verdict gone")
     expect(toast.error).toHaveBeenCalledWith("Couldn't undo. Try again.")
     const retry = c.returnToFeed("a", "skip")
     await flush()

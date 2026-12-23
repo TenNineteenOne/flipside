@@ -25,8 +25,16 @@ interface HistoryEntry {
   artist_color?: string | null
   seen_at: string
   signal: HistorySignal
+  /** skip_at is set, also under a Like/Pass (lib/history/query.ts). */
+  dismissed?: boolean
   bookmarked: boolean
 }
+
+/** A row whose verdict went but whose dismiss didn't: what the server holds now (as a reload shows it). */
+export const withoutVerdict = <E extends Pick<HistoryEntry, "signal" | "dismissed">>(h: E): E => ({
+  ...h,
+  signal: h.dismissed ? "dismissed" : "skip",
+})
 
 type FilterTab = "all" | "thumbs_up" | "thumbs_down" | "skip" | "dismissed" | "bookmarked"
 
@@ -181,10 +189,10 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
         changed.current = true
         fetchedCountRef.current = Math.max(0, fetchedCountRef.current - 1)
         setHistory((prev) => prev.filter((h) => h.artist_id !== artistId))
-      } else if (outcome === "unrated") {
-        // The verdict went, the dismiss didn't: the row is Unrated now (as a reload shows it), and a retry sends only the dismiss.
+      } else if (outcome === "verdict gone") {
+        // The dismiss failed: the row shows what the server holds, and a retry sends only the dismiss.
         changed.current = true
-        setHistory((prev) => prev.map((h) => (h.artist_id === artistId ? { ...h, signal: "skip" } : h)))
+        setHistory((prev) => prev.map((h) => (h.artist_id === artistId ? withoutVerdict(h) : h)))
       }
     } finally {
       setUndoingIds((prev) => {
