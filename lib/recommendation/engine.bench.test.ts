@@ -4,8 +4,11 @@
  * lastfm_cache store (30 ms); in-memory Supabase with 30 ms per query; iTunes 600 ms (both as measured 2026-12-18)
  * behind a 5-wide / 50 ms gate. Counts live calls + DB round trips to tier-1
  * return and after the background settles.
+ *
+ * The last test ("request guard", #328) always runs: the same cold build on a virtual clock, with ceilings on
+ * request counts and on when each kind of request first starts, so a build that only gets slower fails too.
  */
-import { describe, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { createFakeSupabase, type Tables } from "./__fixtures__/fake-supabase"
 import { LASTFM_GATE } from "@/lib/lastfm/live"
 import { createOutbound } from "@/lib/outbound-call"
@@ -18,6 +21,7 @@ const h = vi.hoisted(() => ({
   fake: { client: null as any, tables: {} as Record<string, any[]>, queries: [] as unknown[] },
   lfm: {} as Record<string, number>,
   cacheReads: 0,
+  log: [] as Array<[number, string]>,
   cacheWrites: 0,
   itunes: 0,
   store: new Map<string, { payload: unknown; fetched_at: string }>(),
@@ -70,6 +74,7 @@ vi.mock("@/lib/lastfm", async (importOriginal) => {
       const u = new URL(String(input))
       const m = u.searchParams.get("method")!
       h.lfm[m] = (h.lfm[m] ?? 0) + 1
+      h.log.push([Date.now(), `lfm:${m}`])
       await wait(160)
       return new Response(JSON.stringify(body(u)))
     },
@@ -92,6 +97,7 @@ vi.mock("@/lib/music-provider/itunes", () => ({
   searchTracksByArtist: (name: string): Promise<Track[] | null> =>
     h.itunesLimiter.run(async () => {
       h.itunes++
+      h.log.push([Date.now(), "itunes"])
       await new Promise((r) => setTimeout(r, 600))
       let x = 2166136261
       for (let i = 0; i < name.length; i++) x = Math.imul(x ^ name.charCodeAt(i), 16777619)
@@ -115,6 +121,7 @@ function seedDb(tables: Tables) {
   const from = f.client.from
   f.client.from = (t: string) => {
     const q = from(t)
+    h.log.push([Date.now(), `db:${t}`])
     const then = q.then
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     q.then = (res: any, rej: any) => sleep(DB_MS).then(() => then.call(q, res, rej))
@@ -170,4 +177,73 @@ describe.skipIf(!process.env.BENCH)("engine cost bench", () => {
     // Thin signal: 70% of the similar pool already heard, so the pick is short and backfills.
     await scenario("short-cold", true, { listened_artists: listened.filter((_, n) => n % 10 < 7) })
   }, 120_000)
+})
+
+/**
+ * Request guard (#328): the same cold build on a virtual clock, so every timing is exact and nothing flakes.
+ * It writes down when each outside request starts and pins what a slower or reordered build would change.
+ */
+async function virtualBuild(tables: Tables = {}) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+  try {
+    h.store.clear(); seedDb(tables)
+    h.fake.queries.length = 0
+    h.lfm = {}; h.cacheReads = 0; h.cacheWrites = 0; h.itunes = 0; h.log.length = 0
+    h.limiter = createOutbound(LASTFM_GATE)
+    h.itunesLimiter = createOutbound({ maxConcurrency: 5, minIntervalMs: 50, looseSpacing: true })
+    let seed = 42
+    vi.spyOn(Math, "random").mockImplementation(() => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31))
+    const t0 = Date.now()
+    const drive = async <T,>(p: Promise<T>) => {
+      let done = false
+      void p.finally(() => { done = true })
+      while (!done) await vi.advanceTimersByTimeAsync(5)
+      return p
+    }
+    const r = await drive(buildRecommendations({ userId: "u1", playThreshold: 5, popularityCurve: 0.95 }))
+    const tier1Ms = Date.now() - t0
+    const atReturn = snap()
+    const logAtReturn = h.log.length
+    await drive(r.finish())
+    await vi.advanceTimersByTimeAsync(5000)
+    return { tier1Ms, atReturn, total: snap(), log: h.log.map(([t, e]) => [t - t0, e] as const), logAtReturn }
+  } finally {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  }
+}
+
+// Measured on main 019150c with the fakes above. Every number is a ceiling: a build that asks for more, or later, fails.
+// When a change on purpose makes a build cheaper or faster, lower the ceiling; when it must cost more, raise it and say why in the commit.
+const CEILING = {
+  tier1Ms: 3250,
+  // When each kind of request first starts (ms on the virtual clock).
+  firstStartMs: { "db:feedback": 0, "db:saves": 0, "db:listened_artists": 0, "lfm:tag.gettopartists": 60, "lfm:artist.getSimilar": 250, "lfm:artist.getInfo": 980, itunes: 2540 },
+  atReturn: { lfmLive: 185, lfmCacheReads: 9, lfmCacheWrites: 181, dbQueries: 251, itunes: 5, byMethod: { "tag.gettopartists": 21, "artist.getSimilar": 40, "artist.getInfo": 124 } },
+  total: { lfmLive: 365, lfmCacheReads: 12, lfmCacheWrites: 365, dbQueries: 635, itunes: 44, byMethod: { "tag.gettopartists": 21, "artist.getSimilar": 40, "artist.getInfo": 304 } },
+}
+
+describe("engine request guard (#328)", () => {
+  it("a cold build asks the outside services no more often, and no later, than recorded", async () => {
+    const v = await virtualBuild()
+    const first: Record<string, number> = {}
+    for (const [t, e] of v.log) first[e] ??= t
+
+    // Order rules. The hide-list reads (gate, "Less like this") start before any Last.fm call; the far pool (tag lists)
+    // starts before the first run's similar lookups and is not waited for; the first iTunes call comes after the Last.fm ones.
+    const firstLastfm = Math.min(first["lfm:tag.gettopartists"], first["lfm:artist.getSimilar"], first["lfm:artist.getInfo"])
+    for (const t of ["db:feedback", "db:saves", "db:listened_artists", "db:recommendation_cache"]) expect(first[t], t).toBeLessThanOrEqual(firstLastfm)
+    expect(first["lfm:tag.gettopartists"]).toBeLessThanOrEqual(first["lfm:artist.getSimilar"])
+    expect(first.itunes).toBeGreaterThan(firstLastfm)
+
+    // Speed: nothing starts later than it did. A new serial await shifts every later start and the tier-1 time.
+    for (const [k, ms] of Object.entries(CEILING.firstStartMs)) expect(first[k], `first ${k}`).toBeLessThanOrEqual(ms)
+    expect(v.tier1Ms).toBeLessThanOrEqual(CEILING.tier1Ms)
+
+    // Count: every outside request by kind, at tier-1 return and after the background settles.
+    for (const [when, got, max] of [["at return", v.atReturn, CEILING.atReturn], ["after settling", v.total, CEILING.total]] as const) {
+      for (const k of ["lfmLive", "lfmCacheReads", "lfmCacheWrites", "dbQueries", "itunes"] as const) expect(got[k], `${k} ${when}`).toBeLessThanOrEqual(max[k])
+      for (const [m, n] of Object.entries(max.byMethod)) expect(got.byMethod[m] ?? 0, `${m} ${when}`).toBeLessThanOrEqual(n)
+    }
+  }, 30_000)
 })
