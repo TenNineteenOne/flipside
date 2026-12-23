@@ -61,7 +61,8 @@ function useSwipe(ref: React.RefObject<HTMLElement | null>, onCommit: (dir: 1 | 
         set(0)
         s.timer = window.setTimeout(settle, SNAP_MS)
       }
-      if (dir) onCommit(dir)
+      // The card can be gone by now (a Regenerate, the tablet's next artist): never judge what is not shown.
+      if (dir && el.isConnected) onCommit(dir)
     }
     addEventListener("pointermove", move)
     addEventListener("pointerup", end)
