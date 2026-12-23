@@ -45,6 +45,8 @@ export interface GateRun {
   /** All of them, also past the seed cap. */
   picks: string[]
   favourites: string[]
+  /** Favourites dropped for a pass (`Start.passedFavourites`): hidden as passed under any spelling (T18, #313). */
+  passedFavourites?: string[]
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -110,6 +112,7 @@ export async function loadGate(
     return out
   }
   const thumbsDownNames = namesOf(thumbsDownIds)
+  for (const name of run.passedFavourites ?? []) thumbsDownNames.add(artistNameKey(name))
   const likedNames = namesOf(likedIds)
   const skippedNames = namesOf(skippedIds)
 

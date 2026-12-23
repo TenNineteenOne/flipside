@@ -32,6 +32,8 @@ export interface Start {
   genres: string[]
   /** Name keys of the artists passed on: for `curatedArtists`. */
   passed: ReadonlySet<string>
+  /** Favourites left out of `favourites` for a pass: the gate still hides them under any spelling (T18, #313). */
+  passedFavourites: string[]
   /** The genre tags asked of Last.fm and those that failed: with no `names`, the build verdict reads them (#352). */
   tags: TagTallies
 }
@@ -91,8 +93,8 @@ export async function readStart(
   const allowed = (name: string) => !isPassed(disliked, name)
 
   const sampledLikes = sampleLikes(likedIds, userId)
-  const liked = mergeLiked(userRow?.lastfm_taste as StoredTaste | null, userRow?.statsfm_taste as StoredTaste | null)
-    .filter((a) => allowed(a.name))
+  const everyFavourite = mergeLiked(userRow?.lastfm_taste as StoredTaste | null, userRow?.statsfm_taste as StoredTaste | null)
+  const liked = everyFavourite.filter((a) => allowed(a.name))
   const chosenGenres = (userRow?.selected_genres as string[] | null) ?? []
   const userGenres = fillGenres(chosenGenres, liked, GENRE_SEEDS_PER_BUILD)
   // Five genres per build, sampled so every selected genre gets a turn (#216):
@@ -147,7 +149,8 @@ export async function readStart(
     // Their own artists, old favourites too, before a genre's most famous ones.
     filler: [...sampleHistorySeeds(liked.filter((a) => !history.includes(a.name)), cap), ...genreNames(false), ...curated],
   })
-  return { names, picks: dbSeeds, favourites: liked.map((a) => a.name), genres: userGenres, passed: disliked, tags: { asked: topGenres.length, failed: tagsFailed } }
+  return { names, picks: dbSeeds, favourites: liked.map((a) => a.name), genres: userGenres, passed: disliked,
+    passedFavourites: everyFavourite.filter((a) => !allowed(a.name)).map((a) => a.name), tags: { asked: topGenres.length, failed: tagsFailed } }
 }
 
 /**

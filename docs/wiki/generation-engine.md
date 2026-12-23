@@ -138,7 +138,9 @@ far pool (step 10; always on).
    lead artist (`leadArtistName`, #290; a one-word lead before "&" / "," is not read as a
    credit, so "Earth, Wind & Fire" survives). One rule differs by pool (#313, T16): a joint
    credit led by a starting artist passes among similar artists only. A pick is known by its name
-   key (other spelling, joint credit) in every pool. Cards already queued are not re-checked.
+   key (other spelling, joint credit) in every pool. A favourite left out because a passed artist leads it
+   ("Pa Ss, Guest" for a passed "Pa Ss") is hidden as passed under any spelling, also at few plays (#313, T18).
+   Cards already queued are not re-checked.
    Exclusions start loading before the seed gather: every exclusion read (listened,
    thumbs-down, cooldown seen/skipped, thumbs-up, saves) runs once per build
    (`readTasteSignals`) and is shared by every soften run; the gather reuses the same
