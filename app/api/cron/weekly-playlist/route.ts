@@ -34,13 +34,15 @@ async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: num
   if (!(await new FeedQueue(supabase, userId).load()).filling) return
   // A build that blocks longer than BLOCKING_MS is given up on: the Feed is used as it stands, and the build is stopped
   // (background aborted, confirms flushed) as soon as it returns, so it does not run on beside the next user's.
-  const pending = buildFeed(supabase, { id: userId, fame_level: fameLevel }, "append")
   // Counted from `by` too: the top-up's own load and the claim came first, and the playlist step needs what is left after `by`.
-  const build = await withinBudget(pending, Math.max(0, Math.min(BLOCKING_MS, by - Date.now())))
+  const budget = Math.min(BLOCKING_MS, by - Date.now())
+  if (budget <= 0) throw new Error("top-up skipped: no time left before the playlist step")
+  const pending = buildFeed(supabase, { id: userId, fame_level: fameLevel }, "append")
+  const build = await withinBudget(pending, budget)
   if (!build) {
     // shortcut: tier 1 has no abort, so it runs on until it returns; an abort for it would go through the engine.
     stopWhenBack(pending)
-    throw new Error(`top-up blocked for more than ${BLOCKING_MS / 1000} s`)
+    throw new Error(`top-up blocked for more than ${Math.round(budget / 1000)} s`)
   }
   // No colour pass: it has no time limit of its own, and the nightly job paints what is left.
   await build.finish(by, { colours: false })

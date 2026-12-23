@@ -36,8 +36,11 @@ const finish = vi.fn(async (by?: number, _opts?: { colours?: boolean }) => {
   return { failed: false, fresh: false, cut: false }
 })
 const stop = vi.fn(async () => void order.push("stop"))
+/** Feed builds started. */
+const builds = { n: 0 }
 vi.mock("@/lib/recommendation/refresh-feed", () => ({
   buildFeed: async () => {
+    builds.n++
     if (blocking.hangs) return new Promise(() => {})
     if (blocking.waitMs) await new Promise((r) => setTimeout(r, blocking.waitMs))
     vi.setSystemTime(Date.now() + blocking.ms)
@@ -76,6 +79,7 @@ beforeEach(() => {
   blocking.hangs = false
   playlistMs.value = 0
   loadMs.value = 0
+  builds.n = 0
   failRestamp.on = false
   vi.useFakeTimers({ toFake: ["Date"] })
 })
@@ -139,6 +143,16 @@ describe("GET /api/cron/weekly-playlist", () => {
       await done
       expect(order).toEqual(["assemble"])
       expect(playlistMs.endedAt - t0).toBeLessThanOrEqual(300_000) // the clock runs on past it only for the fake timers' sake
+    })
+
+    it("a top-up load that eats the whole budget starts no build: the Feed as it stands goes to the playlist", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {})
+      spent.ms = 119_000
+      loadMs.value = 95_000 // the top-up's own load runs past the top-up's deadline (210 s)
+      await call()
+      expect(builds.n).toBe(0)
+      expect(order).toEqual(["assemble"])
+      expect(String(error.mock.calls.at(-1))).toContain("no time left")
     })
 
     it("a user whose turn would begin after that moment is not started", async () => {
