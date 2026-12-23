@@ -7,7 +7,8 @@
  * count: a uuid costs 39 bytes, a Cyrillic or CJK name up to 18 per character (#349, #352, defect 4 of review 3).
  *
  * Every value but a plain one (letters, digits, `_ . * -`) is quoted, with `"` and `\` escaped: postgrest-js `.in()` quotes only a value holding `,` `(` `)` and
- * escapes nothing, so an artist name with a quote or backslash broke the read (#352).
+ * escapes nothing, so an artist name with a quote or backslash broke the read (#352). PostgREST reads a plain value as
+ * text, `null`, `true` and `1999` included (list-read.check.ts).
  */
 
 /** Bytes of form-encoded values one request may carry: 200 uuids and some room. The rest of the URL and the headers fit in what is left of 16 KB. */
