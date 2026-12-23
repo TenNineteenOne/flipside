@@ -33,14 +33,17 @@ export interface SettingsWriter {
   flushNow(): void
 }
 
-/** Saves on their way to the server, from every writer on the page. */
+/** The settings a Feed build reads (genres, How famous?, seed artists). Not the platform, the Thursday switch or a username. */
+const forBuild = (key: string) => key === "selectedGenres" || key === "fameLevel" || key.startsWith(SEED_KEY)
+/** Saves of `forBuild` settings on their way to the server, from every writer on the page. */
 const inFlight = new Set<Promise<unknown>>()
-function track<T>(save: Promise<T>): Promise<T> {
+function track<T>(key: string, save: Promise<T>): Promise<T> {
+  if (!forBuild(key)) return save
   const done = save.then(() => {}, () => {}).finally(() => inFlight.delete(done))
   inFlight.add(done)
   return save
 }
-/** Resolves once every save sent so far has finished (either way); null when none is on its way, so a caller with nothing to wait for stays synchronous. A Feed build that follows a genre pick waits on it (#318). */
+/** Resolves once every build-setting save sent so far has finished (either way); null when none is on its way, so a caller with nothing to wait for stays synchronous. A Feed build that follows a genre pick waits on it (#318). */
 export const settingsSaved = (): Promise<unknown> | null => (inFlight.size ? Promise.all([...inFlight]) : null)
 
 /** `direct`: the save was already sent (the page is closing); the queue waits for its outcome instead of sending it again. */
@@ -72,7 +75,7 @@ export function createSettingsWriter(initial: Iterable<[string, unknown]> = []):
       const ok = await store.optimistic(key, value, async () => {
         const g = await gate
         if (!g.send) return REPLACED // replaced while waiting: nothing sent, nothing confirmed or rolled back
-        await (g.direct ?? track(send(g.keepalive))).catch((e: unknown) => { error = e; throw e })
+        await (g.direct ?? track(key, send(g.keepalive))).catch((e: unknown) => { error = e; throw e })
       })
       return ok === REPLACED ? undefined : { ok, newest: latest.get(key) === id, ...(ok ? {} : { error }) }
     },
@@ -81,7 +84,7 @@ export function createSettingsWriter(initial: Iterable<[string, unknown]> = []):
       for (const [key, w] of [...waiting]) {
         waiting.delete(key)
         clearTimeout(w.timer)
-        const direct = track(w.send(true))
+        const direct = track(key, w.send(true))
         direct.catch(() => {}) // its outcome is read by the queue, which may not have reached it yet
         w.open({ send: true, keepalive: true, direct })
       }

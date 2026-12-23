@@ -10,8 +10,11 @@
  */
 
 import { settingsSaved } from "@/lib/client/settings-writer"
+import { withinBudget } from "@/lib/within-budget"
 
 export const GENERATE_URL = "/api/recommendations/generate"
+/** The longest a build waits for a settings save on its way (#318). */
+export const SAVED_WAIT_MS = 5_000
 
 /** What the Feed says when a generate run found nothing new. */
 export const NO_NEW_ARTISTS = "No new artists found. Try adding genres or artists in Settings."
@@ -235,7 +238,7 @@ export function createFeedGeneration({
       if (id === null) return null
       try {
         const wait = saved()
-        if (wait) await wait
+        if (wait) await withinBudget(wait, SAVED_WAIT_MS) // a save that hangs must not hold the build up for good
         const url = replace ? `${GENERATE_URL}?replace=true` : GENERATE_URL
         let r = await postGenerate(fetchImpl, url)
         const deadline = now() + REGEN_RETRY_FOR_MS
