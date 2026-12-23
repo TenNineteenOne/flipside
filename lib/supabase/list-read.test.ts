@@ -61,12 +61,23 @@ describe("readIn", () => {
     expect([failing.data.length, failing.error]).toEqual([200, { message: "boom" }])
   })
 
-  it("a chunk at the 1000-row cap is a failure, and its rows are left out", async () => {
-    const full = Array.from({ length: 1000 }, (_, i) => ({ id: `r${i}` }))
-    let n = 0
-    const query = () => ({ filter: async () => ({ data: ++n === 1 ? full : [{ id: "ok" }], error: null }) })
-    const out = await readIn<{ id: string }>(query, "id", Array.from({ length: 201 }, (_, i) => `v${i}`))
-    expect(out).toEqual({ data: [{ id: "ok" }], error: { message: "in read hit the 1000-row cap" } })
+  it("a chunk at the 1000-row cap is read again in halves; only one value at the cap is a failure", async () => {
+    // Each value has 6 rows (up to 16 artists rows share a name), cut at the cap as PostgREST does.
+    const lists: number[] = []
+    const query = () => ({
+      filter: async (_c: string, _o: "in", list: string) => {
+        const values = parsePostgrestList(list)!
+        lists.push(values.length)
+        const rows = values.flatMap((v) => Array.from({ length: v === "huge" ? 1000 : 6 }, (_, i) => ({ id: `${v}/${i}` })))
+        return { data: rows.slice(0, 1000), error: null }
+      },
+    })
+    const values = Array.from({ length: 200 }, (_, i) => `v${i}`)
+    const out = await readIn<{ id: string }>(query, "id", values)
+    expect([out.data.length, out.error]).toEqual([1200, null])
+    expect(lists).toEqual([200, 100, 100])
+    const capped = await readIn<{ id: string }>(query, "id", ["huge", "v1"])
+    expect(capped).toEqual({ data: Array.from({ length: 6 }, (_, i) => ({ id: `v1/${i}` })), error: { message: "in read hit the 1000-row cap" } })
   })
 
   it("at most 4 chunks are in flight at once", async () => {

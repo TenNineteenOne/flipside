@@ -170,22 +170,24 @@ describe("ensure by Spotify id", () => {
 })
 
 describe("batchRead", () => {
-  it("a chunk cut at PostgREST's 1000-row cap is a failed read: a name cut to one row is not taken as settled", async () => {
+  it("a chunk cut at PostgREST's 1000-row cap is read again in halves: a name cut to one row is not taken as settled", async () => {
     const w = await world()
-    // Inserted in name order: 60 names x 16 rows + one x 15 (975), then 50 names x 2. The cap keeps 25 pair rows,
-    // so the 13th pair name comes back with one of its two rows.
+    // Inserted in name order: 60 names x 16 rows + one x 15 (975), then 50 names x 2 and one single. Read whole, the
+    // cap keeps 25 pair rows, so the 13th pair name would come back with one of its two rows.
     const heavy = Array.from({ length: 61 }, (_, i) => `a${String(i).padStart(2, "0")}`)
     const pairs = Array.from({ length: 50 }, (_, i) => `z${String(i).padStart(2, "0")}`)
     const rows = [
       ...heavy.flatMap((k, i) => Array.from({ length: i === 60 ? 15 : 16 }, () => k)),
       ...pairs.flatMap((k) => [k, k]),
+      "zz-solo",
     ].map((k) => ({ name: w.name(k), name_lower: w.name(k).toLowerCase() }))
     for (let i = 0; i < rows.length; i += 500) {
       const { error } = await admin.from("artists").insert(rows.slice(i, i + 500))
       if (error) throw new Error(error.message)
     }
-    const out = await doorway().batchRead([...heavy, ...pairs].map(w.name))
-    expect([...out.keys()]).toEqual([])
+    const out = await doorway().batchRead([...heavy, ...pairs, "zz-solo"].map(w.name))
+    // Every other name has two rows or more: ambiguous, so looked up.
+    expect([...out.keys()]).toEqual([w.name("zz-solo").toLowerCase()])
   })
 
   it("answers an empty map on a read error", async () => {
