@@ -52,11 +52,18 @@ vi.mock("@/lib/recommendation/refresh-feed", () => ({
 const loadMs = { value: 0 }
 const feed = { filling: true, cards: Array.from({ length: 20 }), ids: [], unrated: [] }
 const loads = { n: 0 }
+/** Cards of each load in turn, when set (then the last repeats). */
+const cardsPerLoad: number[] = []
 vi.mock("@/lib/feed-queue", () => ({
   MIN_FRESH_CARDS: 5,
   FeedQueue: class {
     static changedSince = async () => new Set(["u1"])
-    load = async () => (loads.n++, vi.setSystemTime(Date.now() + loadMs.value), feed)
+    load = async () => {
+      loads.n++
+      vi.setSystemTime(Date.now() + loadMs.value)
+      const n = cardsPerLoad.length ? cardsPerLoad[Math.min(loads.n, cardsPerLoad.length) - 1] : undefined
+      return n === undefined ? feed : { ...feed, cards: Array.from({ length: n }) }
+    }
   },
 }))
 
@@ -82,6 +89,7 @@ beforeEach(() => {
   loadMs.value = 0
   builds.n = 0
   loads.n = 0
+  cardsPerLoad.length = 0
   feed.filling = true
   failRestamp.on = false
   vi.useFakeTimers({ toFake: ["Date"] })
@@ -93,6 +101,14 @@ describe("GET /api/cron/weekly-playlist", () => {
     feed.filling = false
     await call()
     expect([loads.n, builds.n, order]).toEqual([1, 0, ["assemble"]])
+  })
+
+  it("a Feed read with too few cards (a preview cache read only in part) is read again before the playlist", async () => {
+    feed.filling = false
+    cardsPerLoad.push(2, 20)
+    const res = await call()
+    expect([loads.n, builds.n, order]).toEqual([2, 0, ["assemble"]])
+    expect(await res.json()).toMatchObject({ updated: 1 })
   })
 
   it("stops the Feed top-up by a deadline inside maxDuration, not never", async () => {

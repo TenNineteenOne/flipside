@@ -104,6 +104,8 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
     } catch (err) {
       console.error(`[weekly-playlist] top-up failed err="${err instanceof Error ? err.message : err}"`) // use the cards there are
     }
+    // Read again when few cards came back: the top-up's read may have reached the preview cache only in part.
+    if (feed && feed.cards.length < MIN_FRESH_CARDS) feed = null
     // A nearly empty Feed (an outage) must not gut a good playlist: leave it, tomorrow's run tries again.
     feed ??= await new FeedQueue(supabase, user.id).load().catch(() => null)
     if (!feed || (user.flipside_playlist_id && feed.cards.length < MIN_FRESH_CARDS)) {
