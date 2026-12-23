@@ -263,12 +263,14 @@ triage buttons, track chips, Play preview, the landing's primary buttons) a 1px 
   stage, also an `ev-page` container, keeps the card upright at any width. Under 480px of viewport
   height the challenge line is hidden.
   Programmatic scrolls measure offsets from the scroller (`el.offsetTop - root.offsetTop`).
-  Swipe (framer-motion `drag="x"`, direction lock, `touch-action: pan-y pinch-zoom` set in CSS over
-  framer's inline `pan-y`; a `pointercancel` / `touchcancel` never commits): past 96px, or a flick
+  Swipe (`useSwipe` in `snap-card.tsx`: pointer events, no animation library; the card follows once the
+  gesture passes 10px sideways, 10px down first leaves it to the page; `touch-action: pan-y pinch-zoom`;
+  a `pointercancel` / `touchcancel` never commits; speed over the last 100ms up to the release, `release`): past 96px, or a flick
   past 40px over 500px/s, unless released with a flick back over 500px/s (`swipeDirection`,
   `lib/feed/swipe.ts`), right = `thumbs_up`, left =
   `thumbs_down` via `judge(…, { toggle: false, advance: true })`; the card springs back to rest in
-  place (`dragSnapToOrigin`) while the scroller moves on, and ignores drags until at rest. Violet /
+  place (a CSS transition of `--ev-x` on framer-motion's old spring curve, 900ms) while the scroller moves on,
+  and ignores drags until at rest. Violet /
   dark labels fade in from 24 to 96px. Decided cards show a "Liked" badge, or dimmed artwork with a
   "Less like this" / "Dismissed" badge, at the artwork's top left (icon only on artwork under
   120px tall). Reduced motion: no rotation or spring, instant scroll.

@@ -165,7 +165,7 @@ class F(P):
             p.mouse.down()
             for i in range(1, 9):
                 p.mouse.move(x + dx * i / 8, y)
-        # framer starts the drag 3 px in, so the card trails the finger a little
+        # the card starts to follow 10 px in (direction lock), and may trail the finger a frame
         self.until(shift, lambda v: not isinstance(v, str) and v * dx > 0 and abs(dx) * 0.5 < abs(v) < abs(dx) + 1, f"{artist}'s card follows the finger ({dx} px)")
         t0 = p.evaluate("() => performance.now()")
         if touch:
@@ -355,6 +355,16 @@ def feed_phone():
         r.toast("Less like The Kinks")
         # The decision itself leaves another artist's clip alone (tablet, desktop); here the scroll it causes hands over.
         r.playing("The National", what="a rating moves playback on even when another artist's clip was playing")
+
+        # A short window: the artwork is the play button. A mouse drag that starts on it is not a tap.
+        p.set_viewport_size({"width": PHONE[0], "height": 480})
+        r.until(lambda: r.card("The National").locator(".ev-m-play").is_visible(), True, "short page: the artwork is a play button")
+        see("The National")
+        r.drag("The National", 30, touch=False)
+        r.at_rest("The National")
+        r.playing("The National", what="a mouse drag that starts on the artwork's play button leaves playback alone")
+        p.set_viewport_size({"width": PHONE[0], "height": PHONE[1]})
+        see("The National")
 
         # The end page, with artists still unrated. The bar comes on the way there and goes on the way back.
         r.ready()

@@ -7,7 +7,7 @@ const isProd = process.env.NODE_ENV === "production";
 // (frame-ancestors), form-hijack (form-action), <base> injection (base-uri),
 // plugins (object-src), and external script/style injection (default/script/
 // style-src). Scripts/styles keep 'unsafe-inline' because the App Router
-// injects inline hydration scripts and framer-motion applies inline styles; a
+// injects inline hydration scripts and React writes inline style attributes; a
 // strict (nonce) policy would force all-dynamic rendering. There is no inline-
 // script XSS vector in the app today, so this is the right trade.
 //   - img-src / media-src allow the Spotify + Apple CDNs (artist art + audio
@@ -63,7 +63,7 @@ const nextConfig: NextConfig = {
     ],
   },
   experimental: {
-    optimizePackageImports: ["lucide-react", "framer-motion", "sonner"],
+    optimizePackageImports: ["lucide-react", "sonner"],
   },
   // Explore was folded into Feed (#205). `:path*` also matches bare /explore.
   // Temporary (307), not permanent: browsers cache a 308, which would outlive a rollback.
