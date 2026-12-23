@@ -1,7 +1,8 @@
 /** The stats.fm history adapter, through its interface with a fake fetch: no network. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetCalls, snapshotCalls } from "@/lib/metrics/api-call-counter"
-import { fetchStatsFmPlays } from "./statsfm"
+import { createOutbound } from "@/lib/outbound-call"
+import { fetchStatsFmPlays, STATSFM_GATE } from "./statsfm"
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 const item = (name: string, streams: number) => ({ streams, artist: { name, genres: ["jazz"] } })
@@ -47,5 +48,26 @@ describe("fetchStatsFmPlays", () => {
     ])
     expect(urls).toHaveLength(4)
     expect(gated).toBe(4)
+  })
+})
+
+describe("the stats.fm gate", () => {
+  it("lets three cold pulls at once through without a wait (18 in flight, 75 calls); call 81 waits", async () => {
+    let clock = 0
+    const sleep = vi.fn(async (ms: number) => { clock += ms })
+    const gate = createOutbound({ ...STATSFM_GATE, now: () => clock, sleep })
+    let inFlight = 0
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    const calls = Array.from({ length: 75 }, () => gate.run(async () => { inFlight++; await held }))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(inFlight).toBe(18)
+    release()
+    await Promise.all(calls)
+    expect(sleep).not.toHaveBeenCalled()
+    for (let i = 0; i < 5; i++) await gate.run(async () => {})
+    expect(sleep).not.toHaveBeenCalled()
+    await gate.run(async () => {}) // the 81st: the burst is spent
+    expect(sleep).toHaveBeenCalled()
   })
 })

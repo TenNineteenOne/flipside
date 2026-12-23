@@ -1,6 +1,6 @@
 import { PAGE_SIZE, knownArtistPages } from "@/lib/history/pages"
 import { incStatsfm } from "@/lib/metrics/api-call-counter"
-import { createOutbound, type Gate } from "@/lib/outbound-call"
+import { createOutbound, type Gate, type OutboundOptions } from "@/lib/outbound-call"
 import { RecentPlaysError, SourceError } from "@/lib/history/source-status"
 import type { SourcePlays } from "@/lib/history/taste"
 
@@ -17,10 +17,12 @@ const YEAR_MS = 365 * 86_400_000
 
 /**
  * stats.fm publishes no rate limit. One pull fires at most 6 requests at once (a batch of 4 lifetime pages beside the
- * two windows' second tries) and about 25 in all (21 pages + 4), so this gate never slows one pull; it bounds many
- * pulls together to 5 a second. No breaker: a pull already answers a failed read.
+ * two windows' second tries) and about 25 in all (21 pages + 4). Sized so three pulls at once never wait (18 in
+ * flight, 75 within the 80 burst): a wait would eat knownArtistPages' 4 s and the pull's 8 s budget. A runaway loop
+ * is still held to 5 a second. No breaker: a pull already answers a failed read.
  */
-const statsfmGate = createOutbound({ maxConcurrency: 6, bucket: { capacity: 30, ratePerSec: 5 }, count: incStatsfm })
+export const STATSFM_GATE = { maxConcurrency: 18, bucket: { capacity: 80, ratePerSec: 5 } } satisfies OutboundOptions
+const statsfmGate = createOutbound({ ...STATSFM_GATE, count: incStatsfm })
 
 export interface StatsFmDeps {
   /** Default: the global fetch, resolved at call time. */

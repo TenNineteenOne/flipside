@@ -16,7 +16,7 @@ type SupabaseClient = ReturnType<typeof createServiceClient>
 /** The seam: one adapter per source, each answering the user's artists with their plays. */
 const READERS: Record<ListenSource, (username: string) => Promise<SourcePlays[]>> = {
   lastfm: (username) => fetchLastfmPlays(username),
-  statsfm: fetchStatsFmPlays,
+  statsfm: (username) => fetchStatsFmPlays(username),
 }
 
 /** Shortest wait between two pulls of one source. */
