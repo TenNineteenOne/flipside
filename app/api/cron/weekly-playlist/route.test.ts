@@ -20,8 +20,8 @@ vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({ from: ()
 vi.mock("@/lib/spotify/owner", () => ({ isPlaylistConfigured: () => true }))
 vi.mock("@/lib/cooldown", () => ({ claimCooldown: async () => "claimed" }))
 /** The worst a playlist step takes: a token refresh, the search to its limit, the Spotify writes. */
-const playlistMs = { value: 0 }
-vi.mock("@/lib/playlist/assemble", () => ({ assemblePlaylist: async () => (order.push("assemble"), vi.setSystemTime(Date.now() + playlistMs.value), { ok: true }) }))
+const playlistMs = { value: 0, endedAt: 0 }
+vi.mock("@/lib/playlist/assemble", () => ({ assemblePlaylist: async () => (order.push("assemble"), vi.setSystemTime(playlistMs.endedAt = Date.now() + playlistMs.value), { ok: true }) }))
 /** How long the faked top-up takes. */
 const topUpMs = { value: 0 }
 /** The blocking part of the build, whether it ever ends, and a wait on the fake timers (so a cap can pass meanwhile). */
@@ -45,12 +45,14 @@ vi.mock("@/lib/recommendation/refresh-feed", () => ({
   },
   stopWhenBack: (p: Promise<{ stop(): Promise<void> }>) => void p.then((late) => late.stop()), // the real one: refresh-feed.test.ts
 }))
+/** How long each Feed load takes (the top-up's own, then the playlist's). */
+const loadMs = { value: 0 }
 const feed = { filling: true, cards: Array.from({ length: 20 }), ids: [], unrated: [] }
 vi.mock("@/lib/feed-queue", () => ({
   MIN_FRESH_CARDS: 5,
   FeedQueue: class {
     static changedSince = async () => new Set(["u1"])
-    load = async () => feed
+    load = async () => (vi.setSystemTime(Date.now() + loadMs.value), feed)
   },
 }))
 
@@ -73,6 +75,7 @@ beforeEach(() => {
   blocking.ms = 0
   blocking.hangs = false
   playlistMs.value = 0
+  loadMs.value = 0
   failRestamp.on = false
   vi.useFakeTimers({ toFake: ["Date"] })
 })
@@ -122,6 +125,20 @@ describe("GET /api/cron/weekly-playlist", () => {
       await call()
       expect(order).toEqual(["topup", "assemble"])
       expect(Date.now() - t0).toBeLessThanOrEqual(300_000)
+    })
+
+    it("a user started at the last moment whose build blocks for ever, after slow Feed loads: the blocking cut comes by the top-up's deadline", async () => {
+      vi.useFakeTimers()
+      const t0 = Date.now()
+      spent.ms = 119_000
+      loadMs.value = 5_000 // the top-up's own load, then the playlist's
+      blocking.hangs = true
+      playlistMs.value = WORST_PLAYLIST_MS
+      const done = call()
+      await vi.advanceTimersByTimeAsync(100_000)
+      await done
+      expect(order).toEqual(["assemble"])
+      expect(playlistMs.endedAt - t0).toBeLessThanOrEqual(300_000) // the clock runs on past it only for the fake timers' sake
     })
 
     it("a user whose turn would begin after that moment is not started", async () => {

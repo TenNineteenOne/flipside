@@ -35,7 +35,8 @@ async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: num
   // A build that blocks longer than BLOCKING_MS is given up on: the Feed is used as it stands, and the build is stopped
   // (background aborted, confirms flushed) as soon as it returns, so it does not run on beside the next user's.
   const pending = buildFeed(supabase, { id: userId, fame_level: fameLevel }, "append")
-  const build = await withinBudget(pending, BLOCKING_MS)
+  // Counted from `by` too: the top-up's own load and the claim came first, and the playlist step needs what is left after `by`.
+  const build = await withinBudget(pending, Math.max(0, Math.min(BLOCKING_MS, by - Date.now())))
   if (!build) {
     // shortcut: tier 1 has no abort, so it runs on until it returns; an abort for it would go through the engine.
     stopWhenBack(pending)
