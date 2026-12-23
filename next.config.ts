@@ -58,7 +58,6 @@ const nextConfig: NextConfig = {
     unoptimized: true,
     remotePatterns: [
       { protocol: "https", hostname: "i.scdn.co" },
-      { protocol: "https", hostname: "mosaic.scdn.co" },
       { protocol: "https", hostname: "*.mzstatic.com" },
       { protocol: "https", hostname: "*.dzcdn.net" },
     ],
