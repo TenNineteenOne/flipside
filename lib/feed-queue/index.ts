@@ -92,6 +92,8 @@ export type Rows<T> = Promise<{ data: T[]; error: { message: string } | null }>
 /** A queue row as History shows it. */
 export type MetRow = { artist_id: string; artist_data: unknown; score: number; why: unknown; seen_at: string; skip_at: string | null }
 export type LiveRow = { artist_id: string; artist_data: unknown }
+/** What History reads of a row's artist_data (lib/history/query.ts), so the baked previews stay in the database. */
+const HISTORY_KEYS = ["id", "name", "genres", "imageUrl", "popularity", "artist_color"] as const
 
 type QueueRow = { artist_id: string; artist_data: unknown; score: number; why: unknown; source: string; seen_at: string | null; skip_at: string | null; created_at: string }
 const QUEUE_ROW = "artist_id, artist_data, score, why, source, seen_at, skip_at, created_at"
@@ -219,17 +221,25 @@ export class FeedQueue {
     )
   }
 
-  /** One page of met rows, latest first. Reads one row more than `limit`, so `hasMore` is exact. Throws. */
+  /**
+   * One page of met rows, latest first. Reads one row more than `limit`, so `hasMore` is exact. Throws.
+   * `artist_data` holds only the keys History shows (HISTORY_KEYS), not the baked previews.
+   */
   async metPage({ offset, limit }: { offset: number; limit: number }): Promise<{ rows: MetRow[]; hasMore: boolean }> {
     const { data, error } = await this.supabase
       .from("recommendation_cache")
-      .select("artist_id, artist_data, score, why, seen_at, skip_at")
+      .select(`artist_id, ${HISTORY_KEYS.map((k) => `ad_${k}:artist_data->${k}`).join(", ")}, score, why, seen_at, skip_at`)
       .eq("user_id", this.userId)
       .not("seen_at", "is", null)
       .order("seen_at", { ascending: false })
       .range(offset, offset + limit)
     if (error) throw error
-    return { rows: data.slice(0, limit), hasMore: data.length > limit }
+    const rows = (data as unknown as Record<string, unknown>[]).slice(0, limit).map((r) => {
+      // A JSON path reads a missing key as null: leave it out, as the whole blob would have.
+      const artist_data = Object.fromEntries(HISTORY_KEYS.flatMap((k) => (r[`ad_${k}`] == null ? [] : [[k, r[`ad_${k}`]]])))
+      return { artist_id: r.artist_id, artist_data, score: r.score, why: r.why, seen_at: r.seen_at, skip_at: r.skip_at } as MetRow
+    })
+    return { rows, hasMore: data.length > limit }
   }
 
   // ── Builds ─────────────────────────────────────────────────────────────────
