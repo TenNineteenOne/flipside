@@ -7,7 +7,7 @@ import { latestWeekday, shareOf, THURSDAY } from "@/lib/playlist/state"
 import { withinBudget } from "@/lib/within-budget"
 import { runClock } from "@/lib/run-clock"
 import { buildFeed, stopWhenBack } from "@/lib/recommendation/refresh-feed"
-import { FeedQueue, MIN_FRESH_CARDS } from "@/lib/feed-queue"
+import { FeedQueue, MIN_FRESH_CARDS, type Feed } from "@/lib/feed-queue"
 import { isPlaylistConfigured } from "@/lib/spotify/owner"
 
 export const maxDuration = 300
@@ -29,9 +29,10 @@ const START_MS = AFTER_TOPUP_MS + BLOCKING_MS
 /** The last of Thursday's hourly runs in vercel.json: 2 am Eastern in winter, 3 am in summer. */
 const LAST_HOUR = 7
 
-/** Someone whose Feed is short (a failed or cut-short build) gets a fresh batch first. */
-async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: number, by: number): Promise<void> {
-  if (!(await new FeedQueue(supabase, userId).load()).filling) return
+/** Someone whose Feed is short (a failed or cut-short build) gets a fresh batch first. Answers the Feed it read when that is not short. */
+async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: number, by: number): Promise<Feed | null> {
+  const feed = await new FeedQueue(supabase, userId).load()
+  if (!feed.filling) return feed
   // A build that blocks longer than BLOCKING_MS is given up on: the Feed is used as it stands, and the build is stopped
   // (background aborted, confirms flushed) as soon as it returns, so it does not run on beside the next user's.
   // Counted from `by` too: the top-up's own load and the claim came first, and the playlist step needs what is left after `by`.
@@ -46,6 +47,7 @@ async function topUpFeed(supabase: ServiceClient, userId: string, fameLevel: num
   }
   // No colour pass: it has no time limit of its own, and the nightly job paints what is left.
   await build.finish(by, { colours: false })
+  return null
 }
 
 /**
@@ -96,13 +98,14 @@ export const GET = withCronRoute("weekly-playlist", async ({ supabase }) => {
     // The top-up can outlast RUN_MS: an account delete must never see this turn as stale (#349).
     const turn = await claimTurn(supabase, user.id, { wait: false, stayAlive: true })
     if (typeof turn === "string") continue // someone's update is running
+    let feed: Feed | null = null
     try {
-      await topUpFeed(supabase, user.id, user.fame_level, clock.by(AFTER_TOPUP_MS))
+      feed = await topUpFeed(supabase, user.id, user.fame_level, clock.by(AFTER_TOPUP_MS))
     } catch (err) {
       console.error(`[weekly-playlist] top-up failed err="${err instanceof Error ? err.message : err}"`) // use the cards there are
     }
     // A nearly empty Feed (an outage) must not gut a good playlist: leave it, tomorrow's run tries again.
-    const feed = await new FeedQueue(supabase, user.id).load().catch(() => null)
+    feed ??= await new FeedQueue(supabase, user.id).load().catch(() => null)
     if (!feed || (user.flipside_playlist_id && feed.cards.length < MIN_FRESH_CARDS)) {
       failed.thin_feed = (failed.thin_feed ?? 0) + 1
       await turn.release("failed")

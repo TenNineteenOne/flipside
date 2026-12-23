@@ -51,11 +51,12 @@ vi.mock("@/lib/recommendation/refresh-feed", () => ({
 /** How long each Feed load takes (the top-up's own, then the playlist's). */
 const loadMs = { value: 0 }
 const feed = { filling: true, cards: Array.from({ length: 20 }), ids: [], unrated: [] }
+const loads = { n: 0 }
 vi.mock("@/lib/feed-queue", () => ({
   MIN_FRESH_CARDS: 5,
   FeedQueue: class {
     static changedSince = async () => new Set(["u1"])
-    load = async () => (vi.setSystemTime(Date.now() + loadMs.value), feed)
+    load = async () => (loads.n++, vi.setSystemTime(Date.now() + loadMs.value), feed)
   },
 }))
 
@@ -80,12 +81,20 @@ beforeEach(() => {
   playlistMs.value = 0
   loadMs.value = 0
   builds.n = 0
+  loads.n = 0
+  feed.filling = true
   failRestamp.on = false
   vi.useFakeTimers({ toFake: ["Date"] })
 })
 afterEach(() => vi.useRealTimers())
 
 describe("GET /api/cron/weekly-playlist", () => {
+  it("a Feed that is not short is read once: the top-up's read goes to the playlist, and no build starts", async () => {
+    feed.filling = false
+    await call()
+    expect([loads.n, builds.n, order]).toEqual([1, 0, ["assemble"]])
+  })
+
   it("stops the Feed top-up by a deadline inside maxDuration, not never", async () => {
     const t0 = Date.now()
     await call()
