@@ -13,7 +13,7 @@ export interface HistoryEntry {
     popularity: number
   }
   score: number
-  why: { sourceArtists: string[]; genres: string[]; friendBoost: string[] }
+  why: { sourceArtists: string[]; genres: string[] }
   artist_color: string | null
   seen_at: string
   signal: HistorySignal

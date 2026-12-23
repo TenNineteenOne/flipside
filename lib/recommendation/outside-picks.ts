@@ -138,7 +138,7 @@ async function adjacentCandidates(base: ScoredArtist[], opts: AugmentAdjacentOpt
     scored.push({
       artist: { ...artist, topTracks: artist.topTracks ?? [] },
       score: bleedScore(artist, opts),
-      why: { sourceArtists: tag ? [tag] : [], genres: artist.genres.slice(0, 2), friendBoost: [] },
+      why: { sourceArtists: tag ? [tag] : [], genres: artist.genres.slice(0, 2) },
       source: 'adjacent_bleed',
     })
   }
@@ -155,7 +155,7 @@ async function farCandidates(far: NonNullable<AugmentAdjacentOpts['far']>, opts:
       artist: { ...artist, topTracks: artist.topTracks ?? [] },
       score: bleedScore(artist, opts),
       // sourceArtists = the label so the feed interleave spreads far picks out.
-      why: { sourceArtists: [label], genres: artist.genres.slice(0, 2), friendBoost: [], outsideUsual: label },
+      why: { sourceArtists: [label], genres: artist.genres.slice(0, 2), outsideUsual: label },
       source: 'far_pool',
     })
   }

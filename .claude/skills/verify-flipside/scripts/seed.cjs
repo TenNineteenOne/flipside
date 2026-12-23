@@ -93,7 +93,7 @@ async function main() {
       await db.query(
         `insert into recommendation_cache (user_id, artist_id, artist_data, score, why, source, seen_at, skip_at, expires_at)
          values ($1, $2, $3, $4, $5, 'verify-seed', $6, $7, now() + interval '7 days')`,
-        [userId, a.id, JSON.stringify(a), score, JSON.stringify({ sourceArtists: ["Verify Seed"], genres: a.genres, friendBoost: [] }), seenAt, skipAt])
+        [userId, a.id, JSON.stringify(a), score, JSON.stringify({ sourceArtists: ["Verify Seed"], genres: a.genres }), seenAt, skipAt])
     }
     const report = []
 

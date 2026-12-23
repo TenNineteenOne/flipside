@@ -6,7 +6,6 @@ import { ensureCurrentChallenge } from "@/lib/challenges/engine"
 import { isSignal } from "@/lib/signal"
 
 export const POST = withAuthedJsonRoute(async ({ userId, body }) => {
-  // Old Explore clients may still send `railKey`; it is ignored.
   const { artistId, signal } = body as { artistId?: string; signal?: string }
   if (!artistId || !isValidArtistId(artistId))
     return apiError("Valid artistId (uuid) is required", 400)

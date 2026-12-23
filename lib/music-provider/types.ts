@@ -37,7 +37,7 @@ export interface Track {
   durationMs: number
   albumName: string
   albumImageUrl: string | null
-  source: 'itunes' | 'spotify' | 'deezer'
+  source: 'itunes' | 'deezer'
 }
 
 export interface ArtistWithTracks extends Artist {

@@ -36,7 +36,7 @@ export interface ConfirmOutcome {
   /** True only for the confirmed-no-preview negative case (iTunes real-[] + no spotifyId). */
   definitiveEmpty: boolean
   /** Which source produced the tracks. Negative rows persist as source 'none'. */
-  source: 'itunes' | 'spotify' | 'deezer'
+  source: 'itunes' | 'deezer'
 }
 
 /**

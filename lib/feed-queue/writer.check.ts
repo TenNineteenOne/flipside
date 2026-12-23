@@ -10,7 +10,7 @@ afterEach(async () => {
 })
 
 const item = (u: U, key: string, score = 0.5, from = "x") =>
-  ({ artist: { id: u.ids[key], name: `${u.tag}-${key}` }, score, why: { sourceArtists: [from], genres: [], friendBoost: [] }, source: "test" }) as unknown as ScoredArtist
+  ({ artist: { id: u.ids[key], name: `${u.tag}-${key}` }, score, why: { sourceArtists: [from], genres: [] }, source: "test" }) as unknown as ScoredArtist
 const rowOf = async (u: U, key: string) => (await admin.from("recommendation_cache").select("*").eq("user_id", u.id).eq("artist_id", u.ids[key]).maybeSingle()).data
 /** `waiting` artists already queued for the user, `fresh` ones the user has no row for yet. */
 async function setup(waiting: Spec[], fresh: Spec[]) {

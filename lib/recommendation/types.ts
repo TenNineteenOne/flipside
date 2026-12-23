@@ -27,7 +27,6 @@ export interface ScoredArtist {
   why: {
     sourceArtists: string[]
     genres: string[]
-    friendBoost: string[]
     /** Far-pool picks only (#205): the genre/tag the pick came from ("Outside your usual: <genre>"). */
     outsideUsual?: string
     /** Every source artist is one the user plays a lot (#242): "Because you play X". */

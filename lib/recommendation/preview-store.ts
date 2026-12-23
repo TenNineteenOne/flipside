@@ -30,11 +30,9 @@ import { readIn } from "@/lib/supabase/list-read"
 export type PreviewStoreClient = Pick<SupabaseClient, "from">
 
 /**
- * The one TTL. Deliberately 24h and NOT longer for negatives, because (a) the
- * nightly MusicBrainz backfill (#159) can give a spotifyId-less artist a
- * Spotify id, and a long negative would blind generation to the newly-
- * reachable Spotify preview; (b) iTunes name-spelling mismatches (#164) can
- * yield legitimate-looking empties that should get re-checked soon.
+ * The one TTL. Deliberately 24h and NOT longer for negatives, because iTunes
+ * name-spelling mismatches (#164) can yield legitimate-looking empties that
+ * should get re-checked soon.
  */
 export const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000
 
