@@ -61,6 +61,14 @@ describe("readIn", () => {
     expect([failing.data.length, failing.error]).toEqual([200, { message: "boom" }])
   })
 
+  it("a chunk at the 1000-row cap is a failure, and its rows are left out", async () => {
+    const full = Array.from({ length: 1000 }, (_, i) => ({ id: `r${i}` }))
+    let n = 0
+    const query = () => ({ filter: async () => ({ data: ++n === 1 ? full : [{ id: "ok" }], error: null }) })
+    const out = await readIn<{ id: string }>(query, "id", Array.from({ length: 201 }, (_, i) => `v${i}`))
+    expect(out).toEqual({ data: [{ id: "ok" }], error: { message: "in read hit the 1000-row cap" } })
+  })
+
   it("at most 4 chunks are in flight at once", async () => {
     let inFlight = 0
     let peak = 0

@@ -12,7 +12,7 @@
 
 /** Bytes of quoted, form-encoded values one request may carry: 200 uuids. The rest of the URL and the headers fit in what is left of 16 KB. */
 const MAX_LIST_BYTES = 9_000
-/** Values per request at most, whatever their length: a by-name read returns several rows per name, under PostgREST's 1000-row cap. */
+/** Values per request at most, whatever their length. A by-name read can still pass PostgREST's 1000-row cap (up to 16 artists rows share a name): readIn answers such a chunk as failed. */
 const MAX_VALUES = 200
 /** Chunk requests in flight at once: a long list must not open dozens of connections beside the rest of a build. */
 const PARALLEL = 4
@@ -65,13 +65,14 @@ interface InQuery {
 
 /**
  * Every row of `query()` whose `column` is one of `values`, one request per chunk, PARALLEL at a time. Never throws: rows
- * of every chunk that answered come back with the FIRST failure (a throw counts as one), so a caller decides
+ * of every chunk that answered come back with the FIRST failure (a throw, or a chunk at the row cap, counts as one), so a caller decides
  * whether a partial read is a failed read. No values: no request.
  */
 export async function readIn<T>(query: () => InQuery, column: string, values: readonly string[]): Promise<ListRead<T>> {
   const read = (list: string) =>
     Promise.resolve(query().filter(column, "in", list)).then(
-      (r) => r,
+      // A full page may be cut short by PostgREST's row cap, and a name cut to one of its rows reads as settled: a failure.
+      (r) => ((r.data?.length ?? 0) >= PAGE_SIZE ? { data: null, error: { message: `in read hit the ${PAGE_SIZE}-row cap` } } : r),
       (err: unknown) => ({ data: null, error: { message: err instanceof Error ? err.message : String(err) } }),
     )
   const lists = inChunks(values)
