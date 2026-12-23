@@ -147,6 +147,11 @@ describe("searchTracksByArtist", () => {
       expect((await searchTracksByArtist("Górecki"))!.map((x) => x.id)).toEqual(["2", "3"])
     })
 
+    it("without an exact spelling, only the first accent-variant artist counts, as on Deezer", async () => {
+      mockITunes([t(1, "Henryk Górecki"), t(2, "Henryk Gōrecki"), t(3, "Henryk Górecki")])
+      expect((await searchTracksByArtist("Henryk Gorecki"))!.map((x) => x.id)).toEqual(["1", "3"])
+    })
+
     it("letters that don't decompose stay apart (Bjørk is not Bjork)", async () => {
       mockITunes([t(1, "Bjørk Band")])
       expect(await searchTracksByArtist("Bjork Band")).toEqual([])

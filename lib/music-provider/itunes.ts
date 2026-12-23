@@ -136,7 +136,9 @@ async function searchOnce(
   const plain = foldAccents(artistName)
   // An exact (folded) spelling wins; only without one does a spelling that differs by accents count (#325).
   const exact = named.filter((it) => fold(it.artistName) === target)
-  const byArtist = exact.length > 0 ? exact : named.filter((it) => foldAccents(it.artistName) === plain)
+  const accented = named.filter((it) => foldAccents(it.artistName) === plain)
+  // One artist only, as on Deezer: the first accent variant, so "Górecki" and "Gōrecki" don't mix.
+  const byArtist = exact.length > 0 ? exact : accented.filter((it) => fold(it.artistName) === fold(accented[0].artistName))
   const seen = new Set<string>()
   const out: Track[] = []
   for (const it of byArtist) {
