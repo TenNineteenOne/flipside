@@ -53,8 +53,8 @@ Supporting files: `cache.ts` (Supabase `lastfm_cache`: one read-through, `cached
 kinds, each kind supplying only how a stored payload reads back and what empty means: 7-day positive, 12h empty
 (getSimilar stores no empties; a legacy empty getSimilar row expires on 12 h, not 7 d: harmless), in-process in-flight dedup per kind and key, an expired answer stands in for a
 failed call except an expired not-found, and a failure with nothing to answer from throws; `prefetchCacheRows` / `lastfm.prefetch(kind, names)` reads many
-getInfo or getSimilar rows in one SELECT, each consumed by that key's next read within 60 s —
-the Feed uses it for every resolve batch's misses and for the seeds' / 2nd-hop similars),
+getInfo or getSimilar rows in one SELECT, each consumed by that key's next read within 60 s (a partly failed read keeps the rows it found; the other keys read one by one) —
+the Feed uses it for every resolve batch's misses and for the seeds' / 2nd-hop similars, and a pull for its genre lookups),
 `live.ts` (`createLive`: the one live call both adapters use — key, base URL, the gate, the counter tick, timeout, the once-per-process 403 warning, and the answer rule: it resolves only with a readable 2xx body without a Last.fm error code, else throws `LastfmCallError` with the status and code, which a caller reads when a code is an answer, e.g. 6), `types.ts` (`SimilarArtistRef`,
 `ArtistEnrichment`, `LastfmArtistCandidate`).
 
@@ -97,7 +97,7 @@ match is the normal answer for an artist iTunes lacks.
 | iTunes | `itunesFetch` in `itunes.ts` | max 5 concurrent, 50ms gap (`looseSpacing`: same-tick callers go out together, #350); breaker 5 / 60s, trips on 403/429, network and parse failures (other HTTP errors such as 5xx are neutral); `/api/open` is gate-only. `null` from `searchTracksByArtist` lets the preview lookup fall back to Deezer. |
 | Deezer | `deezerGet` in `deezer.ts` | own breaker (5 / 60s; trips on any non-2xx, network, bad body and quota code 4; code 800 is a definitive miss), max 4 concurrent, 100ms gap (`looseSpacing`); playback is gate-only; counted as `deezerCalls` in `[gen-timing]`. |
 | `LASTFM_GATE` | `lib/lastfm/live.ts` | the outbound gate only (Last.fm counts per endpoint itself, no breaker): ~20 req/s bucket (200 burst — one cold generation's blocking window; 50 throttled every cold build, 2026-11-12), max 12 concurrent. The only Last.fm pacing: the resolver adds no delay or retry on top. |
-| stats.fm | `statsfmGate` in `lib/history/statsfm.ts` | max 18 concurrent, 5 req/s bucket (80 burst), no breaker: three pulls at once (each at most ~25 requests, 6 at once) never wait, a runaway loop is held to 5/s; each request counts as `statsfm` (history sync, outside any build). |
+| stats.fm | `statsfmGate` in `lib/history/statsfm.ts` | max 18 concurrent, 5 req/s bucket (80 burst), no breaker: three pulls at once (each at most ~25 requests, 6 at once) never wait, a runaway loop is held to 5/s; a pull's reads end within 6 s, time queued in the gate included, so a crowded gate costs later lifetime pages, not the connect answer; each request counts as `statsfm` (history sync, outside any build). |
 | MusicBrainz | `createMbLimiter` in `lib/artist-identity/musicbrainz.ts` | one at a time, true 1 req/s between call starts, for the #159 backfill. |
 | `api-call-counter.ts` | `lib/metrics/` | measurement only (iTunes / Deezer / stats.fm / Last.fm per endpoint), not a throttle. |
 | `rate-limiter.ts` | — | **login** IP rate-limit (unrelated to music APIs). |

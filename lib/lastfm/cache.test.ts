@@ -6,7 +6,7 @@ import type { ArtistEnrichment, LastfmArtistCandidate } from "./types"
 const hit = (name: string): LastfmArtistCandidate => ({ name, mbid: null, listeners: 0, imageUrl: null })
 
 // Stands in for the default Supabase store, with the column rule of migration 0029.
-const table = vi.hoisted(() => ({ rows: new Map<string, unknown>(), refuse: false }))
+const table = vi.hoisted(() => ({ rows: new Map<string, unknown>(), refuse: false, reads: 0, failIn: "" }))
 vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: () => ({
     from: () => {
@@ -14,7 +14,13 @@ vi.mock("@/lib/supabase/server", () => ({
       const query = {
         select: () => query,
         eq: (_col: string, value: string) => (where.push(value), query),
-        maybeSingle: async () => ({ data: table.rows.get(where.join(":")) ?? null, error: null }),
+        maybeSingle: async () => (table.reads++, { data: table.rows.get(where.join(":")) ?? null, error: null }),
+        // An `in` read: the chunk holding `failIn` fails.
+        filter: async (_col: string, _op: string, list: string) => {
+          const keys = list.slice(1, -1).split(",")
+          if (keys.includes(table.failIn)) return { data: null, error: { message: "chunk failed" } }
+          return { data: keys.flatMap((k) => table.rows.get(`${where[0]}:${k}`) ?? []), error: null }
+        },
         upsert: async (row: { kind: string; key: string; payload: unknown }) => {
           if (table.refuse || row.payload === null) return { error: { code: "23502", message: "not-null violation" } }
           table.rows.set(`${row.kind}:${row.key}`, row)
@@ -264,6 +270,26 @@ describe("prefetchCacheRows", () => {
     await prefetchCacheRows("similar", ["X", "Y"], s)
     await cached("getInfo", "X", async () => null, s)
     expect(s.read).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("prefetchCacheRows on the default store", () => {
+  it("keeps the rows of the chunks that answered when one chunk fails; that chunk's keys read one by one", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const keys = Array.from({ length: 250 }, (_, i) => `pf-chunk-${i}`) // two chunks: 200 and 50
+    const payload = { genres: ["jazz"], popularity: 40 }
+    for (const k of [keys[0], keys[249]]) table.rows.set(`getInfo:${k}`, { kind: "getInfo", key: k, payload, fetched_at: new Date().toISOString() })
+    table.failIn = keys[249]
+    table.reads = 0
+    await prefetchCacheRows("getInfo", keys)
+    const live = vi.fn(async () => null)
+    expect(await cached("getInfo", keys[0], live)).toEqual(payload) // from the chunk that answered
+    expect(await cached("getInfo", keys[249], live)).toEqual(payload) // its chunk failed: its own read
+    expect(table.reads).toBe(1)
+    expect(live).not.toHaveBeenCalled()
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("[lfm-cache] prefetch failed kind=getInfo err=chunk failed"))
+    table.failIn = ""
+    spy.mockRestore()
   })
 })
 

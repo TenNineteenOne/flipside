@@ -17,13 +17,17 @@ vi.mock("@/lib/crypto/username", () => ({
 }))
 const lastfmPlays = vi.fn()
 const artistInfo = vi.fn()
+const prefetch = vi.fn()
 vi.mock("@/lib/history/lastfm", () => ({ fetchLastfmPlays: (u: string) => lastfmPlays(u) }))
-vi.mock("@/lib/lastfm", () => ({ lastfm: { artistInfo: (n: string) => artistInfo(n) } }))
+vi.mock("@/lib/lastfm", () => ({
+  lastfm: { artistInfo: (n: string) => artistInfo(n), prefetch: (k: string, n: string[]) => prefetch(k, n) },
+}))
 
 const afters: Array<() => unknown> = []
 vi.mock("next/server", async (orig) => ({ ...(await orig<object>()), after: (fn: () => unknown) => afters.push(fn) }))
 
 import { pullHistory, refreshStaleHistories, type PullTrigger } from "./pull"
+import { cached, prefetchCacheRows, type CacheStore } from "@/lib/lastfm/cache"
 
 const DAY = 86_400_000
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
@@ -53,6 +57,7 @@ beforeEach(() => {
   afters.length = 0
   lastfmPlays.mockReset()
   artistInfo.mockReset().mockResolvedValue({ genres: ["black metal"], popularity: 1 })
+  prefetch.mockReset().mockResolvedValue(undefined)
   vi.spyOn(console, "error").mockImplementation(() => {})
   vi.spyOn(console, "log").mockImplementation(() => {})
 })
@@ -75,6 +80,22 @@ describe("pullHistory", () => {
     expect((await pull()).error).toBe("unavailable")
     statsfm(200, [null, { streams: 500, artist: { name: 7 } }, item("Fav", 400, ["jazz"])])
     expect(await pull()).toMatchObject({ count: 1 })
+  })
+})
+
+describe("finish", () => {
+  it("reads every genre lookup's cache row in one SELECT, not one each", async () => {
+    const reads = vi.fn(async () => null)
+    const readMany = vi.fn(async () => new Map())
+    const store: CacheStore = { read: reads, readMany, write: async () => {} }
+    artistInfo.mockImplementation((n: string) => cached("getInfo", n, async () => ({ genres: [], popularity: 1 }), store))
+    prefetch.mockImplementation((k: "getInfo", n: string[]) => prefetchCacheRows(k, n, store))
+    statsfm(200, Array.from({ length: 30 }, (_, i) => item(`Fav ${i}`, 400)))
+    await pull()
+    await afters[0]()
+    expect(artistInfo).toHaveBeenCalledTimes(30)
+    expect(readMany).toHaveBeenCalledTimes(1)
+    expect(reads).not.toHaveBeenCalled()
   })
 })
 

@@ -81,7 +81,7 @@ checked live 2026-12-20 on one public Plus profile, so not known for free accoun
 `artist.genres` and `artist.externalIds.spotify`. The lifetime list is read
 page by page (`offset`) until plays drop to 5, the Feed's limit for a known artist (`lib/history/pages.ts`, the same for Last.fm). **The Spotify ids are deliberately not used:** our
 artists are keyed by name, and an id would mint a second row for each (#168). 404 = no such user.
-8s timeout, no breaker; its own outbound gate (18 concurrent, 5/s, 80 burst: three pulls at once never wait) and a `statsfm` call count. `lib/history/statsfm.ts` → `lib/history/pull.ts`.
+8s timeout from the moment a request queues, no breaker; its own outbound gate (18 concurrent, 5/s, 80 burst: three pulls at once never wait; a pull's reads end within 6 s, so a crowded gate cuts later pages) and a `statsfm` call count. `lib/history/statsfm.ts` → `lib/history/pull.ts`.
 
 ## Researched but NOT integrated (candidates)
 See `docs/_sweeps/research-*.md` and [[spotify-dependency]]:
