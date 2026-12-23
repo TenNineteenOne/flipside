@@ -61,6 +61,21 @@ describe("readIn", () => {
     expect([failing.data.length, failing.error]).toEqual([200, { message: "boom" }])
   })
 
+  it("at most 4 chunks are in flight at once", async () => {
+    let inFlight = 0
+    let peak = 0
+    const query = () => ({
+      filter: async () => {
+        peak = Math.max(peak, ++inFlight)
+        await new Promise((r) => setTimeout(r, 5))
+        inFlight--
+        return { data: [], error: null }
+      },
+    })
+    await readIn(query, "id", Array.from({ length: 4000 }, randomUUID))
+    expect(peak).toBe(4)
+  })
+
   it("no values: no request", async () => {
     const { urls, client } = recorder()
     expect(await readIn(() => client.from("t").select("id"), "id", [])).toEqual({ data: [], error: null })

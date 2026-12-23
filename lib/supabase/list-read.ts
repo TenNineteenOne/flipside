@@ -14,6 +14,8 @@
 const MAX_LIST_BYTES = 9_000
 /** Values per request at most, whatever their length: a by-name read returns several rows per name, under PostgREST's 1000-row cap. */
 const MAX_VALUES = 200
+/** Chunk requests in flight at once: a long list must not open dozens of connections beside the rest of a build. */
+const PARALLEL = 4
 /** PostgREST's default max-rows cap; a plain select silently truncates past it. */
 const PAGE_SIZE = 1000
 
@@ -62,19 +64,19 @@ interface InQuery {
 }
 
 /**
- * Every row of `query()` whose `column` is one of `values`, one request per chunk, all at once. Never throws: rows
+ * Every row of `query()` whose `column` is one of `values`, one request per chunk, PARALLEL at a time. Never throws: rows
  * of every chunk that answered come back with the FIRST failure (a throw counts as one), so a caller decides
  * whether a partial read is a failed read. No values: no request.
  */
 export async function readIn<T>(query: () => InQuery, column: string, values: readonly string[]): Promise<ListRead<T>> {
-  const reads = await Promise.all(
-    inChunks(values).map((list) =>
-      Promise.resolve(query().filter(column, "in", list)).then(
-        (r) => r,
-        (err: unknown) => ({ data: null, error: { message: err instanceof Error ? err.message : String(err) } }),
-      ),
-    ),
-  )
+  const read = (list: string) =>
+    Promise.resolve(query().filter(column, "in", list)).then(
+      (r) => r,
+      (err: unknown) => ({ data: null, error: { message: err instanceof Error ? err.message : String(err) } }),
+    )
+  const lists = inChunks(values)
+  const reads: Awaited<ReturnType<typeof read>>[] = []
+  for (let i = 0; i < lists.length; i += PARALLEL) reads.push(...(await Promise.all(lists.slice(i, i + PARALLEL).map(read))))
   return { data: reads.flatMap((r) => (r.data ?? []) as T[]), error: reads.find((r) => r.error)?.error ?? null }
 }
 
