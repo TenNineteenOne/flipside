@@ -230,7 +230,9 @@ far pool (step 10; always on).
 (Generate, the weekly Feed job, the weekly playlist's top-up) builds through it, so the play threshold, fame setting
 and order live in one place. Its `finish()` runs the background tiers, then the replacement settles, then the colour
 pass. Modes: `"append"`, `"replace now"` (Regenerate: set aside before the background tiers) and `"replace if full"`
-(the weekly Feed job: `FeedQueue.replaceIfFull` once the whole build is in; a failed background half stops there).
+(the weekly Feed job: replaced once the whole build is in; a failed background half stops there). What each mode does to
+the queue is `FeedQueue.replacing(mode, since, wrote)`: it sets the old queue aside, settles or restores it, keeps the
+"another build began since" guard, and says whether it replaced (`FeedBuild.replaced`, the route's `X-Feed-Replaced`).
 
 **Replace mode** (`POST /api/recommendations/generate?replace=true`, the Feed's Regenerate, `"replace now"`):
 the old queue goes only after `buildRecommendations` returns, and only if the
@@ -239,8 +241,8 @@ deletes, so a card still open on a screen can be rated) the user's rows with no 
 `skip_at` and a `created_at` before the build started; every row the build wrote carries a later
 `created_at`. A failed or empty build leaves the queue intact, and a build that ends with under
 `MIN_FRESH_CARDS` (5) puts the old queue back (`settle`). When the first part wrote nothing but the background tiers
-did, `finish()` sets the old queue aside then and settles the same way (`FeedQueue.replaceLate`), so a reload does
-not bring the old cards back; not if another build began meanwhile. See `FeedQueue.replaceNow` in `lib/feed-queue`.
+did, `finish()` sets the old queue aside then and settles the same way (the replacement's `settle`), so a reload does
+not bring the old cards back; not if another build began meanwhile. See `FeedQueue.replacing` in `lib/feed-queue`.
 
 ## Key modules (`lib/recommendation/`)
 

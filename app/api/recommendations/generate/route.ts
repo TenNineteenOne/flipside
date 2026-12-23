@@ -84,7 +84,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     const genStart = Date.now()
     // Replace: the old queue is set aside once the build wrote something, before the background tiers (#285).
     const build = await withCallCounts(calls, () => buildFeed(supabase, user, replace ? "replace now" : "append"))
-    const { count: recCount, requeued, pending, sourceDown, softenedFilters, metrics } = build
+    const { count: recCount, pending, sourceDown, softenedFilters, metrics } = build
 
     // Snapshot before logging — after() work runs after this point and is excluded.
     const apiCalls = snapshotCalls(calls)
@@ -136,10 +136,8 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       return apiError("Our music source isn't answering right now. Try again in a few minutes.", 503)
     }
     // X-Feed-Replaced: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of
-    // re-picked waiting rows: requeued). The same test buildFeed makes before replaceNow (lib/recommendation/refresh-feed.ts).
-    // A header, not a body field: the feed-queue checks record the bodies.
-    const replaced = replace && (recCount > 0 || (requeued ?? 0) > 0)
-    return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(replaced) } })
+    // re-picked waiting rows). A header, not a body field: the feed-queue checks record the bodies.
+    return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(build.replaced) } })
   } catch (err) {
     console.error(`[generate] fail err=${err instanceof Error ? err.message : err}`)
     return apiError("Recommendation generation failed", 500)
