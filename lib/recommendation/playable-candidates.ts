@@ -22,7 +22,6 @@ import { confirmPlayableTracks, confirmToTarget, type ConfirmPreviewDeps } from 
 import { PreviewStore, type ConfirmCollector } from "./preview-store"
 import { lastfmResolve } from "@/lib/artist-identity/lastfm-lookup"
 import { searchPreviews } from "@/lib/music-provider/previews"
-import { snapshotCalls } from "@/lib/metrics/api-call-counter"
 import { lastfm } from "@/lib/lastfm"
 
 /** The outbound ports: Last.fm name lookup, iTunes. */
@@ -30,8 +29,6 @@ export interface PlayablePorts {
   searchArtists: ResolveDeps["searchArtists"]
   /** Batch cache read-ahead for a resolve's lookups (no network). */
   prefetch?: ResolveDeps["prefetch"]
-  /** Live-lookup counter: lets the resolver skip its polite delay on cache hits. */
-  liveCalls?: ResolveDeps["liveCalls"]
   searchItunes: ConfirmPreviewDeps["searchItunes"]
 }
 
@@ -44,8 +41,6 @@ export function livePlayablePorts(): PlayablePorts {
   return {
     searchArtists: (name) => lastfmResolve(name),
     prefetch: (names) => lastfm.prefetch("getInfo", names),
-    // The lookup is Last.fm getInfo; its counter ticks only on live calls.
-    liveCalls: () => snapshotCalls().lastfm.getInfo,
     searchItunes: (name) => searchPreviews(name, 5),
   }
 }
@@ -53,9 +48,8 @@ export function livePlayablePorts(): PlayablePorts {
 export interface ResolveOpts {
   /** Gate applied BEFORE rehydrate/confirm; false = drop. Default: keep all. */
   keep?: (artist: Artist) => boolean
-  /** Resolver tuning (defaults: resolve-candidates' own). */
+  /** Resolver workers (default: resolve-candidates' own). */
   concurrency?: number
-  delayMs?: number
   /** Abort = stop resolving further names (the run was discarded). */
   signal?: AbortSignal
 }
@@ -94,8 +88,6 @@ export class PlayableCandidates {
       searchArtists: this.ports.searchArtists,
       mintArtist: (artist) => this.identity.ensure(artist),
       concurrency: opts.concurrency,
-      delayMs: opts.delayMs,
-      liveCalls: this.ports.liveCalls,
       prefetch: this.ports.prefetch,
       signal: opts.signal,
     })
@@ -107,9 +99,9 @@ export class PlayableCandidates {
     return { artists, stats }
   }
 
-  /** Confirm score-ordered items until `target` are playable; outcomes are collected for `flush`. */
-  confirm<T extends { artist: Artist }>(items: T[], target: number, enough = target): Promise<{ kept: T[]; confirmedCount: number }> {
-    return confirmToTarget(items, target, (artist) => this.confirmOne(artist), enough)
+  /** Confirm score-ordered items until `target` are playable; outcomes are collected for `flush`. Abort = no further waves. */
+  confirm<T extends { artist: Artist }>(items: T[], target: number, enough = target, signal?: AbortSignal): Promise<{ kept: T[]; confirmedCount: number }> {
+    return confirmToTarget(items, target, (artist) => this.confirmOne(artist), enough, undefined, signal)
   }
 
   /** Persist every outcome collected so far. Never throws. */
@@ -134,7 +126,7 @@ export class PlayableCandidates {
         searchItunes: async (name) => {
           this.sourceLookups++
           const tracks = await this.ports.searchItunes(name).catch(() => null)
-          if (tracks === null) this.sourceFailures++
+          if (tracks === null) this.sourceFailures++ // UNSURE is not a failure: the Feed may still soften
           return tracks
         },
       },

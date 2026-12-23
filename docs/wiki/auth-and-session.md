@@ -105,6 +105,11 @@ Idempotent (already-encrypted passes through). One-time backfill:
 
 - `server.ts` — `createServiceClient()` (plain `@supabase/supabase-js`, service-role key,
   no session, bypasses RLS) used for all server reads/writes (auth, pages, API, cron, scripts). See [[data-model]].
+- `list-read.ts` — every list of values in a PostgREST `in` filter goes through it. `readIn(query, column, values)`
+  quotes each value, cuts the list into requests by encoded URL length (hosted Supabase refuses a URL and headers
+  over 16 KB; at most 200 values a request), reads them 4 at a time and answers the rows with the first failure;
+  `inChunks(values)` gives the same lists for an `update … in`. `readAllRows(query)` reads every row in keyset pages
+  of 1000 (PostgREST's row cap). Single `.in()` reads of a short bounded list (a Feed list, a history page) stay plain.
 
 ## Account deletion
 

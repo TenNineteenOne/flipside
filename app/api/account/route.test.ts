@@ -1,43 +1,44 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
-import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
+/** The account delete's time budget. What it deletes and clears is in account.check.ts. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-let db: ReturnType<typeof createRouteFakeDb>
-const signOut = vi.fn(async (_opts: unknown) => ({}))
-vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => db.client }))
-vi.mock("@/lib/auth", () => ({
-  safeAuth: vi.fn(async () => ({ user: { id: "u1" } })),
-  signOut: (opts: unknown) => signOut(opts),
-}))
+const deletedAt: number[] = []
+const row = { delete: () => row, update: () => row, eq: async () => (deletedAt.push(Date.now()), { error: null }) }
+vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({ from: () => row }) }))
+vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })), signOut: vi.fn(async () => {}) }))
+vi.mock("@/lib/spotify/owner", () => ({ isPlaylistConfigured: () => true }))
+/** How long the wait for a running playlist update takes. */
+const waitMs = { value: 0 }
+vi.mock("@/lib/playlist/lock", () => ({ claimTurn: async () => (await new Promise((r) => setTimeout(r, waitMs.value)), { keepAlive: async () => true, release: async () => {} }) }))
+/** A clear that never ends (Spotify retrying). */
+vi.mock("@/lib/playlist/assemble", () => ({ clearPlaylist: () => new Promise(() => {}) }))
 
 import { DELETE } from "./route"
 
-const call = () =>
-  DELETE(new Request("https://flipside.test/api/account", {
-    method: "DELETE",
-    headers: { origin: "https://flipside.test", host: "flipside.test" },
-  }))
+const call = () => DELETE(new Request("https://flipside.test/api/account", { method: "DELETE", headers: { origin: "https://flipside.test", host: "flipside.test" } }))
 
 beforeEach(() => {
-  signOut.mockClear()
+  deletedAt.length = 0
+  waitMs.value = 0
+  vi.useFakeTimers()
   vi.spyOn(console, "log").mockImplementation(() => {})
-  vi.spyOn(console, "error").mockImplementation(() => {})
 })
+afterEach(() => vi.useRealTimers())
 
 describe("DELETE /api/account", () => {
-  it("deletes the user, clears the session without redirecting, and answers 200 JSON", async () => {
-    db = createRouteFakeDb({ users: [{ id: "u1" }, { id: "u2" }] })
-    const res = await call()
-    expect(res.status).toBe(200) // not a 3xx: fetch would follow it as DELETE / (405)
-    expect(await res.json()).toEqual({ success: true })
-    expect(db.tables.users).toEqual([{ id: "u2" }])
-    // signOut is what writes the cleared session cookie (next-auth sets it through cookies()).
-    expect(signOut).toHaveBeenCalledWith({ redirect: false })
+  it("a clear that never ends is given up on after 20 s", async () => {
+    const t0 = Date.now()
+    const done = call()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect((await done).status).toBe(200)
+    expect(deletedAt[0] - t0).toBe(20_000)
   })
 
-  it("a failed delete answers 500 and leaves the session alone", async () => {
-    db = createRouteFakeDb({ users: [{ id: "u1" }] }, { users: "delete" })
-    const res = await call()
-    expect(res.status).toBe(500)
-    expect(signOut).not.toHaveBeenCalled()
+  it("after a long wait for a running update, the clear is cut short so the delete still has 10 s of maxDuration", async () => {
+    waitMs.value = 100_000
+    const t0 = Date.now()
+    const done = call()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect((await done).status).toBe(200)
+    expect(deletedAt[0] - t0).toBeLessThanOrEqual(110_000)
   })
 })

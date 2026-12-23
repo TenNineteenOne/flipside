@@ -6,15 +6,16 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 import { AudioProvider } from "@/lib/audio-context"
 import { useFeedTriage } from "@/lib/hooks/use-feed-triage"
 import { counts } from "@/lib/feed/triage-queue"
+import type { Signal } from "@/lib/signal"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import { FeedTablet } from "./feed-tablet"
 
 function artist(id: string, name: string, imageUrl: string | null = `https://is1-ssl.mzstatic.com/${id}.jpg`): CardArtist {
-  return { id, name, genres: [`${name} genre`], imageUrl, popularity: 40, artistColor: null, why: { sourceArtists: ["Khruangbin"], genres: [] }, topTracks: [] }
+  return { id, name, genres: [`${name} genre`], imageUrl, popularity: 40, artistColor: null, why: { sourceArtists: ["Khruangbin"], genres: [] }, topTracks: [{ id: `${id}1`, spotifyTrackId: null, name: `Song ${id}`, previewUrl: `https://audio.example.com/${id}.m4a`, durationMs: 200_000, albumName: "Album", albumImageUrl: null, source: "itunes" }] }
 }
 
 /** The real hook; `decided` overrides its signals, `selectedId` its selection (null = end of queue). */
-function Tablet({ artists, decided, selectedId }: { artists: CardArtist[]; decided?: Map<string, string>; selectedId?: string | null }) {
+function Tablet({ artists, decided, selectedId }: { artists: CardArtist[]; decided?: Map<string, Signal>; selectedId?: string | null }) {
   const t = useFeedTriage(artists, "spotify")
   const signals = decided ?? t.signals
   const sel = selectedId === undefined ? t.selectedId : selectedId

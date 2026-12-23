@@ -3,7 +3,8 @@ import type { SourceStatus } from "@/lib/history/source-status"
 
 /** Username formats PATCH /api/settings accepts — shared so onboarding can block a submit the server would 400. */
 export const LASTFM_USERNAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,24}$/
-export const STATSFM_USERNAME_RE = /^[a-zA-Z0-9._-]{1,30}$/
+/** Not only dots: "." and ".." would be read as path segments of stats.fm's /users/<name>/top/artists (#352). */
+export const STATSFM_USERNAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,30}$/
 
 /** Every key PATCH /api/settings accepts (see app/api/settings/route.ts). */
 export interface SettingsPatch {
@@ -42,18 +43,18 @@ export interface PatchResult {
  * The one client writer for user settings: PATCH /api/settings.
  *
  * Rejects with `SettingsSaveError` when the server answers non-2xx; a network
- * failure or abort (`signal`) rejects with fetch's own error (an abort is
- * `name === "AbortError"`), so callers can tell the three apart.
+ * failure rejects with fetch's own error, so callers can tell the two apart.
+ * `keepalive`: the request outlives the page (sent while leaving it).
  */
 export async function patchSettings(
   payload: SettingsPatch,
-  opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+  opts: { keepalive?: boolean; fetchImpl?: typeof fetch } = {},
 ): Promise<PatchResult> {
   const res = await (opts.fetchImpl ?? fetch)("/api/settings", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-    signal: opts.signal,
+    keepalive: opts.keepalive,
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))

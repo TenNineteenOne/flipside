@@ -33,6 +33,12 @@ describe("lastfmResolve (Spotify-free name resolver)", () => {
     ])
   })
 
+  it("a failed getInfo rejects, so a caller cannot read it as 'not found' (#352)", async () => {
+    const artistInfo = vi.fn(async () => { throw new Error("lastfm getInfo 500") })
+    const lf = { hasKey: () => true, artistInfo } as unknown as Lastfm
+    await expect(lastfmResolve("Beach House", lf)).rejects.toThrow("500")
+  })
+
   it("returns [] when the Last.fm key is missing (no lookup)", async () => {
     const { lf, artistInfo } = fakeLastfm({ genres: [], popularity: 1 }, false)
     expect(await lastfmResolve("Anything", lf)).toEqual([])

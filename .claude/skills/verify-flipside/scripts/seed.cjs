@@ -4,8 +4,8 @@
 // Run through `fv seed <username> [feed|history|saved|all]`. The account must already exist: create
 // it through the real /sign-in page first. Re-running replaces that user's seeded rows.
 //
-// Shapes mirror what POST /api/recommendations/generate writes (lib/cards/feed-cards.ts reads
-// artist_data.{id,name,genres,imageUrl,popularity,topTracks,artist_color} and why.{sourceArtists,genres});
+// Shapes mirror what POST /api/recommendations/generate writes: artist_data is the app's Artist for the roster row
+// plus its topTracks (`artistData` below; seed.test.ts checks it against ArtistIdentity's), and why.{sourceArtists,genres};
 // feedback / seen_at / skip_at mirror rpc_record_feedback_v2 (migration 0036).
 //
 // Previews and artwork are real: fetched once from the keyless iTunes Search API and cached in
@@ -14,7 +14,6 @@
 const crypto = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
-const { Client } = require("pg")
 
 const HOME = process.env.FLIPSIDE_VERIFY_HOME || path.join(require("node:os").homedir(), ".cache/flipside-verify")
 const CACHE = path.join(HOME, "itunes-cache.json")
@@ -59,7 +58,13 @@ async function itunes(name, cache) {
   }
 }
 
+/** artist_data as the engine writes it: the Artist ArtistIdentity reads from the roster row, plus its previews. */
+function artistData(row, topTracks) {
+  return { id: row.id, spotifyId: row.spotify_id, name: row.name, genres: row.genres ?? [], imageUrl: row.image_url, popularity: row.popularity ?? 0, topTracks }
+}
+
 async function main() {
+  const { Client } = require("pg")
   const [username, what = "all"] = process.argv.slice(2)
   const want = (k) => what === "all" || what === k
   const hash = crypto.createHmac("sha256", process.env.USERNAME_HMAC_SECRET).update(username.trim().toLowerCase()).digest("hex")
@@ -75,14 +80,13 @@ async function main() {
     async function artist(name, genre, popularity, withTracks) {
       const tracks = withTracks ? await itunes(name, cache) : []
       const image = tracks[0]?.albumImageUrl ?? null
-      let r = await db.query("select id from artists where name_lower = lower($1) order by created_at limit 1", [name])
+      let r = await db.query("select id, spotify_id from artists where name_lower = lower($1) order by created_at limit 1", [name])
       if (!r.rows.length) {
         r = await db.query(
-          "insert into artists (name, name_lower, genres, popularity, image_url) values ($1, lower($1), $2, $3, $4) returning id",
+          "insert into artists (name, name_lower, genres, popularity, image_url) values ($1, lower($1), $2, $3, $4) returning id, spotify_id",
           [name, [genre], popularity, image])
       }
-      const id = r.rows[0].id
-      return { id, name, genres: [genre], imageUrl: image, popularity, topTracks: tracks }
+      return artistData({ ...r.rows[0], name, genres: [genre], popularity, image_url: image }, tracks)
     }
     async function rec(a, score, seenAt, skipAt) {
       await db.query("delete from recommendation_cache where user_id = $1 and artist_id = $2", [userId, a.id])
@@ -136,4 +140,5 @@ async function main() {
     await db.end()
   }
 }
-main().catch((e) => { console.error(e.message); process.exit(1) })
+if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1) })
+module.exports = { artistData }

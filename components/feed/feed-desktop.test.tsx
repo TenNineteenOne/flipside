@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
+import { isValidElement, type ReactElement } from "react"
 import { renderToString } from "react-dom/server"
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
@@ -6,6 +7,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 import { AudioProvider } from "@/lib/audio-context"
 import { useFeedTriage, type FeedTriage } from "@/lib/hooks/use-feed-triage"
 import { counts, visibleQueue } from "@/lib/feed/triage-queue"
+import type { Signal } from "@/lib/signal"
 import { tuning } from "@/lib/feed/tuning"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import { FeedDesktop } from "./feed-desktop"
@@ -20,12 +22,12 @@ function artist(id: string, name: string, imageUrl: string | null = `https://is1
     popularity: 40,
     artistColor: null,
     why: { sourceArtists: ["Khruangbin"], genres: [] },
-    topTracks: [],
+    topTracks: [{ id: `${id}1`, spotifyTrackId: null, name: `Song ${id}`, previewUrl: `https://audio.example.com/${id}.m4a`, durationMs: 200_000, albumName: "Album", albumImageUrl: null, source: "itunes" }],
   }
 }
 
 /** The real hook, optionally with every artist already decided (as the signals map would hold). */
-function Desktop({ artists, decided, challenge }: { artists: CardArtist[]; decided?: Map<string, string>; challenge?: React.ReactNode }) {
+function Desktop({ artists, decided, challenge }: { artists: CardArtist[]; decided?: Map<string, Signal>; challenge?: React.ReactNode }) {
   const t = useFeedTriage(artists, "spotify")
   const triage: FeedTriage = decided
     ? {
@@ -43,7 +45,7 @@ function Desktop({ artists, decided, challenge }: { artists: CardArtist[]; decid
 }
 
 // Text only: drop React's <!-- --> separators between adjacent text nodes.
-const render = (artists: CardArtist[], decided?: Map<string, string>) =>
+const render = (artists: CardArtist[], decided?: Map<string, Signal>) =>
   renderToString(<AudioProvider><Desktop artists={artists} decided={decided} /></AudioProvider>).replaceAll("<!-- -->", "")
 
 describe("FeedDesktop server render", () => {
@@ -80,7 +82,7 @@ describe("FeedDesktop server render", () => {
     expect(html).not.toContain('class="ev-cols"')
   })
 
-  it("an artist with no image and no tracks shows the letter panel, not an image", () => {
+  it("an artist with no image and no album art shows the letter panel, not an image", () => {
     const html = render([artist("z", "zola jesus", null)])
     expect(html).toMatch(/class="ev-card-art ev-letter" style="background:#[0-9a-f]{6};color:#(ffffff|14121a)" aria-hidden="true">Z</)
     expect(html).not.toContain("<img")
@@ -106,6 +108,21 @@ describe("LoadMore", () => {
     expect(busy).not.toMatch(/\sdisabled=""/)
     expect(busy).toContain("Generating…")
     expect(renderToString(<LoadMore onLoadMore={() => {}} generating={false} />)).not.toContain("aria-disabled")
+  })
+
+  it("does nothing when clicked while generating, nor does the top bar's icon", async () => {
+    const { LoadMore } = await import("./feed-parts")
+    const { TopBarProgress } = await import("./feed-bars")
+    const triage = { ids: [], signals: new Map() } as unknown as FeedTriage
+    const button = (el: unknown): ReactElement<{ onClick?: () => void }> | undefined =>
+      Array.isArray(el) ? el.map(button).find(Boolean)
+        : isValidElement<{ children?: unknown; onClick?: () => void }>(el) ? (el.type === "button" ? el : button(el.props.children)) : undefined
+    const load = () => {}
+    for (const generating of [true, false]) {
+      const want = generating ? undefined : load
+      expect(button(LoadMore({ onLoadMore: load, generating }))!.props.onClick).toBe(want)
+      for (const phone of [true, false]) expect(button(TopBarProgress({ triage, onLoadMore: load, generating, phone }))!.props.onClick).toBe(want)
+    }
   })
 })
 

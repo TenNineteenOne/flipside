@@ -8,6 +8,7 @@ import { signOut } from "next-auth/react"
 import { BarChart3, Bookmark, Clock, Keyboard, LogOut, Music2, Settings } from "lucide-react"
 import { IdenticonAvatar } from "@/components/ui/identicon-avatar"
 import { NavLinkStatus } from "@/components/nav/navigation-progress"
+import { DESKTOP_QUERY } from "@/lib/breakpoints"
 import { ShellContext, type ShellApi } from "./shell-context"
 import { Wordmark } from "./wordmark"
 
@@ -20,7 +21,7 @@ export const NAV = [
 ] as const
 
 /** Where shell.css shows the rail instead of the top bar and tab bar. */
-const RAIL_QUERY = "(width >= 900px) and (height >= 540px)"
+const RAIL_QUERY = DESKTOP_QUERY
 
 /** The phone/tablet tab bar: everything but Settings, which lives in the avatar menu. */
 const TABS = NAV.filter((n) => n.href !== "/settings")

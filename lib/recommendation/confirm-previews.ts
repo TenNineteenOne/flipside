@@ -8,8 +8,7 @@ export function playableTracks(tracks: Track[]): Track[] {
 /**
  * Read-path guard: true when an artist has at least one playable preview. Used
  * by the feed read path to never render a dead card — a last line
- * of defense over the drop-at-write guarantee (catches legacy rows written
- * before previews were baked). Accepts the minimal `{ previewUrl }` shape so it
+ * of defense over the drop-at-write guarantee (catches a row whose preview is gone). Accepts the minimal `{ previewUrl }` shape so it
  * works on both `Track[]` and the leaner cached card shapes.
  */
 export function hasPlayablePreview(
@@ -40,9 +39,17 @@ export interface ConfirmOutcome {
   source: 'itunes' | 'spotify' | 'deezer'
 }
 
+/**
+ * "Nothing playable, but a source did not answer": not a definitive none (no negative is written)
+ * and not an outage either (it does not count as a failed lookup, so the Feed still softens) (#284).
+ */
+export const UNSURE = "unsure" as const
+/** A preview search's answer: tracks, [] for none, null when the source failed, or UNSURE. */
+export type PreviewAnswer = Track[] | null | typeof UNSURE
+
 export interface ConfirmPreviewDeps {
-  /** Preview search by artist name (iTunes, Deezer fallback; see `searchPreviews`). Returns tracks, [] for no match, or null on failure. */
-  searchItunes: (name: string) => Promise<Track[] | null>
+  /** Preview search by artist name (iTunes, Deezer fallback; see `searchPreviews`). Returns tracks, [] for no match, null on failure, or UNSURE. */
+  searchItunes: (name: string) => Promise<PreviewAnswer>
   /**
    * Optional persistence hook (#162). Called ONCE per live confirm — see the
    * firing matrix in `confirmPlayableTracks`. Never called on cache reuse or
@@ -62,9 +69,8 @@ export interface ConfirmInput {
    * Previously-confirmed tracks, rehydrated from `artist_tracks_cache` (PreviewStore) on the
    * generation path.
    *  - undefined  → never confirmed / no cached set: resolve via iTunes/Spotify
-   *  - []         → NOT a reliable negative post-fold (usually the `?? []`
-   *                 type-coercion default, since the name-cache no longer
-   *                 carries topTracks): treated as "unconfirmed" → re-confirm
+   *  - []         → NOT a reliable negative (usually the `?? []`
+   *                 default, since the name-cache carries no topTracks): treated as "unconfirmed" → re-confirm
    *                 via iTunes/Spotify
    *  - [..]       → confirmed: reuse (filtered to playable), no network
    */
@@ -102,12 +108,13 @@ export async function confirmToTarget<T extends { artist: Artist }>(
   confirm: (artist: Artist) => Promise<Track[]>,
   enough = target,
   batchSize = 8,
+  signal?: AbortSignal,
 ): Promise<{ kept: T[]; confirmedCount: number }> {
   const kept: T[] = []
   let confirmedCount = 0
   let i = 0
 
-  while (i < items.length && kept.length < enough) {
+  while (i < items.length && kept.length < enough && !signal?.aborted) {
     const need = target - kept.length
     const wave = items.slice(i, i + Math.min(batchSize, need))
     i += wave.length
@@ -149,13 +156,11 @@ export async function confirmPlayableTracks(
   deps: ConfirmPreviewDeps,
 ): Promise<Track[]> {
   // 1. Cache reuse — a NON-EMPTY cached set is a positive confirmation, reuse it.
-  //    An empty array is NOT a reliable negative post-fold (it's usually the
-  //    `?? []` type-coercion default, not a real confirmation), so treat empty
-  //    (and undefined) as "unconfirmed" and fall through to iTunes/Spotify.
-  //    This trades away the #145 negative-cache optimization (known-empty
-  //    artists re-confirm each gen) — acceptable because post-fold that
-  //    optimization was already defunct (the name-cache no longer carries
-  //    topTracks), and correctness (not dropping confirmable artists) wins.
+  //    An empty array is NOT a reliable negative (it's usually the
+  //    `?? []` default, not a real confirmation), so treat empty (and undefined)
+  //    as "unconfirmed" and fall through to iTunes/Spotify. Known-empty artists
+  //    re-confirm each build: the name-cache carries no topTracks, and not
+  //    dropping confirmable artists wins.
   if (artist.topTracks && artist.topTracks.length > 0) {
     return playableTracks(artist.topTracks)
   }
@@ -166,7 +171,10 @@ export async function confirmPlayableTracks(
   if (artist.knownEmpty) return []
 
   // 3. iTunes-first
-  const it = await deps.searchItunes(artist.name).catch(() => null)
+  const answer = await deps.searchItunes(artist.name).catch(() => null)
+  // Nothing playable, nothing to remember: the artist stays unconfirmed.
+  if (answer === UNSURE) return []
+  const it = answer
   const p = playableTracks(it ?? [])
   if (p.length > 0) {
     deps.onConfirmOutcome?.({ artistId: artist.id, name: artist.name, tracks: p, definitiveEmpty: false, source: p[0].source === 'deezer' ? 'deezer' : 'itunes' })

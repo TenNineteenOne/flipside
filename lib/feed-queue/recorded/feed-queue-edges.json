@@ -1,0 +1,1189 @@
+{
+ "boundary: 7-day cooldown": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "response": {
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n1": "c:-9d e:+30d s:-10075m k:- sc:0.999 src:check why:src/ ad:30/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1"
+   }
+  },
+  "settled": {
+   "list": null,
+   "rows": {
+    "n0": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+    "n1": "c:-9d e:+30d s:-10075m k:- sc:0.999 src:check why:src/ ad:30/indie/t1",
+    "n2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1"
+   }
+  }
+ },
+ "boundary: build of 4 and 5": {
+  "4 cards": {
+   "list": null,
+   "rows": {
+    "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "m3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "o1": "c:-1d e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
+    "o2": "c:-1d e:+30d s:- k:- sc:0.999 src:check why:src/ ad:30/indie/t1"
+   }
+  },
+  "5 cards": {
+   "list": null,
+   "rows": {
+    "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "m3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+    "m4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+    "o1": "c:-1d e:now s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
+    "o2": "c:-1d e:now s:- k:- sc:0.999 src:check why:src/ ad:30/indie/t1"
+   }
+  }
+ },
+ "boundary: created a minute before": {
+  "answer": {
+   "body": {
+    "count": 3,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "response": {
+   "list": null,
+   "rows": {
+    "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "o1": "c:now e:now s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
+    "o2": "c:now e:now s:- k:- sc:0.999 src:check why:src/ ad:30/indie/t1",
+    "o3": "c:now e:now s:- k:- sc:0.998 src:check why:src/ ad:30/indie/t1"
+   }
+  },
+  "settled": {
+   "list": null,
+   "rows": {
+    "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "o1": "c:now e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
+    "o2": "c:now e:+30d s:- k:- sc:0.999 src:check why:src/ ad:30/indie/t1",
+    "o3": "c:now e:+30d s:- k:- sc:0.998 src:check why:src/ ad:30/indie/t1"
+   }
+  }
+ },
+ "boundary: history order": [
+  "b",
+  "c",
+  "a"
+ ],
+ "boundary: underground rated and listed": {
+  "cards": [
+   "quiet1",
+   "loud1",
+   "quiet2"
+  ],
+  "list": [
+   "quiet1",
+   "loud1",
+   "quiet2"
+  ],
+  "read": [
+   "quiet1",
+   "quiet2"
+  ],
+  "unrated": [
+   "quiet1",
+   "quiet2"
+  ]
+ },
+ "build: dismissed during the build": {
+  "answer": {
+   "body": {
+    "count": 0,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "history": [
+   "n3:dismissed",
+   "d:dismissed"
+  ],
+  "n3": "c:-1d e:+30d s:now k:now sc:0.600 src:genre why:b/ ad:23/indie/t1"
+ },
+ "build: missed rewrite is not a re-queue": {
+  "answer": {
+   "body": {
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
+   },
+   "status": 503
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1/#336699",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1/#336699",
+   "n2": "c:-1d e:+30d s:now k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1/#336699",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1/#336699",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1/#336699"
+  }
+ },
+ "build: one clock": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "cards": 14,
+  "distinctCreatedAt": 1
+ },
+ "build: reset awaited": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "list": null,
+  "respondedWhileHeld": false
+ },
+ "build: twice with the same artists": {
+  "list": null,
+  "rows": {
+   "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+   "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+   "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+   "m3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+   "m4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+   "m5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+   "m6": "c:now e:+30d s:- k:- sc:0.434 src:multi_source why:seed/indie ad:16/indie/t1",
+   "m7": "c:now e:+30d s:- k:- sc:0.416 src:multi_source why:seed/indie ad:17/indie/t1",
+   "o1": "c:-1d e:now s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1"
+  }
+ },
+ "bystander: cooldown and exclusions": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "rows": {
+   "n0": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+   "n1": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+   "n2": "c:-2d e:+30d s:-1d k:-1d sc:1.000 src:check why:src/ ad:30/indie/t1",
+   "n3": "c:now e:+30d s:- k:- sc:0.253 src:multi_source why:seed/indie ad:30/indie/t1",
+   "n4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+   "n5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1"
+  }
+ },
+ "bystander: history and stats": {
+  "history": [
+   "x:skip",
+   "y:skip"
+  ],
+  "totalDiscovered": 2
+ },
+ "bystander: restore": {
+  "list": null,
+  "rows": {
+   "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+   "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+   "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+   "o1": "c:-1d e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1",
+   "o2": "c:-1d e:+30d s:- k:- sc:0.999 src:check why:src/ ad:30/indie/t1"
+  }
+ },
+ "colours: limit 150": {
+  "coloured": 150,
+  "without": [
+   "r150",
+   "r151",
+   "r152",
+   "r153",
+   "r154",
+   "r155",
+   "r156",
+   "r157",
+   "r158",
+   "r159"
+  ]
+ },
+ "colours: rows already coloured are not rewritten": {
+  "rows": {
+   "has": "c:now e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t0/#336699",
+   "lacks": "c:now e:+30d s:- k:- sc:0.999 src:check why:src/ ad:30/indie/t1/#336699"
+  }
+ },
+ "colours: which rows": {
+  "colours": {
+   "coloured": "#112233",
+   "default": "#336699",
+   "expired": null,
+   "live": "#336699",
+   "met": null,
+   "noImage": null
+  },
+  "rows": {
+   "coloured": "c:now e:+30d s:- k:- sc:0.997 src:check why:src/ ad:30/indie/t1/#112233",
+   "default": "c:now e:+30d s:- k:- sc:0.996 src:check why:src/ ad:30/indie/t1/#336699",
+   "expired": "c:now e:-1d s:- k:- sc:0.998 src:check why:src/ ad:30/indie/t1",
+   "live": "c:now e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1/#336699",
+   "met": "c:now e:+30d s:-1d k:- sc:0.999 src:check why:src/ ad:30/indie/t1",
+   "noImage": "c:now e:+30d s:- k:- sc:0.995 src:check why:src/ ad:30/indie/t1"
+  }
+ },
+ "failing: finish rejects": {
+  "answer": {
+   "body": {
+    "count": 3,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "response": {
+   "list": null,
+   "rows": {
+    "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+    "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n0": "c:-1d e:now s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+    "n1": "c:-1d e:now s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+    "n2": "c:-1d e:now s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+    "n3": "c:-1d e:now s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+    "n4": "c:-1d e:now s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+    "n5": "c:-1d e:now s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+   }
+  },
+  "settled": {
+   "list": null,
+   "rows": {
+    "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+    "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+    "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+    "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+    "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1/#336699",
+    "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1/#336699",
+    "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1/#336699",
+    "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1/#336699",
+    "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1/#336699",
+    "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1/#336699"
+   }
+  }
+ },
+ "failing: Return to Feed's stamp": {
+  "answer": {
+   "body": {
+    "error": "An unexpected error occurred"
+   },
+   "status": 500
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: rpc_clear_dismiss_v2": {
+  "answer": {
+   "body": {
+    "error": "An unexpected error occurred"
+   },
+   "status": 500
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:now e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: Save's seen_at stamp": {
+  "answer": {
+   "body": {
+    "playlistId": null,
+    "saved": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: the cap count": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+   "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+   "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+   "m3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+   "m4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+   "m5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1/#336699",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1/#336699",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1/#336699",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1/#336699",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1/#336699",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1/#336699"
+  }
+ },
+ "failing: the colour read": {
+  "answer": null,
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: the colour write": {
+  "answer": null,
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: the drop": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "list": null,
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+   "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+   "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+   "m3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+   "m4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+   "m5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1/#336699",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1/#336699",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1/#336699",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1/#336699",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1/#336699",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1/#336699"
+  }
+ },
+ "failing: the full-build count": {
+  "answer": {
+   "body": {
+    "count": 3,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "list": null,
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+   "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+   "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1/#336699",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1/#336699",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1/#336699",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1/#336699",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1/#336699",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1/#336699"
+  }
+ },
+ "failing: the History read": {
+  "answer": {
+   "threw": "injected failure"
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: the list reset": {
+  "answer": {
+   "body": {
+    "count": 5,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+   "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+   "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+   "m3": "c:now e:+30d s:- k:- sc:0.492 src:multi_source why:seed/indie ad:13/indie/t1",
+   "m4": "c:now e:+30d s:- k:- sc:0.472 src:multi_source why:seed/indie ad:14/indie/t1",
+   "m5": "c:now e:+30d s:- k:- sc:0.452 src:multi_source why:seed/indie ad:15/indie/t1",
+   "n0": "c:-1d e:now s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:now s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:now s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:now s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:now s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:now s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: the list save": {
+  "answer": {
+   "body": {
+    "generating": false,
+    "recommendations": [
+     {
+      "artistColor": null,
+      "genres": [
+       "indie"
+      ],
+      "id": "n0",
+      "imageUrl": "https://img.example.com/x.jpg",
+      "name": "n0",
+      "popularity": 20,
+      "spotifyId": null,
+      "topTracks": [
+       {
+        "albumImageUrl": null,
+        "albumName": "Album",
+        "durationMs": 30000,
+        "id": "it-n0",
+        "name": "n0 preview",
+        "previewUrl": "https://audio.example.com/n0.m4a",
+        "source": "itunes",
+        "spotifyTrackId": null
+       }
+      ],
+      "why": {
+       "genres": [],
+       "sourceArtists": [
+        "a"
+       ]
+      }
+     },
+     {
+      "artistColor": null,
+      "genres": [
+       "indie"
+      ],
+      "id": "n1",
+      "imageUrl": "https://img.example.com/x.jpg",
+      "name": "n1",
+      "popularity": 21,
+      "spotifyId": null,
+      "topTracks": [
+       {
+        "albumImageUrl": null,
+        "albumName": "Album",
+        "durationMs": 30000,
+        "id": "it-n1",
+        "name": "n1 preview",
+        "previewUrl": "https://audio.example.com/n1.m4a",
+        "source": "itunes",
+        "spotifyTrackId": null
+       }
+      ],
+      "why": {
+       "genres": [],
+       "sourceArtists": [
+        "b"
+       ]
+      }
+     },
+     {
+      "artistColor": null,
+      "genres": [
+       "indie"
+      ],
+      "id": "n2",
+      "imageUrl": "https://img.example.com/x.jpg",
+      "name": "n2",
+      "popularity": 22,
+      "spotifyId": null,
+      "topTracks": [
+       {
+        "albumImageUrl": null,
+        "albumName": "Album",
+        "durationMs": 30000,
+        "id": "it-n2",
+        "name": "n2 preview",
+        "previewUrl": "https://audio.example.com/n2.m4a",
+        "source": "itunes",
+        "spotifyTrackId": null
+       }
+      ],
+      "why": {
+       "genres": [],
+       "sourceArtists": [
+        "a"
+       ]
+      }
+     },
+     {
+      "artistColor": null,
+      "genres": [
+       "indie"
+      ],
+      "id": "n3",
+      "imageUrl": "https://img.example.com/x.jpg",
+      "name": "n3",
+      "popularity": 23,
+      "spotifyId": null,
+      "topTracks": [
+       {
+        "albumImageUrl": null,
+        "albumName": "Album",
+        "durationMs": 30000,
+        "id": "it-n3",
+        "name": "n3 preview",
+        "previewUrl": "https://audio.example.com/n3.m4a",
+        "source": "itunes",
+        "spotifyTrackId": null
+       }
+      ],
+      "why": {
+       "genres": [],
+       "sourceArtists": [
+        "b"
+       ]
+      }
+     },
+     {
+      "artistColor": null,
+      "genres": [
+       "indie"
+      ],
+      "id": "n4",
+      "imageUrl": "https://img.example.com/x.jpg",
+      "name": "n4",
+      "popularity": 24,
+      "spotifyId": null,
+      "topTracks": [
+       {
+        "albumImageUrl": null,
+        "albumName": "Album",
+        "durationMs": 30000,
+        "id": "it-n4",
+        "name": "n4 preview",
+        "previewUrl": "https://audio.example.com/n4.m4a",
+        "source": "itunes",
+        "spotifyTrackId": null
+       }
+      ],
+      "why": {
+       "genres": [],
+       "sourceArtists": [
+        "a"
+       ]
+      }
+     },
+     {
+      "artistColor": null,
+      "genres": [
+       "indie"
+      ],
+      "id": "n5",
+      "imageUrl": "https://img.example.com/x.jpg",
+      "name": "n5",
+      "popularity": 25,
+      "spotifyId": null,
+      "topTracks": [
+       {
+        "albumImageUrl": null,
+        "albumName": "Album",
+        "durationMs": 30000,
+        "id": "it-n5",
+        "name": "n5 preview",
+        "previewUrl": "https://audio.example.com/n5.m4a",
+        "source": "itunes",
+        "spotifyTrackId": null
+       }
+      ],
+      "why": {
+       "genres": [],
+       "sourceArtists": [
+        "b"
+       ]
+      }
+     }
+    ]
+   },
+   "status": 200
+  },
+  "list": null,
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: the listed read": {
+  "answer": {
+   "body": {
+    "error": "An unexpected error occurred"
+   },
+   "status": 500
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: the queue read": {
+  "answer": {
+   "body": {
+    "error": "An unexpected error occurred"
+   },
+   "status": 500
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: the restore": {
+  "answer": {
+   "body": {
+    "count": 3,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "list": null,
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+   "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+   "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+   "n0": "c:-1d e:now s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+   "n1": "c:-1d e:now s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+   "n2": "c:-1d e:now s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:-1d e:now s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+   "n4": "c:-1d e:now s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+   "n5": "c:-1d e:now s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+  }
+ },
+ "failing: the writer's read": {
+  "answer": {
+   "body": {
+    "count": 0,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1/#336699",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1/#336699",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1/#336699",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1/#336699",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1/#336699",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1/#336699"
+  }
+ },
+ "failing: the writer's rewrite": {
+  "answer": {
+   "body": {
+    "count": 0,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "list": [
+   "n0",
+   "n1",
+   "n2"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:-1d e:+30d s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1/#336699",
+   "n1": "c:-1d e:+30d s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1/#336699",
+   "n2": "c:-1d e:+30d s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1/#336699",
+   "n3": "c:-1d e:+30d s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1/#336699",
+   "n4": "c:-1d e:+30d s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1/#336699",
+   "n5": "c:-1d e:+30d s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1/#336699"
+  }
+ },
+ "list: MAX_TRIES": {
+  "cards": [
+   "r1",
+   "r0",
+   "r2"
+  ],
+  "list": [
+   "r0"
+  ]
+ },
+ "list: null-list guard": {
+  "cards": [
+   "r2",
+   "r0",
+   "r1"
+  ],
+  "list": [
+   "r2",
+   "r0",
+   "r1"
+  ]
+ },
+ "mb-backfill: paging": {
+  "answer": {
+   "attempted": 240,
+   "conflicts": 0,
+   "resolved": 0,
+   "scanned": 240,
+   "transient": 0
+  },
+  "first": [
+   "v249",
+   "v248",
+   "v247",
+   "v246",
+   "v245"
+  ]
+ },
+ "mb-backfill: priority": {
+  "answer": {
+   "attempted": 7,
+   "conflicts": 0,
+   "resolved": 0,
+   "scanned": 7,
+   "transient": 0
+  },
+  "first": [
+   "unseen",
+   "u1",
+   "listed",
+   "liked",
+   "saved"
+  ]
+ },
+ "mb-backfill: the unseen read": {
+  "reads fine": [
+   "live",
+   "expired",
+   "dismissed",
+   "met"
+  ],
+  "unseen read fails": [
+   "expired",
+   "dismissed",
+   "met",
+   "live"
+  ]
+ },
+ "playlist: thin Feed guard": {
+  "enough cards, has a playlist": {
+   "answer": {
+    "body": {
+     "due": 1,
+     "failed": {},
+     "success": true,
+     "updated": 1
+    },
+    "status": 200
+   },
+   "assembled": [
+    6
+   ],
+   "rows": 6
+  },
+  "thin Feed, has a playlist": {
+   "answer": {
+    "body": {
+     "due": 1,
+     "failed": {
+      "thin_feed": 1
+     },
+     "success": true,
+     "updated": 0
+    },
+    "status": 200
+   },
+   "assembled": [],
+   "rows": 3
+  },
+  "thin Feed, no playlist yet": {
+   "answer": {
+    "body": {
+     "due": 1,
+     "failed": {},
+     "success": true,
+     "updated": 1
+    },
+    "status": 200
+   },
+   "assembled": [
+    3
+   ],
+   "rows": 3
+  }
+ },
+ "race: rating before the writer's read": {
+  "answer": {
+   "body": {
+    "count": 0,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "history": [
+   "n2:thumbs_up",
+   "d:dismissed"
+  ],
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:now e:+30d s:- k:- sc:0.368 src:multi_source why:seed/indie ad:20/indie/t1",
+   "n1": "c:now e:+30d s:- k:- sc:0.354 src:multi_source why:seed/indie ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:now k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:now e:+30d s:- k:- sc:0.328 src:multi_source why:seed/indie ad:23/indie/t1",
+   "n4": "c:now e:+30d s:- k:- sc:0.315 src:multi_source why:seed/indie ad:24/indie/t1",
+   "n5": "c:now e:+30d s:- k:- sc:0.304 src:multi_source why:seed/indie ad:25/indie/t1"
+  }
+ },
+ "race: rating during a rewrite": {
+  "answer": {
+   "body": {
+    "count": 0,
+    "pending": true,
+    "success": true
+   },
+   "status": 200
+  },
+  "history": [
+   "n2:thumbs_up",
+   "d:dismissed"
+  ],
+  "rated": {
+   "body": {
+    "success": true
+   },
+   "status": 200
+  },
+  "rows": {
+   "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+   "n0": "c:now e:+30d s:- k:- sc:0.368 src:multi_source why:seed/indie ad:20/indie/t1",
+   "n1": "c:now e:+30d s:- k:- sc:0.354 src:multi_source why:seed/indie ad:21/indie/t1",
+   "n2": "c:-1d e:+30d s:now k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+   "n3": "c:now e:+30d s:- k:- sc:0.328 src:multi_source why:seed/indie ad:23/indie/t1",
+   "n4": "c:now e:+30d s:- k:- sc:0.315 src:multi_source why:seed/indie ad:24/indie/t1",
+   "n5": "c:now e:+30d s:- k:- sc:0.304 src:multi_source why:seed/indie ad:25/indie/t1"
+  }
+ },
+ "race: thin A then B": {
+  "A first": {
+   "afterA": {
+    "list": null,
+    "rows": {
+     "a0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+     "a1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+     "a2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+     "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+     "n0": "c:-1d e:now s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+     "n1": "c:-1d e:now s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+     "n2": "c:-1d e:now s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+     "n3": "c:-1d e:now s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+     "n4": "c:-1d e:now s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+     "n5": "c:-1d e:now s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+    }
+   },
+   "afterB": {
+    "list": null,
+    "rows": {
+     "a0": "c:now e:now s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+     "a1": "c:now e:now s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+     "a2": "c:now e:now s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+     "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+     "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+     "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+     "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+     "n0": "c:-1d e:now s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+     "n1": "c:-1d e:now s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+     "n2": "c:-1d e:now s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+     "n3": "c:-1d e:now s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+     "n4": "c:-1d e:now s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+     "n5": "c:-1d e:now s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+    }
+   },
+   "final": {
+    "list": null,
+    "rows": {
+     "a0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+     "a1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+     "a2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+     "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+     "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+     "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+     "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+     "n0": "c:-1d e:now s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+     "n1": "c:-1d e:now s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+     "n2": "c:-1d e:now s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+     "n3": "c:-1d e:now s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+     "n4": "c:-1d e:now s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+     "n5": "c:-1d e:now s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+    }
+   }
+  },
+  "B first": {
+   "afterA": {
+    "list": null,
+    "rows": {
+     "a0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+     "a1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+     "a2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+     "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+     "n0": "c:-1d e:now s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+     "n1": "c:-1d e:now s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+     "n2": "c:-1d e:now s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+     "n3": "c:-1d e:now s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+     "n4": "c:-1d e:now s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+     "n5": "c:-1d e:now s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+    }
+   },
+   "afterB": {
+    "list": null,
+    "rows": {
+     "a0": "c:now e:now s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+     "a1": "c:now e:now s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+     "a2": "c:now e:now s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+     "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+     "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+     "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+     "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+     "n0": "c:-1d e:now s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+     "n1": "c:-1d e:now s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+     "n2": "c:-1d e:now s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+     "n3": "c:-1d e:now s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+     "n4": "c:-1d e:now s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+     "n5": "c:-1d e:now s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+    }
+   },
+   "final": {
+    "list": null,
+    "rows": {
+     "a0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+     "a1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+     "a2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+     "d": "c:-2d e:+30d s:-1d k:-1d sc:0.500 src:check why:src/ ad:30/indie/t1",
+     "m0": "c:now e:+30d s:- k:- sc:0.561 src:multi_source why:seed/indie ad:10/indie/t1",
+     "m1": "c:now e:+30d s:- k:- sc:0.537 src:multi_source why:seed/indie ad:11/indie/t1",
+     "m2": "c:now e:+30d s:- k:- sc:0.514 src:multi_source why:seed/indie ad:12/indie/t1",
+     "n0": "c:-1d e:now s:- k:- sc:0.900 src:similar why:a/ ad:20/indie/t1",
+     "n1": "c:-1d e:now s:- k:- sc:0.800 src:genre why:b/ ad:21/indie/t1",
+     "n2": "c:-1d e:now s:- k:- sc:0.700 src:similar why:a/ ad:22/indie/t1",
+     "n3": "c:-1d e:now s:- k:- sc:0.600 src:genre why:b/ ad:23/indie/t1",
+     "n4": "c:-1d e:now s:- k:- sc:0.500 src:similar why:a/ ad:24/indie/t1",
+     "n5": "c:-1d e:now s:- k:- sc:0.400 src:genre why:b/ ad:25/indie/t1"
+    }
+   }
+  }
+ },
+ "read: queue limit with Underground": {
+  "25 loud, 5 quiet": [
+   "quiet0",
+   "quiet1",
+   "quiet2",
+   "quiet3",
+   "quiet4"
+  ],
+  "59 loud, 5 quiet": [
+   "quiet0",
+   "quiet1",
+   "quiet2",
+   "quiet3",
+   "quiet4"
+  ],
+  "60 loud, 5 quiet": [
+   "quiet0",
+   "quiet1",
+   "quiet2",
+   "quiet3",
+   "quiet4"
+  ]
+ },
+ "read: score order and interleave": {
+  "cards": [
+   "a1",
+   "b1",
+   "a2",
+   "b2"
+  ],
+  "list": [
+   "a1",
+   "b1",
+   "a2",
+   "b2"
+  ]
+ },
+ "save: artist name": {
+  "answers": [
+   {
+    "body": {
+     "playlistId": null,
+     "saved": true,
+     "success": true
+    },
+    "status": 200
+   },
+   {
+    "body": {
+     "playlistId": null,
+     "saved": true,
+     "success": true
+    },
+    "status": 200
+   },
+   {
+    "body": {
+     "playlistId": null,
+     "saved": true,
+     "success": true
+    },
+    "status": 200
+   }
+  ],
+  "names": {
+   "inQueue": "roster-of-inQueue",
+   "roster": "roster-name",
+   "second": "roster-of-second"
+  }
+ }
+}

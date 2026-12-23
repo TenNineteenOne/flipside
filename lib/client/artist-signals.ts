@@ -1,95 +1,14 @@
-import { createKeyedSerializer } from "@/lib/keyed-serializer"
+import { createOptimisticStore, type StoreView } from "@/lib/client/optimistic-store"
+import type { HistorySignal, Signal } from "@/lib/signal"
 
 /**
- * Framework-free artist-signal controllers (feedback thumbs/skip, saves) under
- * `useArtistFeedback` / `useArtistSaves`. Both share one optimistic keyed
- * store:
- *
- *  - Optimistic: a tap updates the visible state immediately — even while an
- *    earlier request for the same artist is still in flight — and is
- *    classified against what the user saw when they tapped.
- *  - Serialized: network calls for one artist run strictly in tap order.
- *  - Rollback: the store tracks each artist's last *confirmed* value. When a
- *    call fails and no later call for that artist is still queued, the visible
- *    value falls back to the confirmed one. While later calls are queued the
- *    visible value is left alone — it already shows the user's latest intent,
- *    and the last call to settle decides.
+ * The framework-free per-artist signal controller (verdicts and saves) under `useArtistSignals`. Each half keeps
+ * one optimistic keyed store (lib/client/optimistic-store.ts): a tap shows at once and is classified against what
+ * the user saw when they tapped (the intent); requests for one artist run in tap order; a failure with nothing
+ * queued after it falls back to the last confirmed value. The verdict half picks each job's requests when it runs,
+ * from what the server confirmed (see `restore`), so an earlier failure never leaves a later job acting on
+ * something that did not happen.
  */
-
-// ─── Generic optimistic keyed store ──────────────────────────────────────────
-
-export interface OptimisticStore<V> {
-  get(key: string): V | undefined
-  snapshot(): ReadonlyMap<string, V>
-  subscribe(listener: () => void): () => void
-  /** Show `target` now; run `send` in per-key order; resolve to its success. */
-  optimistic(key: string, target: V | undefined, send: () => Promise<void>): Promise<boolean>
-  /** Run `send` in per-key order; only on success show + confirm `target`. */
-  confirmedOp(key: string, target: V | undefined, send: () => Promise<void>): Promise<boolean>
-}
-
-export function createOptimisticStore<V>(initial: Iterable<[string, V]> = []): OptimisticStore<V> {
-  let visible: ReadonlyMap<string, V> = new Map(initial)
-  let confirmed: ReadonlyMap<string, V> = visible
-  const pending = new Map<string, number>()
-  const queue = createKeyedSerializer()
-  const listeners = new Set<() => void>()
-
-  function withKey(m: ReadonlyMap<string, V>, key: string, v: V | undefined): ReadonlyMap<string, V> {
-    if (m.get(key) === v && (v !== undefined || !m.has(key))) return m
-    const n = new Map(m)
-    if (v === undefined) n.delete(key)
-    else n.set(key, v)
-    return n
-  }
-  function show(key: string, v: V | undefined) {
-    const next = withKey(visible, key, v)
-    if (next === visible) return
-    visible = next
-    for (const l of listeners) l()
-  }
-
-  return {
-    get: (key) => visible.get(key),
-    snapshot: () => visible,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => { listeners.delete(listener) }
-    },
-
-    optimistic(key, target, send) {
-      show(key, target)
-      pending.set(key, (pending.get(key) ?? 0) + 1)
-      return queue(key, async () => {
-        let ok = true
-        try {
-          await send()
-          confirmed = withKey(confirmed, key, target)
-        } catch {
-          ok = false
-        }
-        const left = (pending.get(key) ?? 1) - 1
-        if (left === 0) pending.delete(key)
-        else pending.set(key, left)
-        if (!ok && left === 0) show(key, confirmed.get(key))
-        return ok
-      })
-    },
-
-    confirmedOp(key, target, send) {
-      return queue(key, async () => {
-        try {
-          await send()
-        } catch {
-          return false
-        }
-        confirmed = withKey(confirmed, key, target)
-        show(key, target)
-        return true
-      })
-    },
-  }
-}
 
 export interface ToastErrorLike {
   error: (message: string) => void
@@ -100,55 +19,69 @@ export interface ToastErrorLike {
 export const DEFAULT_FEEDBACK_MESSAGES = {
   undoFailed: "Couldn't undo. Try again.",
   saveFailed: "Couldn't save feedback. Try again.",
+  /** A 409: another device changed the verdict, and the screen now shows the one the server holds. */
+  changedElsewhere: "Changed on another device. Showing the latest.",
 } as const
 
-/** Build the DELETE URL for an undo operation. */
-export function buildFeedbackDeleteUrl(artistId: string): string {
-  return `/api/feedback/${encodeURIComponent(artistId)}`
+/**
+ * Build the DELETE URL for an undo operation. `shown` is the verdict the device was showing: the
+ * server deletes only while it still holds that one, so a device with an out-of-date screen can't
+ * delete a newer verdict from another device. Without it (History) the verdict goes whatever it is.
+ */
+export function buildFeedbackDeleteUrl(artistId: string, shown?: Signal): string {
+  return `/api/feedback/${encodeURIComponent(artistId)}${shown ? `?signal=${shown}` : ""}`
 }
 
 /**
  * "delete" — undo (thumbs_up toggled off)
  * "post"   — normal signal (thumbs_up first time, thumbs_down, etc.)
  */
-export function classifyFeedbackOp(
-  signal: string,
-  currentSignal: string | undefined,
+function classifyFeedbackOp(
+  signal: Signal,
+  currentSignal: Signal | undefined,
 ): "delete" | "post" {
   if (signal === "thumbs_up" && currentSignal === "thumbs_up") return "delete"
   return "post"
 }
 
-export interface ArtistFeedbackDeps {
+export interface ArtistSignalsDeps {
   fetchImpl?: typeof fetch
   toast: ToastErrorLike
-  messages?: { undoFailed?: string; saveFailed?: string }
+  initialSavedIds?: Iterable<string>
+  messages?: {
+    feedback?: { undoFailed?: string; saveFailed?: string; changedElsewhere?: string }
+    saves?: { saveFailed?: string; unsaveFailed?: string }
+  }
 }
 
-export interface ArtistFeedback {
-  store: OptimisticStore<string>
+/** One artist's verdict and save, for every artist: the Feed, History and Saved all go through it. */
+export interface ArtistSignals {
+  verdicts: StoreView<Signal>
+  saved: StoreView<true>
+  /** @internal Tests only: the verdict the server confirmed (what `verdicts` falls back to). */
+  confirmedVerdict(artistId: string): Signal | undefined
   /**
    * Set a signal (optimistic, serialized per artist). thumbs_up on an already
-   * thumbs_up artist → DELETE /api/feedback/{id} (undo; seen_at stays set, so
-   * session-only); else POST. Resolves to
-   * success; failures toast.
+   * thumbs_up artist → un-like: DELETE /api/feedback/{id} (seen_at stays set, so
+   * session-only); else POST. Resolves to success; failures toast.
    */
-  setSignal(artistId: string, signal: string): Promise<boolean>
+  setSignal(artistId: string, signal: Signal): Promise<boolean>
   /**
-   * Tell the controller that seen_at was stamped outside it while the artist
-   * shows as undecided (a save: POST /api/saves), so `restore` leaves it stamped.
+   * Optimistically flip the saved state, then POST/DELETE /api/saves (serialized per artist); rolled back and toasted
+   * on failure. A save stamps seen_at: it is sent once this artist's verdict requests already queued have run (an
+   * Undo's DELETE dismiss can't clear it), and an Undo tapped after it waits for its answer and then leaves seen_at
+   * stamped (a failed save marks nothing). Resolves to its success.
    */
-  markSeen(artistId: string): void
+  toggleSave(artistId: string): Promise<boolean>
   /**
-   * Unconditionally DELETE the artist's feedback. Not optimistic: the signal
-   * clears only once the server confirms (History keeps the row until then).
+   * History's "Return to feed" for a row showing `row`: DELETE the feedback when the row has one (unconditional:
+   * whatever verdict is there goes), then DELETE dismiss (clears skip_at + seen_at). Not optimistic: the verdict
+   * clears only once the server confirms (History keeps the row until then). "returned": the artist is a Feed card
+   * again. "verdict gone": the verdict went but the dismiss failed, so the row is what lay under the verdict (Unrated,
+   * or Dismissed when skip_at is set) and a retry as that sends only the dismiss. "failed": nothing changed.
+   * Failures toast undoFailed.
    */
-  removeSignal(artistId: string): Promise<boolean>
-  /**
-   * DELETE /api/dismiss/{id} — clears skip_at + seen_at for a dismissed
-   * artist (no feedback row exists). Not optimistic. Failures toast undoFailed.
-   */
-  dismiss(artistId: string): Promise<boolean>
+  returnToFeed(artistId: string, row: HistorySignal): Promise<"returned" | "verdict gone" | "failed">
   /**
    * The feed's Undo: put the artist back to `previous` (a signal, or undefined
    * = undecided). Optimistic and serialized like `setSignal`, so a later tap
@@ -160,48 +93,96 @@ export interface ArtistFeedback {
    *   POST skip           — sets skip_at + seen_at; leaves any feedback row alone
    *   DELETE feedback     — soft-deletes the feedback row; seen_at stays
    *   DELETE dismiss      — clears skip_at + seen_at
-   * So, from the visible value to `previous`:
-   *   thumbs → undecided        DELETE feedback, then DELETE dismiss to clear the
-   *                             seen_at the thumbs stamped, so the card is back
-   *                             in the feed queue. Only the DELETE feedback when
-   *                             seen_at was stamped before the thumbs (the artist
-   *                             was saved or un-liked here): the rows end as they
-   *                             were before the undone tap either way. The DELETE
-   *                             dismiss is best-effort like the POST below: the
-   *                             verdict is already gone, so client and server
-   *                             agree on it; a failure leaves the card out of
-   *                             the queue (History "Unrated")
-   *   skip   → undecided        DELETE dismiss
-   *   skip   → thumbs           DELETE dismiss, then POST thumbs (the row was
-   *                             never removed; the POST only restores seen_at,
-   *                             so it is best-effort: once the DELETE succeeded
-   *                             the undo has succeeded, and a failed POST is
-   *                             swallowed, so client and server agree on the
-   *                             verdict)
-   *   thumbs → skip             DELETE feedback (skip_at is still set)
-   *   anything else             POST previous; same value: no request
+   * The requests are chosen when the job runs, from what the server is known to hold once every earlier request
+   * for the artist has answered (`Held`), never from the screen at the tap. Already there: no request. Else:
+   *   → undecided   DELETE feedback (the row), and DELETE dismiss when skip_at is set; with neither a save nor an
+   *                 un-like having stamped seen_at, also DELETE dismiss to clear the seen_at the verdict stamped, so
+   *                 the card is back in the queue. That one is best-effort: the verdict is already gone (History
+   *                 "Unrated" on a failure)
+   *   → skip        from a Like/Pass tapped over the Dismiss: the feedback row goes back to what it was before that
+   *                 tap (DELETE it, or POST the earlier one; none when it is the same); POST skip if skip_at is unset
+   *   → thumbs      POST thumbs, also over a Dismiss: skip_at stays under the row, which wins (DELETE dismiss would
+   *                 clear seen_at too, and a rated card whose POST then failed would be back in the Feed)
+   * A conditional DELETE refused with 409 (another device changed the verdict) shows the verdict the server holds:
+   * if it is `previous`, the Undo has succeeded; else it fails once, with no retry.
    */
-  restore(artistId: string, previous: string | undefined): Promise<boolean>
+  restore(artistId: string, previous: Signal | undefined): Promise<boolean>
 }
 
-export function createArtistFeedback({
+type Thumb = "thumbs_up" | "thumbs_down"
+const isThumb = (s: Signal | undefined | null): s is Thumb => s === "thumbs_up" || s === "thumbs_down"
+
+/** What the server holds for one artist, as far as the requests that answered tell. Read when a job runs. */
+interface Held {
+  /** The live feedback row. */
+  row?: Thumb
+  /** skip_at is set. */
+  skip: boolean
+  /** seen_at was stamped by a save or an un-like, not only by the verdict: an Undo leaves it. */
+  kept: boolean
+  /** The row before the last thumbs POST: an Undo of a Like/Pass tapped over a Dismiss puts it back. */
+  rowBefore?: Thumb
+}
+
+/** One request of a job; `then` and `verdict`: what the server holds once it succeeded. Best-effort: a failure is swallowed. */
+interface Step {
+  send: () => Promise<void>
+  then: (h: Held) => void
+  verdict: Signal | undefined
+  bestEffort?: boolean
+}
+
+/** A conditional DELETE the server refused (409): the verdict changed elsewhere. `row`: what it holds. */
+class Refused extends Error {
+  constructor(readonly row: Thumb | undefined) {
+    super("Refused")
+  }
+}
+
+export function createArtistSignals({
   fetchImpl = fetch,
   toast,
+  initialSavedIds = [],
   messages,
-}: ArtistFeedbackDeps): ArtistFeedback {
-  const store = createOptimisticStore<string>()
-  // Artists shown as undecided here whose seen_at is stamped anyway: saved
-  // (markSeen) or un-liked (DELETE feedback leaves seen_at). Kept per request
-  // answer, read when Undo is tapped.
-  const seenBefore = new Set<string>()
-  const undoFailed = messages?.undoFailed ?? DEFAULT_FEEDBACK_MESSAGES.undoFailed
-  const saveFailed = messages?.saveFailed ?? DEFAULT_FEEDBACK_MESSAGES.saveFailed
+}: ArtistSignalsDeps): ArtistSignals {
+  const store = createOptimisticStore<Signal>()
+  const saved = createOptimisticStore<true>(Array.from(initialSavedIds, (id) => [id, true] as [string, true]))
+  const held = new Map<string, Held>()
+  // Saves not answered yet, per artist: an Undo waits for them (their outcome decides `kept`).
+  const saving = new Map<string, Promise<void>>()
+  const { undoFailed, saveFailed, changedElsewhere } = { ...DEFAULT_FEEDBACK_MESSAGES, ...messages?.feedback }
+  const savesText = { ...DEFAULT_SAVES_MESSAGES, ...messages?.saves }
+
+  /** `job` through `store.optimistic`; a failure toasts `failed`, or `changedElsewhere` when a 409 ended it. */
+  async function optimistic(artistId: string, v: Signal | undefined, failed: string, job: () => Promise<void>) {
+    let refused = false
+    const ok = await store.optimistic(artistId, v, () => job().catch((err) => {
+      refused = err instanceof Refused
+      throw err
+    }))
+    if (!ok) toast.error(refused ? changedElsewhere : failed)
+    return ok
+  }
+
+  /** The artist's Held, squared with the confirmed verdict (a confirmed thumbs is the row; a confirmed skip is skip_at). */
+  function heldFor(artistId: string): Held {
+    let h = held.get(artistId)
+    if (!h) held.set(artistId, (h = { skip: false, kept: false }))
+    const v = store.confirmed(artistId)
+    if (isThumb(v)) h.row = v
+    if (v === "skip") h.skip = true
+    return h
+  }
 
   async function del(url: string) {
     const res = await fetchImpl(url, { method: "DELETE" })
+    if (res.status === 409) {
+      const body = (await res.json().catch(() => ({}))) as { signal?: unknown }
+      if (body.signal === null || isThumb(body.signal as Signal)) throw new Refused((body.signal as Thumb | null) ?? undefined)
+    }
     if (!res.ok && res.status !== 204) throw new Error("Server error")
   }
-  async function post(artistId: string, signal: string) {
+  async function post(artistId: string, signal: Signal) {
     const res = await fetchImpl("/api/feedback", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -212,61 +193,152 @@ export function createArtistFeedback({
   async function undismiss(artistId: string) {
     const res = await fetchImpl(`/api/dismiss/${artistId}`, { method: "DELETE" })
     if (!res.ok) throw new Error("Server error")
-    seenBefore.delete(artistId)
+  }
+
+  const steps = {
+    post: (artistId: string, signal: Signal, verdict: Signal | undefined = signal): Step => ({
+      send: () => post(artistId, signal),
+      then: (h) => {
+        if (signal === "skip") h.skip = true
+        else [h.rowBefore, h.row] = [h.row, signal]
+      },
+      verdict,
+    }),
+    del: (artistId: string, row: Thumb, verdict: Signal | undefined, unlike: boolean): Step => ({
+      send: () => del(buildFeedbackDeleteUrl(artistId, row)),
+      then: (h) => {
+        h.row = undefined
+        if (unlike) h.kept = true // seen_at stays
+      },
+      verdict,
+    }),
+    undismiss: (artistId: string, verdict: Signal | undefined, bestEffort = false): Step => ({
+      send: () => undismiss(artistId),
+      then: (h) => {
+        h.skip = false
+        h.kept = false
+      },
+      verdict,
+      bestEffort,
+    }),
+  }
+
+  /** The requests that take the server from what it holds now to `target` (see `restore`). `unlike`: seen_at stays. */
+  function plan(artistId: string, target: Signal | undefined, unlike: boolean): Step[] {
+    const h = heldFor(artistId)
+    const current = store.confirmed(artistId)
+    if (current === target) return []
+    if (target === undefined) {
+      const out: Step[] = []
+      if (h.row) out.push(steps.del(artistId, h.row, h.skip ? "skip" : undefined, unlike))
+      if (h.skip) out.push(steps.undismiss(artistId, undefined))
+      else if (!unlike && !h.kept) out.push(steps.undismiss(artistId, undefined, true))
+      return out
+    }
+    if (target === "skip") {
+      const out: Step[] = []
+      if (isThumb(current) && h.row !== h.rowBefore) {
+        const after = h.skip ? "skip" : h.rowBefore
+        out.push(h.rowBefore ? steps.post(artistId, h.rowBefore, after) : steps.del(artistId, h.row!, after, false))
+      }
+      if (!h.skip) out.push(steps.post(artistId, "skip"))
+      return out
+    }
+    // Over a Dismiss too: DELETE dismiss would clear seen_at with skip_at, and a failed POST after it would put a
+    // rated card back in the Feed. skip_at stays under the row, which wins (History; `plan` for undecided clears both).
+    return [steps.post(artistId, target)]
+  }
+
+  /** Send `planned` in order; each success updates Held and the confirmed verdict. Throws on the first failure. */
+  async function run(artistId: string, target: Signal | undefined, planned: Step[]) {
+    for (const s of planned) {
+      try {
+        await s.send()
+      } catch (err) {
+        if (err instanceof Refused) {
+          const h = heldFor(artistId)
+          h.row = err.row
+          const now = h.row ?? (h.skip ? "skip" : undefined)
+          store.settle(artistId, now)
+          if (now === target) return // another device already put it where this one wanted
+        }
+        if (s.bestEffort) continue
+        throw err
+      }
+      s.then(heldFor(artistId))
+      store.settle(artistId, s.verdict)
+    }
+  }
+
+  async function removeSignal(artistId: string) {
+    const ok = await store.confirmedOp(artistId, undefined, async () => {
+      await del(buildFeedbackDeleteUrl(artistId))
+      heldFor(artistId).row = undefined
+    })
+    if (!ok) toast.error(undoFailed)
+    return ok
+  }
+
+  async function dismiss(artistId: string) {
+    const ok = await store.confirmedOp(artistId, undefined, async () => {
+      await undismiss(artistId)
+      steps.undismiss(artistId, undefined).then(heldFor(artistId))
+    })
+    if (!ok) toast.error(undoFailed)
+    return ok
   }
 
   return {
-    store,
-    markSeen: (artistId) => void seenBefore.add(artistId),
+    verdicts: store,
+    saved,
+    confirmedVerdict: store.confirmed,
+
+    async toggleSave(artistId) {
+      const willUnsave = saved.get(artistId) === true
+      // A save goes after the verdict jobs queued so far; an unsave stamps nothing, so it needn't wait.
+      const after = willUnsave ? undefined : store.after(artistId)
+      const sent = saved.optimistic(artistId, willUnsave ? undefined : true, async () => {
+        await after
+        const res = await fetchImpl("/api/saves", buildSaveFetchInit(artistId, willUnsave))
+        if (!res.ok) throw new Error("Server error")
+      })
+      if (!willUnsave) {
+        const answered = sent.then((ok) => { if (ok) heldFor(artistId).kept = true })
+        saving.set(artistId, Promise.all([saving.get(artistId), answered]).then(() => {}))
+      }
+      const ok = await sent
+      if (!ok) toast.error(willUnsave ? savesText.unsaveFailed : savesText.saveFailed)
+      return ok
+    },
 
     async setSignal(artistId, signal) {
       if (classifyFeedbackOp(signal, store.get(artistId)) === "delete") {
-        const ok = await store.optimistic(artistId, undefined, async () => {
-          await del(buildFeedbackDeleteUrl(artistId))
-          seenBefore.add(artistId)
-        })
-        if (!ok) toast.error(undoFailed)
-        return ok
+        return optimistic(artistId, undefined, undoFailed, () => run(artistId, undefined, plan(artistId, undefined, true)))
       }
-      const ok = await store.optimistic(artistId, signal, () => post(artistId, signal))
-      if (!ok) toast.error(saveFailed)
-      return ok
+      return optimistic(artistId, signal, saveFailed, () => run(artistId, signal, [steps.post(artistId, signal)]))
     },
 
     async restore(artistId, previous) {
-      const current = store.get(artistId)
-      if (current === previous) return true
-      const steps: Array<() => Promise<void>> =
-        previous === undefined
-          ? current === "skip"
-            ? [() => undismiss(artistId)]
-            : seenBefore.has(artistId)
-              ? [() => del(buildFeedbackDeleteUrl(artistId))]
-              : [() => del(buildFeedbackDeleteUrl(artistId)), () => undismiss(artistId).catch(() => {})]
-          : current === "skip"
-            ? [() => undismiss(artistId), () => post(artistId, previous).catch(() => {})]
-            : previous === "skip" && current !== undefined
-              ? [() => del(buildFeedbackDeleteUrl(artistId))]
-              : [() => post(artistId, previous)]
-      const ok = await store.optimistic(artistId, previous, async () => {
-        for (const s of steps) await s()
+      // Only saves tapped before: a later one waits for this job (`toggleSave`).
+      const savesBefore = saving.get(artistId)
+      return optimistic(artistId, previous, undoFailed, async () => {
+        await savesBefore
+        await run(artistId, previous, plan(artistId, previous, false))
       })
-      if (!ok) toast.error(undoFailed)
-      return ok
     },
 
-    async removeSignal(artistId) {
-      const ok = await store.confirmedOp(artistId, undefined, () => del(buildFeedbackDeleteUrl(artistId)))
-      if (!ok) toast.error(undoFailed)
-      return ok
-    },
-
-    async dismiss(artistId) {
-      const ok = await store.confirmedOp(artistId, undefined, () => undismiss(artistId))
-      if (!ok) toast.error(undoFailed)
-      return ok
+    async returnToFeed(artistId, row) {
+      const rated = hasFeedbackRow(row)
+      if (rated && !(await removeSignal(artistId))) return "failed"
+      if (await dismiss(artistId)) return "returned"
+      return rated ? "verdict gone" : "failed"
     },
   }
+}
+
+/** Liked/Less rows have a feedback row to remove; Unrated/Dismissed only have cache stamps. */
+export function hasFeedbackRow(signal: HistorySignal): boolean {
+  return signal === "thumbs_up" || signal === "thumbs_down"
 }
 
 // ─── Saves ───────────────────────────────────────────────────────────────────
@@ -282,37 +354,5 @@ export function buildSaveFetchInit(artistId: string, willUnsave: boolean): Reque
     method: willUnsave ? "DELETE" : "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ artistId }),
-  }
-}
-
-export interface ArtistSavesDeps {
-  fetchImpl?: typeof fetch
-  toast: ToastErrorLike
-  initialSavedIds?: Iterable<string>
-  messages?: { saveFailed?: string; unsaveFailed?: string }
-}
-
-export interface ArtistSaves {
-  store: OptimisticStore<true>
-  /** Optimistically flip saved state, then POST/DELETE /api/saves (serialized per artist). */
-  toggleSave(artistId: string): Promise<boolean>
-}
-
-export function createArtistSaves({ fetchImpl = fetch, toast, initialSavedIds = [], messages }: ArtistSavesDeps): ArtistSaves {
-  const store = createOptimisticStore<true>(Array.from(initialSavedIds, (id) => [id, true] as [string, true]))
-  const saveFailed = messages?.saveFailed ?? DEFAULT_SAVES_MESSAGES.saveFailed
-  const unsaveFailed = messages?.unsaveFailed ?? DEFAULT_SAVES_MESSAGES.unsaveFailed
-
-  return {
-    store,
-    async toggleSave(artistId) {
-      const willUnsave = store.get(artistId) === true
-      const ok = await store.optimistic(artistId, willUnsave ? undefined : true, async () => {
-        const res = await fetchImpl("/api/saves", buildSaveFetchInit(artistId, willUnsave))
-        if (!res.ok) throw new Error("Server error")
-      })
-      if (!ok) toast.error(willUnsave ? unsaveFailed : saveFailed)
-      return ok
-    },
   }
 }

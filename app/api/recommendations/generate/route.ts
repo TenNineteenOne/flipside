@@ -1,24 +1,31 @@
 import { createServiceClient } from "@/lib/supabase/server"
-import { apiError, apiUnauthorized } from "@/lib/errors"
+import { apiError, apiUnauthorized, dbError } from "@/lib/errors"
 import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
-import { claimCooldown } from "@/lib/cooldown"
-import { buildRecommendations } from "@/lib/recommendation/engine"
+import { FeedQueue } from "@/lib/feed-queue"
 import { formatGenTiming } from "@/lib/recommendation/gen-timing"
-import { FEED_PLAY_THRESHOLD } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
-import { resetCalls, snapshotCalls } from "@/lib/metrics/api-call-counter"
-import { dropOldQueue, isFullBuild, restoreOldQueue, runColorPass } from "@/lib/recommendation/refresh-feed"
+import { newCallCounts, snapshotCalls, withCallCounts } from "@/lib/metrics/api-call-counter"
+import { buildFeed } from "@/lib/recommendation/refresh-feed"
+import { runClock } from "@/lib/run-clock"
 import { after, type NextRequest } from "next/server"
 
 // The blocking buildRecommendations() call plus after()'s background
 // finish()/color-extraction work can run long; give it the full
 // Hobby/Fluid function budget (F-hardening).
 export const maxDuration = 300
+/**
+ * Left of the run when the background part must be stopped (its abort comes STOP_GRACE_MS earlier): for the restore and
+ * colours (#285). A Regenerate whose blocking part ends later appends instead of setting the old queue aside.
+ */
+const AFTER_BUILD_MS = 30_000
 
 export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Response> => {
+  // shortcut: starts after withAuthedCsrfRoute's auth round trip, so AFTER_BUILD_MS also covers that (the after() path ends ~283 s); start it in the wrapper if auth gets slow.
+  const clock = runClock("api/recommendations/generate")
   const req = request as NextRequest
 
   const supabase = createServiceClient()
+  const queue = new FeedQueue(supabase, userId)
 
   // Replace mode: swap the unseen queue for a fresh batch (the Feed's
   // Regenerate), so newly-added anchors take immediate effect.
@@ -26,54 +33,47 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
 
   // ── [SECURITY PATCH] Algorithmic Queue Capacity DoS limit ──
   // Restricts bad actors from infinitely looping the background engine, but allows up to 60 unseen artists to queue.
-  // Counts only UNEXPIRED unseen rows — the same set the feed shows
-  // (feed-query); counting expired rows left returning users stuck at an empty
+  // Counts only UNEXPIRED unseen rows — the same set the feed is
+  // filled from; counting expired rows left returning users stuck at an empty
   // feed behind a "queue full" 429. A read keyed on the authed userId, so it
   // runs alongside the user-row read; checked BEFORE the cooldown claim so a
   // queue-full 429 doesn't burn the 30s cooldown.
-  const queueCountPromise = replace
-    ? null
-    : supabase
-        .from("recommendation_cache")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", userId)
-        .is("seen_at", null)
-        .gt("expires_at", new Date().toISOString())
+  const queueFullPromise = replace ? null : queue.isFull()
 
   // #205: fame_level is the one popularity setting; the play threshold is a
   // fixed constant. Wander farther (far pool + 2nd similarity hop) is always on
   // (users.adventurous, play_threshold / popularity_curve /
   // underground_mode / deep_discovery are retired, kept for rollback).
-  const [{ data: user, error: userError }, queueCount] = await Promise.all([
+  const [{ data: user, error: userError }, anyFull] = await Promise.all([
     supabase
       .from("users")
       .select("id, fame_level")
       .eq("id", userId)
       .maybeSingle(),
-    queueCountPromise,
+    queueFullPromise,
   ])
 
-  if (userError) return apiError("User not found", 404)
+  if (userError) return dbError(userError, "generate/user")
   // Row gone (account deleted on another device): 401 so the client signs out (#222).
   if (!user) return apiUnauthorized()
 
-  const { popularityCurve, undergroundMode } = fameToEngine(user.fame_level)
+  const { undergroundMode } = fameToEngine(user.fame_level)
 
-  if (queueCount) {
-    const { count, error: countErr } = queueCount
-
-    if (countErr) {
-      console.error("[generate] failed to check queue limit", countErr)
+  // Underground only hides famous artists from the Feed: a queue full of those must not stop the build that
+  // finds ones it shows (#285). Counted again only then.
+  const queueFull = anyFull?.full && undergroundMode ? await queue.isFull({ underground: true }) : anyFull
+  if (queueFull) {
+    if (queueFull.error) {
+      console.error("[generate] failed to check queue limit", queueFull.error)
     }
 
-    if (count && count >= 60) {
+    if (queueFull.full) {
       return apiError("Your discovery queue is full. Please review some artists before generating more.", 429)
     }
   }
 
-  // Per-user cooldown: 30 seconds between generate requests (atomic claim —
-  // stamps last_generated_at in the same statement that checks it).
-  if ((await claimCooldown(supabase, userId, "last_generated_at", 30_000)) === "cooling") {
+  // Per-user cooldown: 30 seconds between generate requests (an atomic claim on the build stamp).
+  if (!(await queue.claimBuild(30_000))) {
     return apiError("Please wait before generating more recommendations", 429)
   }
 
@@ -82,26 +82,17 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // This allows users to request "more" natively and gracefully append them to their existing batch.
     // Replace mode drops the old unseen rows below, once the new batch has landed.
 
-    // Reset per-request API call counters before the blocking generate. The
-    // snapshot below captures only the critical-path calls; background after()
-    // work runs after logging and is intentionally excluded.
-    resetCalls()
+    // This build's own API call counts (an overlapping build counts its own).
+    // The snapshot below captures only the critical-path calls; background
+    // after() work runs after logging and is intentionally excluded.
+    const calls = newCallCounts()
     const genStart = Date.now()
-    const { count: recCount, requeued, pending, sourceDown, finish, softenedFilters, metrics } = await buildRecommendations({
-      userId: user.id,
-      playThreshold: FEED_PLAY_THRESHOLD,
-      popularityCurve,
-      undergroundMode,
-    })
-    // Replace: the old queue goes only now, and only if this build wrote or
-    // re-queued something, so a failed or empty build never leaves the user
-    // with nothing. Every row the build wrote carries created_at >= genStart.
-    const droppedAt = replace && (recCount > 0 || (requeued ?? 0) > 0)
-      ? await dropOldQueue(supabase, user.id, genStart)
-      : null
+    // Replace: the old queue is set aside once the build wrote something, before the background tiers (#285).
+    const build = await withCallCounts(calls, () => buildFeed(supabase, user, replace ? "replace now" : "append", clock.by(AFTER_BUILD_MS)))
+    const { count: recCount, requeued, pending, sourceDown, softenedFilters, metrics } = build
 
     // Snapshot before logging — after() work runs after this point and is excluded.
-    const apiCalls = snapshotCalls()
+    const apiCalls = snapshotCalls(calls)
     console.log(formatGenTiming({
       userId: user.id,
       // Stage clocks overlap (bleed runs alongside primary), so they don't sum to total.
@@ -123,10 +114,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       ),
       totalMs: Date.now() - genStart,
       misses: metrics.misses,
-      retries: metrics.retries,
-      rateLimited: metrics.rateLimited,
       itunesCalls: apiCalls.itunes,
-      spotifyCalls: apiCalls.spotify,
       deezerCalls: apiCalls.deezer,
       lastfmCalls: apiCalls.lastfm,
     }))
@@ -137,33 +125,26 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // resolution (so there's no background track pre-warm — the old prewarm
     // raced the user and is gone). Missing colours fall back to a
     // deterministic name-hash hue.
-    after(async () => {
-      // One continuation: finish primary-to-20 (tier-2) and the secondary
-      // pool (no-op when the pipeline failed early), then persist every
-      // confirmed preview — across all soften runs — to artist_tracks_cache
-      // (#162). The flush runs even when the secondary pass throws.
-      try {
-        await finish()
-      } catch (err) {
-        console.error(`[generate] background-fail err=${err instanceof Error ? err.message : err}`)
-      }
-
-      // An outage can cut the rest of the build short: a few cards must not cost the user a full queue.
-      if (droppedAt && !(await isFullBuild(supabase, user.id, genStart))) await restoreOldQueue(supabase, user.id, droppedAt)
+    after(() => withCallCounts(calls, async () => {
+      // The rest of the build, its replacement settling, then colours (the order is buildFeed's).
+      await build.finish(clock.by(AFTER_BUILD_MS))
 
       // Full-generation call counts (blocking + background). The [gen-timing]
       // log above snapshots only the blocking window; this exposes the true
-      // per-gen iTunes/Spotify totals for the #162 measurement gate.
-      const bgCalls = snapshotCalls()
-      console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} spotifyCalls=${bgCalls.spotify} deezerCalls=${bgCalls.deezer} lastfmCalls=${bgCalls.lastfm.total}`)
+      // per-gen iTunes/Deezer/Last.fm totals for the #162 measurement gate.
+      const bgCalls = snapshotCalls(calls)
+      console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} deezerCalls=${bgCalls.deezer} lastfmCalls=${bgCalls.lastfm.total}`)
+    }))
 
-      await runColorPass(supabase, user.id)
-    })
-
+    // The build verdict's outage (lib/recommendation/build-verdict.ts). Never once something was written or re-queued:
+    // a Regenerate has then already set the old queue aside, and the cards are there to show.
     if (sourceDown && recCount === 0 && !requeued) {
       return apiError("Our music source isn't answering right now. Try again in a few minutes.", 503)
     }
-    return Response.json({ success: true, count: recCount, softenedFilters, pending })
+    // X-Feed-Replaced: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of
+    // re-picked waiting rows). A header, not a body field: the feed-queue checks record the bodies.
+    // X-Feed-Kept: some lookups failed, so the queue stayed as it was (the build verdict's "keep"): not "nothing fits".
+    return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(build.replaced), ...(build.kept && { "X-Feed-Kept": "true" }) } })
   } catch (err) {
     console.error(`[generate] fail err=${err instanceof Error ? err.message : err}`)
     return apiError("Recommendation generation failed", 500)

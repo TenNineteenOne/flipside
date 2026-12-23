@@ -2,8 +2,11 @@
  * Shared color utility functions used across feed, history, and saved views.
  */
 
+/** "No real colour": what extraction answers when it fails, and what display turns into the name hash. */
+export const NO_COLOUR = "#8b5cf6"
+
 /** Validate and sanitize a hex color string. Returns fallback if invalid. */
-export function sanitizeHex(color: string | null | undefined, fallback = "#8b5cf6"): string {
+export function sanitizeHex(color: string | null | undefined, fallback = NO_COLOUR): string {
   return color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : fallback
 }
 
@@ -16,7 +19,7 @@ export function sanitizeHex(color: string | null | undefined, fallback = "#8b5cf
  */
 export function resolveArtistColor(rawColor: string | null | undefined, artistName: string): string {
   const sanitized = sanitizeHex(rawColor)
-  if (sanitized === "#8b5cf6") return stringToVibrantHex(artistName)
+  if (sanitized === NO_COLOUR) return stringToVibrantHex(artistName)
   return sanitized
 }
 

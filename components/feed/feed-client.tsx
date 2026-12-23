@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { FeedShortcuts } from "@/components/feed/feed-shortcuts"
 import { FeedSkeleton } from "@/components/feed/feed-skeleton"
 import { ChallengeSkeleton, ChallengeSlot, type ChallengePayload } from "@/components/feed/challenge-strip"
@@ -12,14 +13,16 @@ import type { PlaylistState } from "@/lib/playlist/state"
 import { useShellBadge } from "@/components/shell/shell-context"
 import type { MusicPlatform } from "@/lib/music-links"
 import { firstUndecided } from "@/lib/feed/triage-queue"
-import { isPlayable, useFeedFill } from "@/lib/hooks/use-feed-fill"
+import { DESKTOP_QUERY, TABLET_QUERY } from "@/lib/breakpoints"
 import { localDay, readRegenSkip, RegenerateDialog, regenPlan, writeRegenSkip, type PlaylistChoice, type RegenChoice } from "@/components/feed/regenerate-dialog"
 import { useFeedGeneration } from "@/lib/hooks/use-feed-generation"
 import { useFeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
 import type { GenerateResult } from "@/lib/client/feed-generation"
+import { createFeedList, type FeedList } from "@/lib/client/feed-list"
+import { goToSignIn } from "@/lib/client/playlist-send"
 import type { FeedLayout } from "@/lib/feed/layout-guess"
-import { FEED_LOW, FEED_SIZE } from "@/lib/feed/list"
+import { FEED_LOW } from "@/lib/feed/list"
 
 // Each layout is its own chunk, so a device downloads only the one it shows (the Snap
 // layout also brings the swipe code). The layout the server rendered has its chunk
@@ -66,9 +69,9 @@ interface FeedClientProps {
 // the guessed tree wherever it is not the viewport's layout and shows that layout's
 // skeleton instead until the client switches, so a wrong guess never flashes the wrong layout.
 // The shell (shell.css) shows its rail under the same desktop condition.
-// Keep these in step with feed.css and components/feed/feed-skeleton.tsx.
+// feed.css and shell.css repeat these rules: lib/breakpoints.test.ts checks every copy.
 type Layout = FeedLayout
-const QUERIES = ["(width >= 900px) and (height >= 540px)", "(width >= 640px) and (height >= 680px)"]
+const QUERIES = [DESKTOP_QUERY, TABLET_QUERY]
 const subscribeLayout = (cb: () => void) => {
   const ms = QUERIES.map((q) => matchMedia(q))
   ms.forEach((m) => m.addEventListener("change", cb))
@@ -91,28 +94,13 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
   const isGenerating = generation.generating
   const router = useRouter()
 
-  // Stateful rec list: seeded from the prop on mount. The append-poller below
-  // grows this list in the background. Existing cards (earlier indices) are never
-  // reordered or removed — appended recs land at the end. Keyed by
+  // The cards on screen, seeded from the prop on mount. The Feed's list (lib/client/feed-list.ts) owns them: its
+  // poller appends the rest of a build after first paint, and Regenerate swaps or replaces them. Keyed by
   // artist_id so React never remounts an existing card on append.
   const [recs, setRecs] = useState<CardArtist[]>(recommendations)
-
-  // Append-poller: after first paint, poll for newly-confirmed cards that the
-  // background after() block has written. Appends deduped, playable-only recs to
-  // the end of the list without disturbing the current/earlier cards.
-  const { restart: restartFeedFill } = useFeedFill<CardArtist>({
-    initialIds: recommendations.map((r) => r.id),
-    // A full list with enough left to rate does not grow, so there is nothing to poll for.
-    targetCount: filling || recommendations.length < FEED_LOW ? FEED_SIZE : 0,
-    onAppend: (newRecs) => {
-      setRecs((prev) => {
-        const seenIds = new Set(prev.map((r) => r.id))
-        const deduped = newRecs.filter((r) => !seenIds.has(r.id))
-        if (deduped.length === 0) return prev
-        return [...prev, ...deduped]
-      })
-    },
-  })
+  const listRef = useRef<FeedList<CardArtist> | null>(null)
+  // Built once, on the first render (the lazy-ref pattern): its seed is the first render's props.
+  if (listRef.current === null) listRef.current = createFeedList<CardArtist>({ initial: recommendations, filling, onChange: setRecs, rated: () => triageRef.current.signals })
 
   // Background top-up: when few unrated artists are left (the server has already used its reserve), generate more on mount and
   // surface the results via router.refresh() once done. The in-flight run is
@@ -122,7 +110,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
   // component, so the mount-only effect won't loop.
   // StrictMode (dev) re-runs this effect on the same instance: the second run
   // reuses the first run's POST instead of firing another (which would 429 and
-  // skip restartFeedFill). Production runs it once, so the ref starts empty.
+  // skip the fill). Production runs it once, so the ref starts empty.
   const topUpRef = useRef<Promise<GenerateResult | null> | null>(null)
   useEffect(() => {
     if (recommendations.length >= FEED_LOW) return
@@ -133,7 +121,7 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
       // New cards land server-side; restart the poller so they surface
       // without waiting for a hard navigation (router.refresh() alone
       // doesn't re-arm an already-stopped/never-started poller).
-      if (r.ok) restartFeedFill()
+      if (r.ok) listRef.current!.fill()
       router.refresh()
     })
     return () => {
@@ -146,12 +134,12 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
   // Unmount (navigation): release the generation guard so a run still in
   // flight stays quiet, and don't refresh the page the user moved to. Separate
   // from the top-up effect, which returns early on a full queue.
-  const aliveRef = useRef(true)
   const releaseGeneration = generation.release
   useEffect(() => {
-    aliveRef.current = true
+    const list = listRef.current!
+    list.start()
     return () => {
-      aliveRef.current = false
+      list.stop()
       releaseGeneration()
     }
   }, [releaseGeneration])
@@ -203,37 +191,28 @@ export function FeedClient({ recommendations, filling = true, initialSavedIds, m
   /**
    * Regenerate: the server swaps the unrated queue for a fresh batch (replace mode, no queue cap;
    * a cooldown is retried quietly). The list then becomes the server's fresh one; rated artists
-   * stay in History / Saved. If the batch isn't written yet, the rated cards stay and the poller fills in.
+   * stay in History / Saved. If the batch isn't written yet or can't be read (offline), every card stays
+   * until the poller brings the new ones, which then take the unrated cards' place (#327).
    * "both" then updates the playlist; the server waits until the new Feed is complete.
    */
-  async function regenerate(choice: RegenChoice) {
-    const r = await generation.requestMore({ replace: true })
-    // Left the Feed meanwhile: the playlist part of the choice still holds.
-    if (choice === "both" && r?.ok && !aliveRef.current) void playlistControls.send()
-    if (r === null || !aliveRef.current) return
-    if (r.kind === "unauthorized") {
-      window.location.href = "/sign-in" // eslint-disable-line react-hooks/immutability -- full reload to sign-in
-      return
-    }
-    if (!r.ok) return
-    const res = await fetch("/api/recommendations").catch(() => null)
-    const data = res?.ok ? ((await res.json().catch(() => ({}))) as { recommendations?: CardArtist[] }) : {}
-    if (!aliveRef.current) return
-    const fresh = (data.recommendations ?? []).filter(isPlayable)
-    const { signals, select } = triageRef.current
-    setRecs((prev) => (fresh.length > 0 ? fresh : prev.filter((a) => signals.has(a.id))))
-    // Start the fresh batch at its top, not wherever the old selection lands in it.
-    if (fresh.length > 0) {
-      select(firstUndecided(fresh.map((a) => a.id), signals))
-      // A fresh layout mount (keyed below): a clean swap instead of the old rows animating out (desktop)
-      // or the snap scroller anchoring to the old card's new spot (phone). Keyboard focus comes back after.
-      refocusRegen.current = document.activeElement instanceof HTMLElement && document.activeElement.matches(".ev-regen")
-      setBatch((b) => b + 1)
-    }
-    if (fresh.length > 0) restartFeedFill(fresh.map((a) => a.id))
-    else restartFeedFill([...signals.keys()], signals.size + FEED_SIZE) // the rated cards stay on screen
-    router.refresh()
-    if (choice === "both") void playlistControls.send([...fresh.map((a) => a.id), ...signals.keys()])
+  function regenerate(choice: RegenChoice) {
+    return listRef.current!.regenerate(choice, {
+      requestMore: (opts) => generation.requestMore(opts),
+      toast: (message) => void toast(message),
+      signIn: goToSignIn,
+      refresh: () => router.refresh(),
+      sendPlaylist: (ids) => void playlistControls.send(ids),
+      swapped: (fresh) => {
+        // An Undo for a card no longer on screen would restore it out of sight.
+        triageRef.current.dismissToast()
+        // Start the fresh batch at its top, not wherever the old selection lands in it.
+        triageRef.current.select(firstUndecided(fresh.map((a) => a.id), triageRef.current.signals))
+        // A fresh layout mount (keyed below): a clean swap instead of the old rows animating out (desktop)
+        // or the snap scroller anchoring to the old card's new spot (phone). Keyboard focus comes back after.
+        refocusRegen.current = document.activeElement instanceof HTMLElement && document.activeElement.matches(".ev-regen")
+        setBatch((b) => b + 1)
+      },
+    })
   }
 
   const [confirmOpen, setConfirmOpen] = useState(false)

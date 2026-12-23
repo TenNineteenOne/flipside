@@ -1,10 +1,8 @@
 import type { createServiceClient } from "@/lib/supabase/server"
-import { readAllRows } from "@/lib/recommendation/exclusions"
+import { FeedQueue } from "@/lib/feed-queue"
+import { readAllRows, readIn } from "@/lib/supabase/list-read"
 
 type SupabaseClient = ReturnType<typeof createServiceClient>
-
-/** PostgREST encodes `.in()` into the URL: keep id lists well under the 414 limit. */
-const IN_CHUNK = 500
 
 export interface StatsData {
   totalDiscovered: number
@@ -30,21 +28,14 @@ export interface StatsData {
  * rows.
  */
 export async function loadStats(supabase: SupabaseClient, userId: string): Promise<StatsData> {
-  const ids = (table: "recommendation_cache" | "saves", seenOnly = false) =>
-    readAllRows<{ id: string; artist_id: string }>(() => {
-      let q = supabase.from(table).select("id, artist_id").eq("user_id", userId)
-      if (seenOnly) q = q.not("seen_at", "is", null)
-      return q
-    })
-
   // One feedback read (every row, incl. un-thumbed) feeds Discovered, the
   // like/dislike counts and the liked ids, instead of four separate reads.
   const [seenRows, feedbackRows, savedRows] = await Promise.all([
-    ids("recommendation_cache", true),
+    new FeedQueue(supabase, userId).met(),
     readAllRows<{ id: string; artist_id: string; signal: string; deleted_at: string | null }>(() =>
       supabase.from("feedback").select("id, artist_id, signal, deleted_at").eq("user_id", userId),
     ),
-    ids("saves"),
+    readAllRows<{ id: string; artist_id: string }>(() => supabase.from("saves").select("id, artist_id").eq("user_id", userId)),
   ])
 
   // A failed read must not render as a smaller number: throw to the (app) error boundary.
@@ -61,15 +52,13 @@ export async function loadStats(supabase: SupabaseClient, userId: string): Promi
 
   const artists = new Map<string, { name: string; genres: string[] | null; popularity: number | null }>()
   const allIds = Array.from(new Set([...savedIds, ...likedIds]))
-  const chunks: string[][] = []
-  for (let i = 0; i < allIds.length; i += IN_CHUNK) chunks.push(allIds.slice(i, i + IN_CHUNK))
-  const reads = await Promise.all(
-    chunks.map((chunk) => supabase.from("artists").select("id, name, genres, popularity").in("id", chunk)),
+  const read = await readIn<{ id: string; name: string; genres: string[] | null; popularity: number | null }>(
+    () => supabase.from("artists").select("id, name, genres, popularity"),
+    "id",
+    allIds,
   )
-  for (const { data, error } of reads) {
-    if (error) throw new Error(`[stats] artists read failed: ${error.message}`)
-    for (const a of data ?? []) artists.set(a.id, a)
-  }
+  if (read.error) throw new Error(`[stats] artists read failed: ${read.error.message}`)
+  for (const a of read.data) artists.set(a.id, a)
 
   // Top genres: each liked artist counts once per genre it carries.
   const genreCounts = new Map<string, number>()

@@ -11,21 +11,20 @@
  * One TTL policy (PREVIEW_TTL_MS, 24h) governs every read that cares about age:
  *   - confirm reads (`rehydrate`): positives have NO TTL (a known preview is
  *     reused forever); negatives are honored only within the TTL.
- *   - the tracks route (`serveTracks`): positives AND negatives refresh after
- *     the TTL.
  *   - display reads (`readForDisplay`): no TTL — a row is a row.
  *
- * Writers: the confirm collector (generation) and the tracks route.
- * Both go through `upsertGuarded`. The tracks route applies the shared-cache
+ * Writers: the confirm collector, for generation and for the nightly warm-up.
+ * Both go through `upsertGuarded`. The warm-up applies the shared-cache
  * poisoning guard (a row is never written when the name we searched iTunes
- * with disagrees with the canonical `artists.name` for that id); collector
- * writes skip it because they satisfy it by construction (see `collector`).
+ * with disagrees with the canonical `artists.name` for that id); generation
+ * skips it because it satisfies it by construction (see `collector`).
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Artist, Track } from "@/lib/music-provider/types"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import type { ConfirmOutcome } from "./confirm-previews"
+import { readIn } from "@/lib/supabase/list-read"
 
 /** Anything with `.from()` — the real service client or the test fake. */
 export type PreviewStoreClient = Pick<SupabaseClient, "from">
@@ -35,14 +34,13 @@ export type PreviewStoreClient = Pick<SupabaseClient, "from">
  * nightly MusicBrainz backfill (#159) can give a spotifyId-less artist a
  * Spotify id, and a long negative would blind generation to the newly-
  * reachable Spotify preview; (b) iTunes name-spelling mismatches (#164) can
- * yield legitimate-looking empties that should get re-checked soon. The tracks
- * route refreshes positives on the same clock.
+ * yield legitimate-looking empties that should get re-checked soon.
  */
 export const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000
 
 const TABLE = "artist_tracks_cache"
-/** Chunk size for `.in()` reads and batch upserts (PostgREST URL limit). */
-const CHUNK = 500
+/** Rows per batch upsert. */
+const UPSERT_CHUNK = 200
 
 export interface ConfirmCollector {
   /** Wire into confirmPlayableTracks so each live confirm is recorded. */
@@ -78,25 +76,23 @@ export class PreviewStore {
     const tracksById = new Map<string, Track[]>()
     const knownEmptyIds = new Set<string>()
     const now = Date.now()
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const chunk = ids.slice(i, i + CHUNK)
-      const { data, error } = await this.client
-        .from(TABLE)
-        .select("artist_id, tracks, fetched_at")
-        .in("artist_id", chunk)
-      if (error) {
-        console.log(`[engine] rehydrate read-fail err="${error.message}" chunk=${i}-${i + chunk.length} total=${ids.length}`)
-        return // degrade to no rehydration
-      }
-      for (const row of data ?? []) {
-        const id = row.artist_id as string | null
-        if (!id) continue
-        const tracks = (row.tracks as Track[] | null) ?? []
-        if (tracks.length > 0) {
-          tracksById.set(id, tracks)
-        } else if (row.fetched_at && now - new Date(row.fetched_at as string).getTime() < PREVIEW_TTL_MS) {
-          knownEmptyIds.add(id)
-        }
+    const { data, error } = await readIn<{ artist_id: string | null; tracks: Track[] | null; fetched_at: string | null }>(
+      () => this.client.from(TABLE).select("artist_id, tracks, fetched_at"),
+      "artist_id",
+      ids,
+    )
+    if (error) {
+      console.log(`[engine] rehydrate read-fail err="${error.message}" total=${ids.length}`)
+      return // degrade to no rehydration
+    }
+    for (const row of data) {
+      const id = row.artist_id
+      if (!id) continue
+      const tracks = row.tracks ?? []
+      if (tracks.length > 0) {
+        tracksById.set(id, tracks)
+      } else if (row.fetched_at && now - new Date(row.fetched_at).getTime() < PREVIEW_TTL_MS) {
+        knownEmptyIds.add(id)
       }
     }
 
@@ -113,12 +109,9 @@ export class PreviewStore {
 
   /** Of `ids`, those with NO cache row at all (any age, positive or negative). Throws on a read error. */
   async withoutRow(ids: string[]): Promise<string[]> {
-    const have = new Set<string>()
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const { data, error } = await this.client.from(TABLE).select("artist_id").in("artist_id", ids.slice(i, i + CHUNK))
-      if (error) throw new Error(error.message)
-      for (const row of data ?? []) have.add(row.artist_id as string)
-    }
+    const { data, error } = await readIn<{ artist_id: string }>(() => this.client.from(TABLE).select("artist_id"), "artist_id", ids)
+    if (error) throw new Error(error.message)
+    const have = new Set(data.map((row) => row.artist_id))
     return ids.filter((id) => !have.has(id))
   }
 
@@ -126,17 +119,15 @@ export class PreviewStore {
    * Read-for-display: artist_id → stored tracks (no TTL). An id ABSENT from
    * the map has no row; a present `[]` (or all-unplayable list) is a negative.
    * Callers apply `hasPlayablePreview` — nothing without a playable preview
-   * renders. A read error yields an empty map (everything drops as no-row).
+   * renders. THROWS on a read error: an empty map would drop every legacy card and
+   * the caller would save the shortened Feed list (#284).
    */
   async readForDisplay(ids: string[]): Promise<Map<string, Track[]>> {
     const out = new Map<string, Track[]>()
     if (ids.length === 0) return out
-    const { data } = await this.client.from(TABLE).select("artist_id, tracks").in("artist_id", ids)
-    for (const row of data ?? []) {
-      const id = row.artist_id as string | null
-      if (!id) continue
-      out.set(id, (row.tracks as Track[] | null) ?? [])
-    }
+    const { data, error } = await readIn<{ artist_id: string | null; tracks: Track[] | null }>(() => this.client.from(TABLE).select("artist_id, tracks"), "artist_id", ids)
+    if (error) throw new Error(`artist_tracks_cache read failed: ${error.message}`)
+    for (const row of data) if (row.artist_id) out.set(row.artist_id, row.tracks ?? [])
     return out
   }
 
@@ -197,55 +188,6 @@ export class PreviewStore {
   }
 
   /**
-   * The tracks route's read/refresh/write path. Fresh row → its tracks. Missing
-   * or older than PREVIEW_TTL_MS (positive OR negative) → a live iTunes search
-   * by `name` (when given); a non-empty result is returned AND written back
-   * (guarded). Otherwise a stale positive's stored tracks (not rewritten), else
-   * `cacheMiss`. Returns null on a DB read error.
-   * The route never writes negatives: an empty live result writes nothing.
-   */
-  async serveTracks(
-    artistId: string,
-    name: string | null,
-    searchItunes: (name: string) => Promise<Track[] | null>,
-  ): Promise<{ tracks: Track[]; cacheMiss?: true } | null> {
-    const { data: cached, error } = await this.client
-      .from(TABLE)
-      .select("tracks, source, fetched_at")
-      .eq("artist_id", artistId)
-      .maybeSingle()
-    if (error) {
-      console.error(`[tracks] db-err artistId=${artistId} err=${error.message}`)
-      return null
-    }
-
-    const age = cached ? Date.now() - new Date(cached.fetched_at as string).getTime() : 0
-    if (cached && !(age >= PREVIEW_TTL_MS)) {
-      return { tracks: ((cached.tracks ?? []) as Track[]) }
-    }
-
-    if (name) {
-      try {
-        const liveTracks = await searchItunes(name)
-        if (liveTracks && liveTracks.length > 0) {
-          await this.upsertGuarded(
-            [{ artist_id: artistId, tracks: liveTracks, source: liveTracks[0].source, fetched_at: new Date().toISOString(), name }],
-            "tracks",
-          )
-          return { tracks: liveTracks }
-        }
-      } catch (err) {
-        console.error(`[tracks] API fallback failed:`, err)
-      }
-    }
-    // A stale positive still plays (#175 F-H): serve it (unchanged, so the next
-    // request retries the refresh) rather than an empty cache miss.
-    const stale = (cached?.tracks ?? []) as Track[]
-    if (stale.length > 0) return { tracks: stale }
-    return { tracks: [], cacheMiss: true }
-  }
-
-  /**
    * Shared-cache poisoning guard + chunked upsert. The table is keyed only by
    * artist_id, so tracks searched under a name that doesn't belong to that id
    * would serve the wrong artist's previews to everyone. Each row's searched
@@ -259,16 +201,9 @@ export class PreviewStore {
     guard = true,
   ): Promise<{ written: TracksRow[]; error: string | null }> {
     const canonical = new Map<string, string>()
-    const ids = guard ? rows.map((r) => r.artist_id) : []
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const { data } = await this.client
-        .from("artists")
-        .select("id, name")
-        .in("id", ids.slice(i, i + CHUNK))
-      for (const row of data ?? []) {
-        if (row.name) canonical.set(row.id as string, row.name as string)
-      }
-    }
+    // A failed canonical read allows the write (see above): only the rows read are checked.
+    const { data } = await readIn<{ id: string; name: string | null }>(() => this.client.from("artists").select("id, name"), "id", guard ? rows.map((r) => r.artist_id) : [])
+    for (const row of data) if (row.name) canonical.set(row.id, row.name)
 
     const written: TracksRow[] = []
     for (const { name, ...row } of rows) {
@@ -282,10 +217,10 @@ export class PreviewStore {
       written.push(row)
     }
 
-    for (let i = 0; i < written.length; i += CHUNK) {
+    for (let i = 0; i < written.length; i += UPSERT_CHUNK) {
       const { error } = await this.client
         .from(TABLE)
-        .upsert(written.slice(i, i + CHUNK), { onConflict: "artist_id" })
+        .upsert(written.slice(i, i + UPSERT_CHUNK), { onConflict: "artist_id" })
       if (error) return { written, error: error.message }
     }
     return { written, error: null }

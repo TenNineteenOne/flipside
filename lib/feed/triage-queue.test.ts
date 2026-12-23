@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest"
-import { counts, firstUndecided, nextUndecided, reconcileSelection, remaining, step, visibleQueue } from "./triage-queue"
+import { counts, firstUndecided, nextUndecided, reconcileSelection, remaining, step, visibleQueue, type Signals } from "./triage-queue"
 
 const ids = ["a", "b", "c", "d", "e"]
-const sig = (entries: Record<string, string>) => new Map(Object.entries(entries))
+// Untyped on purpose: a value outside Signal (e.g. an older client's) still reads as undecided.
+const sig = (entries: Record<string, string>) => new Map(Object.entries(entries)) as Signals
 const none = sig({})
 
 describe("visibleQueue", () => {
@@ -126,7 +127,7 @@ describe("step", () => {
 })
 
 describe("reconcileSelection", () => {
-  const none = new Map<string, string>()
+  const none: Signals = new Map()
   it("keeps a loaded selection when artists are appended", () => {
     expect(reconcileSelection(["a", "b", "c", "d"], none, "b")).toBe("b")
   })
@@ -134,7 +135,7 @@ describe("reconcileSelection", () => {
     expect(reconcileSelection(["a", "b"], new Map([["a", "thumbs_up"]]), "a")).toBe("a")
   })
   it("end of queue: stays null until an undecided artist arrives, then selects it", () => {
-    const decided = new Map([["a", "thumbs_up"], ["b", "skip"]])
+    const decided: Signals = new Map([["a", "thumbs_up"], ["b", "skip"]])
     expect(reconcileSelection(["a", "b"], decided, null)).toBeNull()
     expect(reconcileSelection(["a", "b", "c", "d"], decided, null)).toBe("c")
   })

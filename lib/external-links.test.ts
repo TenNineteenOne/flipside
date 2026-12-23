@@ -9,7 +9,6 @@ import { linkFor } from "./external-links"
 const ID = "11111111-1111-4111-8111-111111111111"
 const NOW = Date.parse("2026-10-24T00:00:00.000Z")
 const FRESH = "2026-10-20T00:00:00.000Z"
-const STALE = "2026-08-01T00:00:00.000Z"
 const ITUNES_URL = "https://music.apple.com/us/artist/radiohead/657515?uo=4"
 const SEARCH = "https://music.apple.com/search?term=Radiohead"
 const ARTIST = { id: ID, name: "Radiohead", apple_id: null }
@@ -22,7 +21,7 @@ const itunesHit = () => ({
 async function run(tables: Tables) {
   const fake = createFakeSupabase({ artists: [ARTIST], ...tables })
   const url = await linkFor(fake.client, ID, "apple_music", NOW)
-  return { url, tables: fake.tables }
+  return { url }
 }
 
 beforeEach(() => {
@@ -32,6 +31,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {})
 })
 
+// What a live lookup stores in the cache (and that a failed one stores nothing) is in external-links.check.ts.
 describe("linkFor apple_music precedence", () => {
   it("unknown artist id → null (route 404s), no iTunes call", async () => {
     const { url } = await run({ artists: [] })
@@ -70,43 +70,5 @@ describe("linkFor apple_music precedence", () => {
   it("1. a fresh but unsafe cached URL → search URL", async () => {
     const { url } = await run({ artist_external_links: [{ artist_id: ID, apple_music_url: "https://evil.com/x", updated_at: FRESH }] })
     expect(url).toBe(SEARCH)
-  })
-
-  it("2. stale cache → live lookup, result cached", async () => {
-    const { url, tables } = await run({ artist_external_links: [{ artist_id: ID, apple_music_url: null, updated_at: STALE }] })
-    expect(url).toBe(ITUNES_URL)
-    expect(tables.artist_external_links).toEqual([
-      { artist_id: ID, apple_music_url: ITUNES_URL, updated_at: new Date(NOW).toISOString() },
-    ])
-  })
-
-  it("3. live miss (name mismatch) → search URL and negative cache", async () => {
-    itunesFetch.mockResolvedValue({
-      ok: true,
-      data: { results: [{ artistId: 1, artistName: "Radiohead Tribute", artistLinkUrl: ITUNES_URL }] },
-    })
-    const { url, tables } = await run({})
-    expect(url).toBe(SEARCH)
-    expect(tables.artist_external_links[0].apple_music_url).toBeNull()
-  })
-
-  it("3. iTunes OK with no results → search URL and negative cache", async () => {
-    itunesFetch.mockResolvedValue({ ok: true, data: { resultCount: 0, results: [] } })
-    const { url, tables } = await run({})
-    expect(url).toBe(SEARCH)
-    expect(tables.artist_external_links).toHaveLength(1)
-    expect(tables.artist_external_links[0]).toMatchObject({ artist_id: ID, apple_music_url: null })
-  })
-
-  it.each([
-    ["http 403", { ok: false, reason: "http", status: 403 }],
-    ["network", { ok: false, reason: "network", error: new Error("ECONNRESET") }],
-    ["parse", { ok: false, reason: "parse", error: new Error("bad json") }],
-  ])("3. iTunes %s failure → search URL, nothing cached (#175 R5)", async (_label, failure) => {
-    itunesFetch.mockResolvedValue(failure)
-    const stale = { artist_id: ID, apple_music_url: "https://music.apple.com/us/artist/old/1", updated_at: STALE }
-    const { url, tables } = await run({ artist_external_links: [stale] })
-    expect(url).toBe(SEARCH)
-    expect(tables.artist_external_links).toEqual([stale])
   })
 })

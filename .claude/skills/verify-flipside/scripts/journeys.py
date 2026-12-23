@@ -22,6 +22,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # no __pycache__ inside the repo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fvdrive import DESKTOP, PHONE, Run, at  # noqa: E402
+from playwright.sync_api import expect  # noqa: E402
 
 LANDSCAPE = (844, 390)  # a phone held sideways: Snap layout, too short for the cards' preview rows
 
@@ -40,6 +41,29 @@ def db_state(r: Run, username_uid: str, artist: str) -> str:
       from recommendation_cache rc join artists a on a.id = rc.artist_id
       left join feedback f on f.user_id = rc.user_id and f.artist_id = a.id
       where rc.user_id = '{username_uid}' and a.name = '{artist}'""")
+
+
+def wait_hydrated(locator, timeout=15000):
+    """Wait until React has hydrated this element. A click before that does nothing (#273), and
+    waiting for the result alone would hide a chip that really needs two taps on a hydrated page."""
+    deadline = time.time() + timeout / 1000
+    while time.time() < deadline:
+        if locator.first.evaluate("e => Object.keys(e).some(k => k.startsWith('__reactProps$'))"):
+            return
+        time.sleep(0.1)
+    raise AssertionError("element never hydrated")
+
+
+def click_hydrated(locator):
+    """Click once, after hydration."""
+    wait_hydrated(locator)
+    locator.first.click()
+
+
+def click_chip(locator):
+    """Click a filter chip once, after hydration, and wait for it to read pressed."""
+    click_hydrated(locator)
+    expect(locator.first).to_have_attribute("aria-pressed", "true", timeout=10000)
 
 
 def uid(r: Run) -> str:
@@ -334,7 +358,7 @@ def feed_save():
             r.note("where the saved artist went", f"History row text: {where.inner_text()!r}")
             r.shot("reload-card-gone-now-in-history")
             # The only UI route back to "saved and unrated in the Feed": History's Return to feed.
-            where.get_by_role("button", name="Return to feed").click()
+            click_hydrated(where.get_by_role("button", name="Return to feed"))
             p.get_by_text("The Cure", exact=True).wait_for(state="detached", timeout=10000)
             state = db_state(r, u, "The Cure")
             r.note("after History > Return to feed", state)
@@ -381,7 +405,7 @@ def history_return():
             row = row_of(artist)
             r.expect(label in row.inner_text(), f"{artist}: History row is labelled {label}")
             r.note(f"{artist} before", db_state(r, u, artist))
-            row.get_by_role("button", name=title).click()
+            click_hydrated(row.get_by_role("button", name=title))
             try:
                 p.get_by_text(artist, exact=True).wait_for(state="detached", timeout=10000)
                 gone = True
@@ -398,10 +422,44 @@ def history_return():
                 r.expect('"feedback_signal":null' in state, f"{artist}: DB has no feedback row (none before, none after)")
         r.shot("history-after-returns")
 
+        # Partial Return to feed (arch review 3 defect 5): the verdict goes, the dismiss fails. The row must say
+        # Unrated (what the server holds), not the stale "Less"; the retry sends only the dismiss.
+        hits = []
+        def fail_dismiss(route):
+            hits.append(route.request.method)
+            route.fulfill(status=500, content_type="application/json", body='{"error":"injected by verify-flipside"}')
+        p.route("**/api/dismiss/**", fail_dismiss)
+        row = row_of("Pixies")
+        r.expect("Less" in row.inner_text(), "Pixies: History row is labelled Less")
+        click_hydrated(row.get_by_role("button", name="Return to feed"))
+        unrated = False
+        for _ in range(50):
+            if hits and "Unrated" in row_of("Pixies").inner_text():
+                unrated = True
+                break
+            p.wait_for_timeout(200)
+        r.expect(hits == ["DELETE"], f"Pixies: the dismiss was sent once and answered 500 by the interception ({hits})")
+        r.expect(unrated and "Less" not in row_of("Pixies").inner_text(), "Pixies: after a failed dismiss the row says Unrated, not Less")
+        state = db_state(r, u, "Pixies")
+        r.note("Pixies after the partial return", state)
+        r.expect('"feedback_deleted_at":"' in state and '"seen_at":null' not in state, "Pixies: DB verdict soft-deleted, seen_at still set")
+        r.shot("history-partial-return")
+        p.unroute("**/api/dismiss/**")
+        click_hydrated(row_of("Pixies").get_by_role("button", name="Return to feed"))
+        try:
+            p.get_by_text("Pixies", exact=True).wait_for(state="detached", timeout=10000)
+            gone = True
+        except Exception:
+            gone = False
+        r.expect(gone, "Pixies: the retry returns it to the Feed (the row leaves History)")
+        state = db_state(r, u, "Pixies")
+        r.note("Pixies after the retry", state)
+        r.expect('"seen_at":null' in state and '"skip_at":null' in state, "Pixies: DB seen_at and skip_at are both null after the retry")
+
         p.reload()
         p.get_by_role("heading", name="History").wait_for()
         p.wait_for_load_state("networkidle")
-        for artist in ("Joy Division", "Stereolab", "Mogwai"):
+        for artist in ("Joy Division", "Stereolab", "Mogwai", "Pixies"):
             r.expect(p.get_by_text(artist, exact=True).count() == 0, f"{artist}: not in History after a reload")
         r.expect(p.get_by_text("New Order", exact=True).count() == 1, "control: an untouched liked row (New Order) is still in History")
         r.shot("history-after-reload")
@@ -419,7 +477,7 @@ def history_return():
                  "Joy Division: shows as unrated in the Feed (More like this, not Liked)")
         p.get_by_role("button", name="Select Joy Division").scroll_into_view_if_needed()
         r.shot("feed-with-returned-artists")
-        return r.passed()
+        return r.passed(allow=("500 (Internal Server Error)  (https://localhost:3947/api/dismiss/",))
 
 
 def history_filters():
@@ -431,18 +489,26 @@ def history_filters():
         r.seed(name, "saved")
         p.goto(r.url("/history"))
         p.get_by_role("heading", name="History").wait_for()
-        r.expect(p.get_by_role("button", name=re.compile(r"^All\s*50\+")).count() == 1, "All chip reads 50+ (first page of 63, more remain)")
+        all_chip = p.get_by_role("button", name=re.compile(r"^All\s*50\+")).filter(visible=True)
+        all_chip.first.wait_for(timeout=15000)   # the route's loading skeleton has the heading too: wait for the real chips
+        r.expect(all_chip.count() == 1, "All chip reads 50+ (first page of 63, more remain)")
         for label, present, absent in [("Liked", "Joy Division", "Pixies"), ("Less like this", "Pixies", "Joy Division"),
                                        ("Dismissed", "Mogwai", "Stereolab"), ("Saved", "Low", "Mogwai"), ("Unrated", "Stereolab", "Low")]:
-            p.get_by_role("button", name=re.compile(f"^{label}")).first.click()
-            r.expect(p.get_by_text(present, exact=True).count() == 1 and p.get_by_text(absent, exact=True).count() == 0,
-                     f"{label} chip shows {present} and hides {absent}")
+            click_chip(p.get_by_role("button", name=re.compile(f"^{label}")))
+            # Visible only: Next streams the page into a hidden `div#S:0` that holds a second, unfiltered copy
+            # until its swap script has run (#273: this, not only hydration, made the counts read 2/1).
+            n_present = p.get_by_text(present, exact=True).filter(visible=True).count()
+            n_absent = p.get_by_text(absent, exact=True).filter(visible=True).count()
+            r.expect(n_present == 1 and n_absent == 0,
+                     f"{label} chip shows {present} and hides {absent} (counts {n_present}/{n_absent})")
         r.shot("filter-unrated")
-        p.get_by_role("button", name=re.compile("^All")).first.click()
-        before = p.get_by_role("button", name="Return to feed").count() + p.get_by_role("button", name="Allow in feed again").count()
-        p.get_by_role("button", name="Load more").click()
-        p.get_by_text("Verify Filler 55", exact=True).wait_for(timeout=10000)
-        after = p.get_by_role("button", name="Return to feed").count() + p.get_by_role("button", name="Allow in feed again").count()
+        click_chip(p.get_by_role("button", name=re.compile("^All")))
+        def rows():
+            return sum(p.get_by_role("button", name=n).filter(visible=True).count() for n in ("Return to feed", "Allow in feed again"))
+        before = rows()
+        click_hydrated(p.get_by_role("button", name="Load more"))
+        p.get_by_text("Verify Filler 55", exact=True).filter(visible=True).wait_for(timeout=10000)
+        after = rows()
         r.expect(before == 50 and after == 63, f"Load more: 50 rows, then all 63 (got {before} -> {after})")
         r.expect(p.get_by_role("button", name="Load more").count() == 0, "Load more disappears when no pages remain")
         r.shot("after-load-more", full_page=True)
@@ -469,7 +535,7 @@ def saved():
             r.expect(p.get_by_role("button", name=f"Remove {a}").count() == 1, f"{a} has a card with a Remove button")
         r.shot("saved")
         with p.expect_response(lambda s: "/api/saves" in s.url and s.request.method == "DELETE") as resp:
-            p.get_by_role("button", name="Remove Low").click()
+            click_hydrated(p.get_by_role("button", name="Remove Low"))
         r.expect(resp.value.ok, f"Remove Low sent DELETE /api/saves ({resp.value.status})")
         r.expect(p.get_by_text("2 artists").count() == 1 and p.get_by_role("button", name="Remove Low").count() == 0, "the card leaves and the header reads 2 artists")
         left = r.sql(f"select count(*)::int as n from saves where user_id = '{u}'")
@@ -516,6 +582,33 @@ def settings_delete():
         r.shot("landing-after-delete")
         p.goto(r.url("/settings"))
         r.expect("/sign-in" in p.url, f"signed out: /settings now redirects to sign-in ({p.url})")
+        return r.passed()
+
+
+def settings_retired_genre():
+    """Opening Settings with a genre the app no longer has saves nothing and says nothing; the next genre change drops it (#285 F4)."""
+    with Run(f"settings-retired-genre-{STAMP}") as r:
+        p = r.page
+        _, u = new_account_with(r, "retired", "feed")
+        r.sql(f"update users set selected_genres = array['no-such-genre-xyz', 'shoegaze'] where id = '{u}'")
+        genres = lambda: r.sql(f"select selected_genres from users where id = '{u}'")
+        before = genres()
+        sent = len(r.requests)            # leaving onboarding saved settings too
+        patches = lambda: [q for q in r.requests[sent:] if q.startswith("PATCH") and "/api/settings" in q]
+        p.goto(r.url("/settings"))
+        section = p.get_by_role("button", name=re.compile("^Genres"))
+        click_hydrated(section)
+        p.wait_for_timeout(3000)          # the clean-up used to run, and toast, right after the page loaded
+        r.shot("opened")
+        toasts = p.locator("[data-sonner-toast]").all_inner_texts()
+        r.expect(not toasts, f"opening Settings shows no message ({toasts})")
+        r.expect(not patches() and genres() == before, f"opening Settings saves nothing ({patches()}, {genres()})")
+        r.expect(section.inner_text().split() == ["Genres", "1"], f"the picker works and counts only the genre that still exists ({section.inner_text()!r})")
+        p.get_by_placeholder("Search genres").fill("bebop")
+        with p.expect_response(lambda s: "/api/settings" in s.url and s.request.method == "PATCH") as saved:
+            p.get_by_role("button", name=re.compile("^Bebop", re.I)).first.click()
+        r.expect(saved.value.ok and '["shoegaze","bebop"]' in genres(), f"picking a genre saves the list without the old one ({genres()})")
+        r.shot("after-a-pick")
         return r.passed()
 
 
@@ -575,10 +668,72 @@ def onboarding_seeds_fail():
         return r.passed(allow=("500 (Internal Server Error)  (https://localhost:3947/api/onboarding/seeds)",))
 
 
+def back_after_change():
+    """Back to Settings after a genre change, and to Saved after an unsave, shows the change; the next genre pick keeps it (#349)."""
+    with Run(f"back-after-change-{STAMP}") as r:
+        p = r.page
+        name, u = new_account_with(r, "back", "feed")
+        r.seed(name, "history")
+        r.seed(name, "saved")
+        genres = lambda: r.sql(f"select selected_genres from users where id = '{u}'")
+        nav = p.get_by_role("navigation", name="Main")
+        # Server renders of /feed that leaving asks for (not prefetches).
+        feed_renders = []
+        p.on("request", lambda q: feed_renders.append(q.url) if re.search(r"/feed\?_rsc=", q.url) and "next-router-prefetch" not in q.headers else None)
+
+        def leave():
+            feed_renders.clear()
+            nav.get_by_role("link", name=re.compile("^Feed")).first.click()
+            p.wait_for_url(at("/feed"))
+            p.wait_for_timeout(1500)
+            # Known: 2 (the visit's own, and useRefreshOnLeave's router.refresh() from the unmount, which lands on the next page). Recorded, not asserted.
+            r.note("feed renders asked for on leaving", str(len(feed_renders)))
+
+        def pick(genre):
+            p.get_by_placeholder("Search genres").fill(genre)
+            with p.expect_response(lambda s: "/api/settings" in s.url and s.request.method == "PATCH") as saved:
+                p.get_by_role("button", name=re.compile(f"^{genre}", re.I)).first.click()
+            return saved.value.ok
+
+        nav.get_by_role("link", name=re.compile("^Settings")).first.click()
+        p.wait_for_url(at("/settings"))
+        click_hydrated(p.get_by_role("button", name=re.compile("^Genres")))
+        r.expect(pick("bebop") and "bebop" in genres(), f"picking Bebop saves it ({genres()})")
+        leave()
+        p.go_back()
+        p.wait_for_url(at("/settings"))
+        section = p.get_by_role("button", name=re.compile("^Genres"))
+        click_hydrated(section)
+        r.shot("settings-after-back")
+        r.expect(section.inner_text().split() == ["Genres", "1"], f"after Back the picker still counts Bebop ({section.inner_text()!r})")
+        r.expect(pick("shoegaze") and '["bebop","shoegaze"]' in genres(), f"the next pick keeps Bebop ({genres()})")
+
+        nav.get_by_role("link", name=re.compile("^Saved")).first.click()
+        p.wait_for_url(at("/saved"))
+        p.get_by_text("3 artists", exact=True).wait_for(timeout=10000)
+        with p.expect_response(lambda s: "/api/saves" in s.url and s.request.method == "DELETE") as resp:
+            click_hydrated(p.get_by_role("button", name="Remove Low"))
+        r.expect(resp.value.ok, f"Remove Low sent DELETE /api/saves ({resp.value.status})")
+        leave()
+        p.go_back()
+        p.wait_for_url(at("/saved"))
+        p.wait_for_timeout(1500)
+        r.shot("saved-after-back")
+        r.expect(p.get_by_role("button", name="Remove Low").count() == 0 and p.get_by_text("2 artists", exact=True).count() == 1,
+                 "after Back, Saved no longer lists Low and reads 2 artists")
+        return r.passed()
+
+
 JOURNEYS = {
     "signin": signin, "disabled-buttons": disabled_buttons, "feed-render": feed_render, "feed-triage": feed_triage, "feed-landscape": feed_landscape, "feed-save": feed_save, "history-return": history_return,
-    "history-filters": history_filters, "saved": saved, "settings-delete": settings_delete, "onboarding-seeds-fail": onboarding_seeds_fail,
+    "history-filters": history_filters, "saved": saved, "settings-delete": settings_delete, "settings-retired-genre": settings_retired_genre, "onboarding-seeds-fail": onboarding_seeds_fail,
+    "back-after-change": back_after_change,
 }
+from journeys_promises import PROMISES  # noqa: E402  (#287: need `FV_FAKES=1 fv launch`)
+JOURNEYS.update(PROMISES)
+
+from journeys_feed import FEED_JOURNEYS  # noqa: E402  (#288: need `FV_FAKES=1 fv launch`)
+JOURNEYS.update(FEED_JOURNEYS)
 
 if __name__ == "__main__":
     names = sys.argv[1:]
@@ -586,8 +741,13 @@ if __name__ == "__main__":
         for k, f in JOURNEYS.items():
             print(f"{k:24} {f.__doc__}")
         sys.exit(0)
+    # `all` = the older journeys (Last.fm switched off in the fake, so they meet a keyless app), then the promise journeys (#287),
+    # promise-itunes-429 last: it opens the app's iTunes breaker. Needs `FV_FAKES=1 fv launch`. `promises` = the promise journeys only.
+    promises = [n for n in PROMISES if n != "promise-itunes-429"] + ["promise-itunes-429"]
     if names == ["all"]:
-        names = list(JOURNEYS)
+        names = [n for n in JOURNEYS if n not in PROMISES] + promises
+    if names == ["promises"]:
+        names = promises
     failed = []
     for n in names:
         print(f"=== {n}")
@@ -595,6 +755,9 @@ if __name__ == "__main__":
         # the same one. No journey here tests the limiter, so its window is cleared between journeys.
         from fvdrive import sql
         sql("delete from login_attempts")
+        if n not in PROMISES:
+            from journeys_promises import fake
+            fake("/__mode", {"lastfm": "down"})
         try:
             if not JOURNEYS[n]():
                 failed.append(n)

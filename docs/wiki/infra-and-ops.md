@@ -1,6 +1,6 @@
 ---
 title: Infra & Ops
-updated: 2026-12-20
+updated: 2026-12-22
 related: [[auth-and-session]], [[api-routes]], [[data-model]]
 ---
 
@@ -39,11 +39,20 @@ Five jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
   logs `prune skipped` and deletes no Feed rows. It also deletes `login_attempts` rows older
   than 24 hours (which is also when a new-account bucket's 24h window ends, #218).
 - `GET /api/cron/weekly-feed`, hourly on Wednesdays 06:00 to 23:00 UTC: regenerates every onboarded user's Feed,
-  an even share per run (`shareOf`) so Last.fm and iTunes see no burst. `last_generated_at` is stamped first:
-  one try a week each, and anyone who generated that day is skipped. The old queue is dropped only once at least
+  an even share per run (`shareOf`) so Last.fm and iTunes see no burst. `last_generated_at` (the build stamp, `FeedQueue.claimBuild`) is stamped first,
+  so nobody gets two Feeds in a week, and anyone who generated that day is skipped. If the build failed, was cut by its time budget, or a music
+  service was down (`sourceDown`), the stamp is moved to just before that Wednesday (`BuildClaim.release`), so a later hourly run tries again,
+  after everyone not reached yet (#285). A build that merely found few artists is not tried again. The old queue is dropped only once at least
   `MIN_FRESH_CARDS` new artists are in, so an outage cannot empty a Feed.
+  No new user starts after 150 s, and each build is stopped by 270 s from the run's start, an absolute time that includes the blocking part (#352): a blocking part still running then is given up on (the user is released, like an outage, and the build is stopped when it returns), and the colour pass starts no batch after it (one batch takes up to 13 s); the log's
+  `deferred=` counts the users of the run's share it did not reach. If a Regenerate began after this build, its list is left alone.
 - `GET /api/cron/weekly-playlist`, hourly 05:00 to 07:00 UTC on Thursdays (midnight to 3 am Eastern in winter,
   1 to 4 am in summer) plus 05:00 UTC daily for leftovers ([[spotify-playlist]]).
+  Per user, so the whole path fits in 300 s (#349): no user starts after 120 s; a blocking build is given up on after 90 s, or at 210 s from the run's start if that comes first (and stopped when it returns: background aborted, confirms flushed); the top-up's background tiers are stopped by 210 s from the run's start; the top-up skips the colour pass (the nightly job paints); the playlist step gets 85 s (token refresh, a 45 s search that no Spotify retry may outlast, 30 s of writes). The user's `playlist_requested_at` lock stays alive while the top-up runs (the turn stamps itself every 90 s, `claimTurn(…, { stayAlive: true })`) and is stamped again before the playlist step (a failed stamp skips the user), so it is never older than `RUN_MS` (180 s) and an account delete waits for it.
+- Time budgets: `lib/run-clock.ts` turns a route's `maxDuration` into absolute deadlines (`runClock(route).by(reserve)`,
+  `.past(reserve)`), so each budget is a reserve before the run's end. Next reads `maxDuration` as a literal, so every
+  route still writes its own; `lib/run-clock.test.ts` checks each literal against `MAX_DURATION_S`. The playlist lock's
+  `RUN_MS` is playlist/send's entry there.
 - Vercel Hobby allows each cron entry one run a day, so an hourly job is one `vercel.json` entry per hour.
   The last hour of each is repeated as `LAST_HOUR` in its route.
 
@@ -52,16 +61,18 @@ See [[api-routes]].
 ## Artist pictures — `lib/feed/artist-pictures.ts`
 Last.fm has no artist images, so an artist without one gets the album cover of a confirmed
 preview, written to `artists.image_url` only while it is null. Two writers: the post-generation
-colour pass (live queue) and the last step of the 03:00 `/api/cron/recommendations` run, which
-fills the stored backlog and up to 300 missing colours. History reads the `artists` row over the
+colour pass (live queue; a build on a clock starts no batch of it after its deadline) and the last step of the 03:00 `/api/cron/recommendations` run, which
+fills the stored backlog and up to 300 missing colours (none stored, or the fallback stored before #349), read from a random id onward so ones that fail every night cannot hold the front. A failed
+extraction stores nothing, so a later pass or night retries it. History reads the `artists` row over the
 card's older copy; Saved and artist search read it directly.
 
 ## Color extraction — `lib/colour-extraction.ts`
 Server-only. Fetches artist image from an allowlisted CDN set (`i.scdn.co`,
 `mosaic.scdn.co`, `is[1-5]-ssl.mzstatic.com`), 8s fetch timeout, 5MB cap, `node-vibrant`
 (5s parse timeout). Enforces WCAG AA contrast vs black (lightens in HSL until ≥4.5:1 or
-falls back to `#8b5cf6`). Runs in `after()` during generation; writes
-`artists.artist_color` and copies it into the user's `recommendation_cache.artist_data`. Client-safe helpers in `lib/color-utils.ts`
+falls back to `NO_COLOUR`, `#8b5cf6`, in `lib/color-utils.ts`). Runs in `after()` during generation, through
+`fillArtistColours` in `lib/feed/artist-pictures.ts` (the one writer of `artists.image_url` and `artists.artist_color`);
+`FeedQueue.paint` copies it into the user's `recommendation_cache.artist_data`. Client-safe helpers in `lib/color-utils.ts`
 (`sanitizeHex`, `stringToVibrantHex`, `hexToRgba`).
 
 ## Small but load-bearing
@@ -80,7 +91,14 @@ by request-count, not wall-clock.
 
 ## Tests & build
 `vitest` (`npm test`), `next build`, `eslint`. `npm run build` is `vitest run && next build`,
-so a failing test blocks a Vercel deploy. Genre/cache scripts via `npx tsx` (see
+so a failing test blocks a Vercel deploy.
+
+Anything that asserts persistence (what lands in a table, a unique/foreign key, a trigger, an RPC body, how a
+database error is answered) is a database check, `*.check.ts`, run by `fv test` inside `npm run check` against the
+verify stack's own local Supabase (`lib/feed-queue/check-kit.ts`). `npm test` never collects them, so it needs no
+database, and it does not test persistence. The one in-memory fake,
+`lib/recommendation/__fixtures__/fake-supabase.ts`, is for unit tests where tables are only input. Recorded results
+(`lib/feed-queue/recorded/`) keep outcomes; a request count is asserted only where the count is the promise. Genre/cache scripts via `npx tsx` (see
 [[genre-system]]).
 
 The static design mockups moved from `public/mockups/` to `docs/archive/mockups/` on

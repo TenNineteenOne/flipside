@@ -158,6 +158,7 @@ describe("getHistoryPage — signal precedence", () => {
     const supabase = makeSupabase({ cache, feedback })
     const { history } = await getHistoryPage(supabase, "user-1", { offset: 0, limit: 10 })
     expect(history[0].signal).toBe("thumbs_up")
+    expect(history[0].dismissed).toBe(true) // what the row is once the Like goes
   })
 
   it("skip_at maps to dismissed when no feedback", async () => {
@@ -199,6 +200,14 @@ describe("getHistoryPage — failed reads", () => {
     const failed = { eq: () => failed, is: () => failed, in: async () => ({ data: null, error: { message: "boom" } }) }
     supabase.from = (table: string) => (table === broken ? { select: () => failed } : from(table))
     await expect(getHistoryPage(supabase, "user-1", { offset: 0, limit: 5 })).rejects.toMatchObject({ message: "boom" })
+  })
+
+  it("throws the database's own error when the queue cannot be read: the route looks at its code", async () => {
+    const supabase = makeSupabase({ cache: [] })
+    const error = { message: "boom", code: "57014" }
+    const failed = { eq: () => failed, not: () => failed, order: () => failed, range: async () => ({ data: null, error }) }
+    supabase.from = () => ({ select: () => failed })
+    await expect(getHistoryPage(supabase, "user-1", { offset: 0, limit: 5 })).rejects.toBe(error)
   })
 })
 

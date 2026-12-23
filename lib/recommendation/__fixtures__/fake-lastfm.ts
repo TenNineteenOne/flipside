@@ -53,9 +53,6 @@ export function createFakeLastfm(): FakeLastfm {
     async searchArtists() {
       return []
     },
-    async userArtistPlays() {
-      return []
-    },
   }
   return fake
 }

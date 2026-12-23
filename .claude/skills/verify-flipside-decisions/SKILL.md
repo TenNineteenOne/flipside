@@ -1,6 +1,6 @@
 ---
 name: verify-flipside-decisions
-description: "Re-check the rules about one artist's decision state (Like, Pass, Dismiss, Save, Undo, History's Return to feed) with a TLA+ model plus a comparison against the real SQL functions, routes and client store. Use before merging any change to rpc_record_feedback_v2 / rpc_delete_feedback_v2 / rpc_clear_dismiss_v2, app/api/feedback, app/api/dismiss, app/api/saves, lib/client/artist-signals.ts, lib/feed/decision.ts, the undo in lib/hooks/use-feed-triage.ts, History's handleUndo, or the queries in feed-query.ts and lib/history/query.ts; and when someone asks to verify, model-check or fix the Feed undo, un-like, or Return to feed."
+description: "Re-check the rules about one artist's decision state (Like, Pass, Dismiss, Save, Undo, History's Return to feed) with a TLA+ model plus a comparison against the real SQL functions, routes and client store. Use before merging any change to rpc_record_feedback_v2 / rpc_delete_feedback_v2 / rpc_clear_dismiss_v2, app/api/feedback, app/api/dismiss, app/api/saves, lib/client/artist-signals.ts, lib/feed/decision.ts, the undo in lib/client/feed-triage.ts, History's handleUndo, or the reads in lib/feed-queue/index.ts and lib/history/query.ts; and when someone asks to verify, model-check or fix the Feed undo, un-like, or Return to feed."
 ---
 
 # Verify flipside decisions
@@ -18,7 +18,7 @@ About 50 seconds. It needs `mise` on PATH (it installs a pinned TLC and Java thr
 It does three things and exits 0 only if all three match what is recorded:
 
 1. **Model.** TLC checks each rule of `Decisions.tla` in each config and compares with `expected.txt`.
-2. **Conformance** (`harness/conformance.check.ts`). The model's tables (what each request does to the rows, what the pages read, which requests each tap sends) are printed by TLC from `Tables.tla` and compared, row by row, with the real code: the migrations applied to a real Postgres, the real route handlers, `getUnseenRecommendations`, `getHistoryPage`, and the real `createArtistFeedback` store and `decide()`.
+2. **Conformance** (`harness/conformance.check.ts`). The model's tables (what each request does to the rows, what the pages read, which requests each tap sends) are printed by TLC from `Tables.tla` and compared, row by row, with the real code: the migrations applied to a real Postgres, the real route handlers, `FeedQueue.load`, `getHistoryPage`, and the real `createArtistFeedback` store and `decide()`.
 3. **Replay** (`harness/replay.check.ts`). Each known finding is driven through the real client store, routes and SQL, one call per model step, and must still happen.
 
 ## The rules
@@ -60,19 +60,19 @@ Yes if it edits any of these (the coverage record). Run `git diff --stat dde8909
 
 | Model part (`Decisions.tla`) | Code |
 |---|---|
-| `Apply` | `supabase/migrations/` (latest definitions: `rpc_record_feedback_v2`, `rpc_delete_feedback_v2`, `rpc_clear_dismiss_v2` in `0036_artist_identity_additive.sql`; any later migration that touches `feedback`, `recommendation_cache.seen_at/skip_at` or `saves`), `app/api/feedback/route.ts`, `app/api/feedback/[artistId]/route.ts`, `app/api/dismiss/[artistId]/route.ts`, `app/api/saves/route.ts`, `lib/taste-change.ts` (must stay a no-op for feedback, save and undismiss) |
-| `InQueue` | `lib/recommendation/feed-query.ts` `getUnseenRecommendations` |
-| `InHistory`, `ServerSignal` | `lib/history/query.ts` `getHistoryPage` |
+| `Apply` | `supabase/migrations/` (latest definitions: `rpc_record_feedback_v2`, `rpc_delete_feedback_v2`, `rpc_clear_dismiss_v2` in `0036_artist_identity_additive.sql`; any later migration that touches `feedback`, `recommendation_cache.seen_at/skip_at` or `saves`), `app/api/feedback/route.ts`, `app/api/feedback/[artistId]/route.ts`, `app/api/dismiss/[artistId]/route.ts`, `app/api/saves/route.ts`, `lib/feed-queue/index.ts` (`markSeen`, `returnToFeed`; feedback, save and undismiss must not call `invalidate`) |
+| `InQueue` | `lib/feed-queue/index.ts` `load` (its `unrated`) |
+| `InHistory`, `ServerSignal` | `lib/history/query.ts` `getHistoryPage`, `lib/feed-queue/index.ts` `metPage` |
 | `JudgeSteps`, `JudgeTarget`, `TapUndo`'s `undoTo` | `lib/client/artist-signals.ts` `classifyFeedbackOp`, `setSignal`; `lib/feed/decision.ts` `decide` |
 | `RestoreSteps`, `RestoreSoft`, the tab's `kept` | `lib/client/artist-signals.ts` `restore`, `seenBefore` (set in `setSignal`'s un-like and by `markSeen`, cleared in `undismiss`) |
 | `Step`, `SaveStep` (optimistic show, per-artist queue, rollback) | `lib/client/artist-signals.ts` `createOptimisticStore`, `createArtistSaves`; `lib/keyed-serializer.ts` |
-| `Judge`, `TapUndo`, `TapSave` (which taps exist, when Undo is on offer); `SaveStep` setting `kept` | `lib/hooks/use-feed-triage.ts` `judge`, `undoLast`, `notify`, `save` (which calls `markSeen` once a save has answered) |
+| `Judge`, `TapUndo`, `TapSave` (which taps exist, when Undo is on offer); `SaveStep` setting `kept` | `lib/client/feed-triage.ts` `judge`, `undoLast`, `notify`, `save` (which calls `markSeen` once a save has answered) |
 | `ChangeTo`, `TapReturnToFeed`, `RtfFirst`, `Shown` | `components/history/history-client.tsx` `handleChangeSignal`, `handleUndo`, `hasFeedbackRow`, `shown`, and which buttons a row offers |
 | `LoadTo` | `app/(app)/feed/page.tsx` and the History page (what a fresh load shows) |
 
 **Sync commit: `dde8909`** (branch `Nick`). The model was confirmed against the code at this commit. Move it forward only after you have re-read the rows above against the code at the new commit and `check.sh` reports unchanged there.
 
-Conformance covers `Apply`, `InQueue`, `InHistory`, `ServerSignal`, `JudgeSteps`, `JudgeTarget`, `RestoreSteps`, `RestoreSoft`, `RtfFirst` and what sets and clears `kept` mechanically. The rows for `Step`/`SaveStep`, the taps in `use-feed-triage.ts` and the History buttons are covered by reading plus the replays, so a change there needs your eyes on the model.
+Conformance covers `Apply`, `InQueue`, `InHistory`, `ServerSignal`, `JudgeSteps`, `JudgeTarget`, `RestoreSteps`, `RestoreSoft`, `RtfFirst` and what sets and clears `kept` mechanically. The rows for `Step`/`SaveStep`, the taps in `lib/client/feed-triage.ts` (tested in `feed-triage.test.ts`) and the History buttons are covered by reading plus the replays, so a change there needs your eyes on the model.
 
 ## Reading a result
 
@@ -106,7 +106,7 @@ Never weaken a rule, shrink a bound or remove a tap from the model to get back t
 
 ## Not covered
 
-- Regenerate, the engine's `writeScored` re-queue, the nightly cron, expiry and the 7-day cooldown running out (`app/api/recommendations/generate/route.ts`, `lib/recommendation/engine.ts`, `app/api/cron/recommendations/route.ts`). This is the suggested second target.
+- Regenerate, the engine's re-queue (`lib/feed-queue/writer.ts`), the nightly cron, expiry and the 7-day cooldown running out (`app/api/recommendations/generate/route.ts`, `lib/recommendation/engine.ts`, `app/api/cron/recommendations/route.ts`). This is the suggested second target.
 - More than two tabs, more than one artist, deeper request queues, a reload while requests are still in flight, the Snap swipe (no toggle), the Saved page (its unsave is the same request as the Feed's).
 - Auth, CSRF, the weekly challenge counter, RLS and grants.
 - React rendering: which buttons are on screen is modelled from the JSX by reading, and the hook lines that send requests (`judge`, `undoLast`, `save`) and History's `handleUndo` line are repeated in the harness (`conformance.check.ts` fails if the `handleUndo` line or the `save` line changes).

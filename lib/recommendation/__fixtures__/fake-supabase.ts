@@ -1,12 +1,14 @@
 /**
- * In-memory Supabase fake for the recommendation-pipeline integration tests.
+ * The one in-memory Supabase fake (unit tests). Use it only where tables are INPUT: rows the code reads to score,
+ * choose or answer. It knows no unique key, foreign key, trigger or RPC body, so a test that asserts what is written,
+ * or how a database error is answered, is a database check (`*.check.ts` through lib/feed-queue/check-kit.ts).
  *
  * NOT a general-purpose Supabase mock — it implements exactly the chainable
- * query surface the orchestrator (`buildRecommendations`) and its helpers
- * exercise:
+ * query surface its callers exercise:
  *
  *   .from(table)
- *     .select(cols)[.eq/.is/.not/.gt/.lt/.gte/.in/.or/.order/.limit/.range][.maybeSingle/.single]
+ *     .select(cols)  — columns are ignored, except seed_artists' embedded `artists(name)` (see below)
+ *       [.eq/.is/.not/.gt/.lt/.gte/.in/.or/.order(nullsFirst)/.limit/.range][.maybeSingle/.single]
  *     .insert(row | rows)[.select(cols).single()]
  *     .upsert(rows, { onConflict, ignoreDuplicates })
  *     .update(patch).eq(col, val)[.in/.lt]
@@ -38,12 +40,42 @@ export interface FakeSupabase {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type RpcHandler = (args: any, tables: Tables) => { data?: unknown; error: { message: string } | null }
 
+/** `(a,"b c",d)` → values; null when the list is malformed (a quote that ends mid-value). */
+export function parsePostgrestList(list: string): string[] | null {
+  const body = list.startsWith("(") && list.endsWith(")") ? list.slice(1, -1) : list
+  const out: string[] = []
+  let i = 0
+  while (i <= body.length) {
+    if (body[i] === '"') {
+      let v = ""
+      i++
+      while (i < body.length && body[i] !== '"') {
+        if (body[i] === "\\") i++
+        v += body[i++] ?? ""
+      }
+      if (body[i] !== '"') return null
+      i++
+      if (i < body.length && body[i] !== ",") return null
+      out.push(v)
+    } else {
+      const end = body.indexOf(",", i)
+      out.push(body.slice(i, end === -1 ? body.length : end))
+      i = end === -1 ? body.length : end
+    }
+    i++
+  }
+  return out
+}
+
 export function createFakeSupabase(
   initial: Tables = {},
   opts: {
     rpcs?: Record<string, RpcHandler>
-    /** Per-table failure injection: "error" → `{ error }` result, "throw" → rejected promise. */
-    fail?: Record<string, "error" | "throw">
+    /**
+     * Per-table failure injection: "error" → `{ error }` result, "throw" → rejected promise,
+     * a function → `{ error }` for a select whose matching rows it accepts (fail one read of a shared table).
+     */
+    fail?: Record<string, "error" | "throw" | ((matching: Row[]) => boolean)>
   } = {},
 ): FakeSupabase {
   const queries: FakeSupabase["queries"] = []
@@ -60,19 +92,21 @@ export function createFakeSupabase(
     let ignoreDuplicates = false
     let single = false
     let maybeSingle = false
-    const orderSpecs: Array<{ col: string; ascending: boolean }> = []
+    const orderSpecs: Array<{ col: string; ascending: boolean; nullsFirst: boolean }> = []
     let limitN: number | null = null
     let rangeSpec: [number, number] | null = null
     let inVals: unknown[] | undefined
+    let embedArtistName = false
 
     function matching(): Row[] {
       let rows = ensure(table).filter((r) => filters.every((f) => f(r)))
       if (orderSpecs.length) {
         rows = [...rows].sort((a, b) => {
-          for (const { col, ascending } of orderSpecs) {
+          for (const { col, ascending, nullsFirst } of orderSpecs) {
             const av = a[col]
             const bv = b[col]
             if (av === bv) continue
+            if (av == null || bv == null) return (av == null) === nullsFirst ? -1 : 1
             return (av < bv ? -1 : 1) * (ascending ? 1 : -1)
           }
           return 0
@@ -88,14 +122,20 @@ export function createFakeSupabase(
       queries.push({ table, op, in: inVals })
       const failure = opts.fail?.[table]
       if (failure === "throw") throw new Error(`fake ${table} ${op} threw`)
-      if (failure === "error") return { data: null, error: { message: `fake ${table} ${op} failed` } }
+      if (failure === "error" || (typeof failure === "function" && op === "select" && failure(matching()))) return { data: null, error: { message: `fake ${table} ${op} failed` } }
       const t = ensure(table)
       if (op === "select") {
         // PostgREST's max-rows cap: a select never returns more than 1000 rows.
         const rows = matching().slice(0, 1000)
         if (single) return { data: rows[0] ?? null, error: rows.length ? null : { message: "no rows" } }
         if (maybeSingle) return { data: rows[0] ?? null, error: null }
-        return { data: rows.map((r) => ({ ...r })), error: null }
+        // seed_artists' `artists(name)`: the roster row by artist_id, null for a pick with none.
+        const embed = (r: Row) => {
+          if (!embedArtistName || table !== "seed_artists") return {}
+          const a = r.artist_id ? ensure("artists").find((x) => x.id === r.artist_id) : undefined
+          return { artists: a ? { name: a.name } : null }
+        }
+        return { data: rows.map((r) => ({ ...r, ...embed(r) })), error: null }
       }
       if (op === "insert") {
         if (Array.isArray(payload)) {
@@ -136,7 +176,8 @@ export function createFakeSupabase(
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const q: any = {
-      select() {
+      select(cols?: string) {
+        embedArtistName = !!cols?.includes("artists(name)")
         return q
       },
       insert(row: Row) {
@@ -196,18 +237,28 @@ export function createFakeSupabase(
       },
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       in(col: string, vals: any[]) {
-        inVals = vals
-        const s = new Set(vals)
-        filters.push((r) => s.has(r[col]))
+        // Through the wire format: postgrest-js quotes a value only when it holds , ( ) and escapes nothing, then
+        // PostgREST parses the list. A value only matches if it survives that, as on the real server (#352).
+        return q.filter(col, "in", `(${[...new Set(vals)].map((v) => (typeof v === "string" && /[,()]/.test(v) ? `"${v}"` : `${v}`)).join(",")})`)
+      },
+      /** Only `in`, with the list as PostgREST reads it: a quoted value ends at its first unescaped quote; a list it cannot read matches nothing (the whole chunk, as on the real server). */
+      filter(col: string, op: string, list: string) {
+        if (op !== "in") throw new Error(`fake supabase: filter op "${op}" is not supported`)
+        const vals = parsePostgrestList(list)
+        inVals = vals ?? []
+        const set = new Set(vals ?? [])
+        filters.push((r) => vals !== null && set.has(typeof r[col] === "string" ? r[col] : String(r[col])))
         return q
       },
-      // PostgREST `or` filter — supports `col.is.null` and `col.{eq,lt,gt}.value` terms.
+      // PostgREST `or` filter — supports `col.is.null`, `col.not.is.null` and `col.{eq,lt,gt}.value` terms.
       or(expr: string) {
         const terms = expr.split(",").map((term) => {
           const [col, cmp, ...rest] = term.split(".")
           const val = rest.join(".")
           return (r: Row) =>
-            cmp === "is" && val === "null"
+            cmp === "not" && val === "is.null"
+              ? r[col] != null
+              : cmp === "is" && val === "null"
               ? r[col] == null
               : r[col] != null &&
                 (cmp === "eq" ? String(r[col]) === val : cmp === "lt" ? r[col] < val : cmp === "gt" ? r[col] > val : false)
@@ -215,8 +266,8 @@ export function createFakeSupabase(
         filters.push((r) => terms.some((f) => f(r)))
         return q
       },
-      order(col: string, opts: { ascending: boolean }) {
-        orderSpecs.push({ col, ascending: opts.ascending })
+      order(col: string, opts: { ascending: boolean; nullsFirst?: boolean }) {
+        orderSpecs.push({ col, ascending: opts.ascending, nullsFirst: opts.nullsFirst ?? !opts.ascending }) // Postgres's default
         return q
       },
       limit(n: number) {

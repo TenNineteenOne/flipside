@@ -1,6 +1,6 @@
 ---
 title: API Routes
-updated: 2026-12-20
+updated: 2026-12-22
 related: [[generation-engine]], [[music-providers]], [[auth-and-session]], [[data-model]]
 ---
 
@@ -42,24 +42,21 @@ All three authed wrappers turn a handler's 5xx (or throw) into 401 when the sign
 
 | Route | Method | Does | Calls |
 |---|---|---|---|
-| `/api/recommendations` | GET | the unrated artists on the user's saved Feed list (`loadFeed`, [[spotify-playlist]]) | cache only |
-| `/api/recommendations/generate` | POST | `buildRecommendations`; refuses (429) if unexpired unseen ≥60 unless `?replace=true` (checked before the cooldown claim); 401 if the `users` row is gone; 30s per-user cooldown (the only generation-volume limit; accounts per network are capped at sign-in, #218); with `?replace=true` the old unseen, non-dismissed rows are deleted after the build returns, and only if it wrote or re-queued something (see [[generation-engine]]); no `?genre` filter any more; schedules `finish()` (secondary + preview flush) + color via `after()` | [[generation-engine]], Spotify, iTunes |
-| `/api/artists/[id]/tracks` | GET | lazy tracks for a card; cache→iTunes; name/ID cross-check guards cache poisoning | **iTunes only** |
+| `/api/recommendations` | GET | the unrated artists on the user's saved Feed list (`FeedQueue.load`, [[spotify-playlist]]), plus headers `X-Feed-Built-At` (when the oldest of them was written; absent with none) and `X-Server-Now`, so a Regenerate whose answer was lost can tell the new Feed from the old one | cache only |
+| `/api/recommendations/generate` | POST | `buildFeed` (`"append"`, or `"replace now"` with `?replace=true`); refuses (429) if unexpired unseen ≥60 (with "Underground only", counting only the artists it shows, #285) unless `?replace=true` (checked before the cooldown claim); 401 if the `users` row is gone; 30s per-user cooldown (the only generation-volume limit; accounts per network are capped at sign-in, #218); with `?replace=true` the old unseen, non-dismissed rows are set aside at once (expired, not deleted, so an open card can still be rated); `settle` brings them back if the build left too few artists (see [[generation-engine]]); no `?genre` filter any more; schedules `finish()` (secondary + preview flush, settle, colour) via `after()`; answers `{ count, pending, softenedFilters }` with header `X-Feed-Replaced: true` when it set the old queue aside (`FeedBuild.replaced`) (also with `count` 0: a build of only re-picked waiting rows); `false`: the old queue stays for now, and goes when the background part writes something (`FeedQueue.replacing` settles it); header `X-Feed-Kept: true` (count 0) when some music-source lookups failed and the queue, with unrated cards waiting, was kept as it was (the build verdict's "keep"; the Feed says its Feed is unchanged rather than "No new artists found") | [[generation-engine]], Spotify, iTunes |
 
 ## Feedback, saves, history
 
-Which caches each taste change invalidates is decided in one place: `lib/taste-change.ts`
-(`onTasteChanged` / `invalidationFor`). Today only a settings change to `selectedGenres`
-(a different set of current genres) wipes anything (the user's unseen Feed rows); `fameLevel`, thumbs, saves, undismiss and seed
-changes reach the next batch through the engine's normal reads. A `skip` is not a taste change.
+None of these, and no settings change, clears the Feed queue. Genres (#294), `fameLevel`, thumbs, saves,
+undismiss and seed changes reach the next batch through the engine's normal reads.
 The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205).
 
 | Route | Method | Does |
 |---|---|---|
 | `/api/feedback` | POST | thumbs-up first ensures this week's `user_challenges` row (`ensureCurrentChallenge`) so the RPC can credit it; `rpc_record_feedback_v2`. A `railKey` from an old Explore client is ignored |
-| `/api/feedback/[artistId]` | DELETE | `rpc_delete_feedback_v2` (undo thumbs), 204 |
+| `/api/feedback/[artistId]` | DELETE | soft-deletes the live feedback row (`deleted_at`; undo thumbs) with one update on the service client, 204; `seen_at`, `skip_at` and the challenge are untouched. With `?signal=<thumbs_up\|thumbs_down\|skip>` (the verdict the device showed) the update is conditional on the stored verdict being that one, so a stale device can't remove a newer verdict from another, even one written a moment before; without it (History) whatever is there goes; a bad `signal` is 400; no row matched is 409 with the stored verdict as `signal` (null for none) and changes nothing (the Undo then stops before clearing seen_at, and the device shows that verdict). `rpc_delete_feedback_v2` is no longer called |
 | `/api/dismiss/[artistId]` | DELETE | stamps the row's `created_at` = now and `expires_at` = now + 30 days (as the engine's re-queue does, so the returned card outlives the nightly cron; 500 and nothing changed if that fails), then `rpc_clear_dismiss_v2`, 204 |
-| `/api/saves` | POST/DELETE | upsert/delete `saves`; POST first ensures this week's challenge row (`ensureCurrentChallenge`) and credits a `save_*` challenge via `rpc_increment_challenge_progress(p_signal 'save')` only when the save row didn't exist before; response keeps `playlistId: null` (the Spotify-playlist branch was removed in #175) |
+| `/api/saves` | POST/DELETE | upsert/delete `saves`; POST first ensures this week's challenge row (`ensureCurrentChallenge`) and credits a `save_*` challenge via `rpc_increment_challenge_progress(p_signal 'save')` only when this request made the save row: the write is one insert-or-nothing (`ignoreDuplicates`) that answers with the row it made, so two tabs saving at once credit once and a re-save changes nothing (#349); a failed write answers 500 and credits nothing (#313); response keeps `playlistId: null` (the Spotify-playlist branch was removed in #175) |
 | `/api/history` | GET | paginated seen recs + feedback/saves join |
 | `/api/history/accumulate` | POST | "Sync now". 15-min cooldown, claimed before the pull; `pullHistory` (`lib/history/pull.ts`) stores the favourites in `users.<source>_taste` and answers `{ history: { at, count } }`; the `listened_artists` rows are saved with it; missing genres and artist ids follow in `after()`. A failed pull returns 502 with the reason (no such profile, private, empty, not answering), keeps the last good favourites and leaves a 1-minute wait |
 
@@ -69,11 +66,11 @@ The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205
 |---|---|---|
 | `/api/onboarding/search` | GET | prefix match on the `artists` table (`name_lower` ILIKE, up to 10); with fewer than 5 hits, tops up from Last.fm `artist.search` (those carry an `lf:` id and `needsResolve: true`, resolved by `/api/onboarding/resolve` on selection). No Spotify call. Queries under 2 characters return an empty list; 120/min per user (in-memory), 429 over that |
 | `/api/onboarding/resolve` | POST | resolves a Last.fm-sourced onboarding suggestion to the internal artist uuid: `artists`-table exact-name doorway lookup first, MusicBrainz mbid url-rels fallback → mint under MB's canonical name (client name must match it at ≥0.8 similarity after folding diacritics, else 404; the check is skipped when exactly one name has Latin letters, e.g. "BTS" vs "방탄소년단"); 404 when unresolvable; 30/min per-user in-memory rate limit |
-| `/api/onboarding/seeds` | POST | upsert `seed_artists` (3–200 per request; existing + new ≤ 200 total, same check as settings; a repeated id counts once, and the 3 minimum is counted after that) |
-| `/api/settings` | PATCH | validate + encrypt usernames + update `users` (401 if no row was updated: deleted account); a Last.fm / stats.fm username drops that source's old favourites and starts a pull, which the answer waits for at most 8 s (usually about 1 s) (`history.<source>` in the body when it made it); `selectedGenres` is stored without empty strings or duplicates (a NUL character → 400) and a change to the set of current genres (order and retired tags ignored) → unseen-feed wipe; `fameLevel` → nothing (next batch only); `adventurous` → 400 (`"adventurous is no longer a setting"`, retired) |
-| `/api/settings/seed-artists` | GET/POST/DELETE | manage seeds |
-| `/api/account` | DELETE | delete user (cascade) + sign out; answers 200 `{ success: true }` with the cleared session cookie, no redirect (the client navigates) |
-| `/api/playlist/send` | POST | put the current Feed's songs in the user's Spotify playlist; `{ playlistUrl, trackCount, missingArtists, artistIds, updatesLeft }`; one run at a time (a second press waits up to 60 s for the first, then 429) and 5 a day (429) ([[spotify-playlist]]) |
+| `/api/onboarding/seeds` | POST | `SeedPicks.add` (`lib/seed-picks/`): 3–200 per request (a repeated id counts once, and the 3 minimum is counted after that); existing + new ≤ 200 total (the `0043` trigger → 400); names from `artists`; an unknown artist → 404, a failed write → `dbError` 500, the same as settings |
+| `/api/settings` | PATCH | validate + encrypt usernames + update `users` (401 if no row was updated: deleted account); a Last.fm / stats.fm username drops that source's old favourites and starts a pull, which the answer waits for at most 8 s (usually about 1 s) (`history.<source>` in the body when it made it). `pullHistory(…, trigger)` owns each trigger's decrypt, cooldown and timing: connect 15 s (a second name inside it is pulled once the gap has passed) with the slow half 20 s later; Sync now 15 min with the slow half in `after()`; the nightly cron 15 min, inline; `selectedGenres` is stored without empty strings or duplicates (a NUL character → 400) and a change of genres reaches the next batch only and leaves the Feed queue alone (#294); `fameLevel` → nothing (next batch only); `adventurous` → 400 (`"adventurous is no longer a setting"`, retired); a stats.fm username of only dots → 400; a failed read of the saved username → JSON 500 |
+| `/api/settings/seed-artists` | GET/POST/DELETE | manage seeds through `SeedPicks` (POST as onboarding, with 1–200 per request; GET lists the roster's names) |
+| `/api/account` | DELETE | empties the user's Spotify playlist (`clearPlaylist`, best effort, after waiting up to 60 s for a running playlist update; the clear gets at most 20 s, and is cut shorter to leave the delete 10 s of `maxDuration`, then the account is deleted anyway), then deletes the user (cascade) + signs out; answers 200 `{ success: true }` with the cleared session cookie, no redirect (the client navigates) |
+| `/api/playlist/send` | POST | put the current Feed's songs in the user's Spotify playlist; `{ playlistUrl, trackCount, missingArtists, artistIds, updatesLeft }`; one run at a time (a second press waits up to 60 s for the first, then 429); 401 for a deleted account; 5 a day (429) ([[spotify-playlist]]) |
 
 ## Misc
 
@@ -97,11 +94,14 @@ search URL. The `open/[platform]` route 400s on anything but `apple_music`. See
   computed `hasMore`~~ **FIXED**: `hasMore` is now computed from a `limit + 1` overfetch in
   `lib/history/query.ts` (`getHistoryPage`), shared by `/api/history` and the `/history` page —
   exact at the boundary, no more spurious empty last page.
-- `onboarding/search` (120/min), `onboarding/resolve` (30/min), `artists/[id]/tracks` (120/min) and `open/...` (30/min) per-user rate limiters are **per serverless instance**
+- `onboarding/search` (120/min), `onboarding/resolve` (30/min) and `open/...` (30/min) per-user rate limiters are **per serverless instance**
   (not global) — both now go through the shared `createWindowLimiter` factory in
   `lib/rate-limiter.ts` (fixed-window, in-memory `Map` per instance). See that file's JSDoc for
   why this is deliberate and what the upgrade path is if it ever needs to be a hard cap.
 - `history/accumulate` passes `""` as the Spotify token when client-creds is null → silent
   401s during a throttle.
 - `after()` background work (secondary pool + color extraction) is bounded by the function's
-  max duration.
+  max duration (300 s from the request). A Regenerate has it stopped by 270 s from the request (`FeedBuild.finish(by)`, an absolute time, so the blocking part counts): an `AbortSignal` into `BuildResult.finish`
+  at 260 s (no further lookup or write starts), then up to 10 s for it to stop, so the step that brings the old
+  queue back after a thin build always runs, and runs after the writes (#285, #352). The colour pass starts no batch after 270 s. The weekly Feed job and the weekly
+  playlist's Feed top-up give each user's build the same 270 s counted from the run's start.

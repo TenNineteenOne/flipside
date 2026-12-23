@@ -11,6 +11,11 @@
 
 export const GENERATE_URL = "/api/recommendations/generate"
 
+/** What the Feed says when a generate run found nothing new. */
+export const NO_NEW_ARTISTS = "No new artists found. Try adding genres or artists in Settings."
+/** What the Feed says when the server kept the queue because some music-source lookups failed (X-Feed-Kept). */
+export const QUEUE_KEPT = "Couldn't reach the music source for new artists. Your Feed is unchanged."
+
 export type GenerateKind =
   /** 2xx with new recs written. */
   | "ready"
@@ -45,6 +50,10 @@ export interface GenerateResult {
   body: GenerateBody
   /** Server error text, or the network error's message when status is 0. */
   error?: string
+  /** Replace mode (X-Feed-Replaced): the old unrated queue was set aside, so the list read next is the new Feed (also with count 0). */
+  replaced?: boolean
+  /** X-Feed-Kept: nothing new because some music-source lookups failed, so the server kept the queue as it was. */
+  kept?: boolean
 }
 
 /**
@@ -65,7 +74,9 @@ export function classifyGenerate(status: number, body: GenerateBody): GenerateKi
 /** Read + classify a generate Response. Never throws. */
 export async function readGenerateResponse(res: Response): Promise<GenerateResult> {
   const body = (await res.json().catch(() => ({}))) as GenerateBody
-  return { kind: classifyGenerate(res.status, body), status: res.status, ok: res.ok, body, error: body.error }
+  const replaced = res.headers?.get("X-Feed-Replaced")
+  const kept = res.headers?.get("X-Feed-Kept") === "true"
+  return { kind: classifyGenerate(res.status, body), status: res.status, ok: res.ok, body, error: body.error, ...(replaced && { replaced: replaced === "true" }), ...(kept && { kept }) }
 }
 
 /** POST generate and classify. Never throws: a network failure is `{kind:"error", status:0}`. */
@@ -96,7 +107,7 @@ export function loaderAction(r: GenerateResult): { action: "refresh" } | { actio
     case "empty":
       return {
         action: "error",
-        message: "No new artists found. Try adding genres or artists in Settings.",
+        message: NO_NEW_ARTISTS,
       }
     default:
       return {
@@ -151,6 +162,10 @@ export interface ToastLike {
 export const REGEN_RETRY_MS = 3000
 export const REGEN_RETRY_FOR_MS = 35_000
 
+/** The toast when the request itself failed (status 0). A Regenerate's server usually finished; the Feed goes to look. */
+const LOST = "Lost the connection. Try again."
+const LOST_REPLACE = "Lost the connection. Looking for your new Feed."
+
 export interface FeedGenerationDeps {
   fetchImpl?: typeof fetch
   /** Injected for tests. */
@@ -169,9 +184,10 @@ export interface FeedGeneration {
    * 2xx, the server's error text (or "Generation failed") on failure — except
    * 401, which the caller handles (redirect). `replace` regenerates: the server
    * swaps the unseen queue for a fresh batch (no queue cap), and a cooldown 429
-   * is retried quietly for up to REGEN_RETRY_FOR_MS.
+   * is retried quietly for up to REGEN_RETRY_FOR_MS. A network failure (status 0) toasts `lost`
+   * (default: plain words for the mode), not the browser's own message.
    */
-  requestMore(opts?: { silent?: boolean; replace?: boolean }): Promise<GenerateResult | null>
+  requestMore(opts?: { silent?: boolean; replace?: boolean; lost?: string }): Promise<GenerateResult | null>
   /**
    * Drop the guard without waiting for the in-flight run (component unmount).
    * Reports `generating` false now; the abandoned run no longer flips it when
@@ -209,7 +225,7 @@ export function createFeedGeneration({
       return generating
     },
 
-    async requestMore({ silent = false, replace = false } = {}) {
+    async requestMore({ silent = false, replace = false, lost } = {}) {
       const id = acquire()
       if (id === null) return null
       try {
@@ -224,7 +240,7 @@ export function createFeedGeneration({
         // A released run (the page unmounted) stays quiet: its toast would
         // land on whatever page the user navigated to.
         if (!silent && id === runId && !r.ok && r.kind !== "unauthorized") {
-          toast.error(r.error ?? "Generation failed")
+          toast.error(r.status === 0 ? (lost ?? (replace ? LOST_REPLACE : LOST)) : (r.error ?? "Generation failed"))
         }
         return r
       } finally {

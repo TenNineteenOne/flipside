@@ -20,8 +20,8 @@
 (*                  app/api/feedback/[artistId]/route.ts,                  *)
 (*                  app/api/dismiss/[artistId]/route.ts,                   *)
 (*                  app/api/saves/route.ts                                 *)
-(*   InQueue        lib/recommendation/feed-query.ts                       *)
-(*   InHistory,     lib/history/query.ts                                   *)
+(*   InQueue        lib/feed-queue/index.ts load                           *)
+(*   InHistory,     lib/history/query.ts, lib/feed-queue/index.ts metPage  *)
 (*   ServerSignal                                                          *)
 (*   JudgeSteps     lib/client/artist-signals.ts classifyFeedbackOp,       *)
 (*                  setSignal; lib/feed/decision.ts decide                 *)
@@ -29,7 +29,7 @@
 (*                  (the tab's `kept`), markSeen                           *)
 (*   Step, SaveStep lib/client/artist-signals.ts createOptimisticStore     *)
 (*                  (optimistic, confirmedOp), lib/keyed-serializer.ts     *)
-(*   Undo, Save     lib/hooks/use-feed-triage.ts (undoLast, notify, save;  *)
+(*   Undo, Save     lib/client/feed-triage.ts (undoLast, notify, save;     *)
 (*                  save calls markSeen once the save has answered)        *)
 (*   ChangeTo,      components/history/history-client.tsx                  *)
 (*   ReturnToFeed   (handleChangeSignal, handleUndo, hasFeedbackRow)       *)
@@ -296,7 +296,7 @@ RequestFails(t) == Step(t, "fail")
 
 \* The same for the save queue. POST /api/saves is two statements: the saves
 \* upsert, then a seen_at stamp whose failure is only logged. A save that
-\* answered OK marks the card `kept` (use-feed-triage.ts save -> markSeen).
+\* answered OK marks the card `kept` (feed-triage.ts save -> markSeen).
 SaveStep(t, outcome) ==
   LET tb == tab[t]
       o == Head(tb.sq)

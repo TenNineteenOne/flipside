@@ -23,6 +23,41 @@ export function artistNameKey(name: string): string {
   return folded.replace(/[^\p{L}\p{M}\p{N}_\s]/gu, "").trim() || folded
 }
 
+// "feat."-style markers are never part of a band name, so they are looked for first.
+const FEAT_SEP = /\s+[(\[]?(?:feat\.?|ft\.?|featuring)\s+/i
+// "&", ",", "x", "vs.", "with" also appear inside band names ("Earth, Wind & Fire",
+// "Tyler, The Creator", "Simon & Garfunkel"). Case-sensitive on purpose: "Lil Nas X"
+// and "Malcolm X" are names, "A x B" is a credit. A comma before Jr/Sr/II/III is a suffix.
+const CREDIT_SEP = /\s+(?:&|x|\u00d7|[Vv][Ss]\.?|[Ww]ith)\s+|,\s+(?!(?:[Jj]r|[Ss]r|II|III)\b)/
+
+/** Lead before "&" / "," / "x" / "vs." / "with" when it has two or more words, else null. */
+function leadBeforeSeparator(name: string): string | null {
+  const m = CREDIT_SEP.exec(name)
+  const lead = m ? name.slice(0, m.index).trim() : ""
+  return lead.split(/\s+/).length >= 2 ? lead : null
+}
+
+/**
+ * The lead (first-named) artist of a joint credit ("Jorge Rivera-Herrans &
+ * Cast of EPIC: The Musical" → "Jorge Rivera-Herrans"), or null when `name`
+ * is not read as one. With a "feat." marker the part before it is the lead
+ * (reduced again by the ordinary rule: "A B & C D feat. E" → "A B"; "Tyler,
+ * The Creator feat. K" stays whole). Otherwise a lead before "&" / "," / "x" /
+ * "vs." / "with" counts only with two or more words, which keeps one-word band
+ * openers ("Earth, Wind & Fire", "Simon & Garfunkel", "Hall & Oates") whole.
+ * shortcut: "Drake & Future" is not read as a credit (one-word lead), and
+ * " and " / "+" / "/" are not separators; revisit if misses show up.
+ */
+export function leadArtistName(name: string): string | null {
+  const n = name.normalize("NFKC")
+  const feat = FEAT_SEP.exec(n)
+  if (feat) {
+    const head = n.slice(0, feat.index).trim()
+    return head ? (leadBeforeSeparator(head) ?? head) : null
+  }
+  return leadBeforeSeparator(n)
+}
+
 /**
  * The `artists.name_lower` column value. Exactly `name.toLowerCase()` — existing
  * rows were written this way and there is no backfill, so the DB key must never

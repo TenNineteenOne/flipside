@@ -4,16 +4,13 @@ import {
   greedyPickTop,
   backfillToTarget,
   runDeepHop,
-  augmentWithAdjacent,
-  fetchAdjacentPool,
   runWithSoftening,
-  FAR_WAIT_BUDGET_MS,
   type RunPipelineOpts,
   type PipelineRun,
 } from "./engine"
-import { withinBudget } from "@/lib/within-budget"
 import type { ScoredArtist } from "./types"
-import type { Artist, ArtistWithTracks } from "@/lib/music-provider/types"
+import { NO_TALLIES, type RunTallies } from "./build-verdict"
+import type { ArtistWithTracks } from "@/lib/music-provider/types"
 import type { SimilarArtistRef } from "@/lib/lastfm"
 
 function artist(id: string, name: string, popularity = 50, genre = "rock"): ArtistWithTracks {
@@ -367,202 +364,6 @@ describe("greedyPickTop diversity strength", () => {
   })
 })
 
-function mkArtist(id: string, pop = 40, genre = "indie"): Artist {
-  return { id, name: id, genres: [genre], imageUrl: null, popularity: pop }
-}
-
-describe("augmentWithAdjacent", () => {
-  function makeBase(n: number): ScoredArtist[] {
-    return Array.from({ length: n }, (_, i) =>
-      scored(`base${i}`, 0.9 - i * 0.01, [`Seed${i}`], "indie-rock")
-    )
-  }
-
-  /** An already-fetched adjacent pool: every name resolved, tagged "indie-pop". */
-  const poolOf = (names: string[], popOf: (n: string) => number = () => 30) => () =>
-    Promise.resolve({
-      resolved: new Map(names.map((n) => [n, mkArtist(`id_${n}`, popOf(n), "indie-pop")] as [string, Artist])),
-      nameToTag: new Map(names.map((n) => [n.toLowerCase(), "indie-pop"])),
-    })
-
-  it("injects ≤10 adjacent picks at positions ≥3", async () => {
-    const base = makeBase(20)
-    const adjNames = Array.from({ length: 12 }, (_, i) => `adj${i}`)
-    const result = await augmentWithAdjacent(base, {
-      userGenres: ["indie-rock"],
-      popularityCurve: 0.95,
-      adjacentPool: poolOf(adjNames),
-    })
-    const bleedIdxs = result
-      .map((r, i) => ({ r, i }))
-      .filter(({ r }) => r.source === "adjacent_bleed")
-      .map(({ i }) => i)
-    expect(bleedIdxs.length).toBeLessThanOrEqual(10)
-    for (const i of bleedIdxs) expect(i).toBeGreaterThanOrEqual(3)
-    // Positions 0-2 are untouched.
-    for (let i = 0; i < 3; i++) expect(result[i].source).toBe("test")
-  })
-
-  it("skips bleed when user has no selected genres", async () => {
-    const base = makeBase(20)
-    const adjacentPool = vi.fn(poolOf(["x"]))
-    const result = await augmentWithAdjacent(base, { userGenres: [], popularityCurve: 0.95, adjacentPool })
-    expect(result).toEqual(base)
-    expect(adjacentPool).not.toHaveBeenCalled()
-  })
-
-  it("excludes tags already in user's selected_genres", async () => {
-    // User already selected both indie-rock and indie-pop. Adjacency would
-    // normally return indie-pop as a close sibling, but it should be filtered.
-    const fetchedTags: string[] = []
-    const fetchTagArtists = vi.fn(async (tag: string) => {
-      fetchedTags.push(tag)
-      return ["someArtist"]
-    })
-    await fetchAdjacentPool({
-      userGenres: ["indie-rock", "indie-pop"],
-      fetchTagArtists,
-      resolveArtists: async () => new Map<string, Artist>(),
-    })
-    // indie-pop is in user's own selection — should not be queried.
-    expect(fetchedTags).not.toContain("indie-pop")
-  })
-
-  it("fetchAdjacentPool does not resolve names the caller already holds", async () => {
-    const resolveArtists = vi.fn(async () => new Map<string, Artist>())
-    await fetchAdjacentPool(
-      { userGenres: ["indie-rock"], fetchTagArtists: async () => ["Base5", "new"], resolveArtists },
-      new Set(["base5"]),
-    )
-    expect(resolveArtists).toHaveBeenCalledWith(["new"])
-  })
-
-  it("mainstream penalty orders low-pop injections ahead of high-pop", async () => {
-    const base = makeBase(20)
-    const lowNames = Array.from({ length: 10 }, (_, i) => `low${i}`)
-    const highNames = ["high1"]
-    const result = await augmentWithAdjacent(base, {
-      userGenres: ["indie-rock"],
-      popularityCurve: 0.95,
-      adjacentPool: poolOf([...lowNames, ...highNames], (n) => (n.startsWith("high") ? 80 : 20)),
-    })
-    const injected = result.filter((r) => r.source === "adjacent_bleed")
-    // 10 low + 1 high candidates → all 10 low slots filled ahead of the high.
-    expect(injected.every((r) => r.artist.popularity <= 50)).toBe(true)
-  })
-
-  describe("far pool (Wander farther, #205)", () => {
-    const resolveAs = (genre: string) => async (names: string[]) =>
-      new Map(names.map((n) => [n, mkArtist(`id_${n}`, 30, genre)] as [string, Artist]))
-    const far = (names: string[]) => ({
-      resolved: resolveAs("black-metal")(names),
-      labelOf: (n: string) => (n.startsWith("far") ? "black metal" : undefined),
-    })
-
-    it("fills the 10 slots from the far pool first and marks them outsideUsual", async () => {
-      const result = await augmentWithAdjacent(makeBase(20), {
-        userGenres: ["indie-rock"],
-        popularityCurve: 0.95,
-        adjacentPool: poolOf(Array.from({ length: 12 }, (_, i) => `adj${i}`)),
-        far: far(Array.from({ length: 12 }, (_, i) => `far${i}`)),
-      })
-      const farPicks = result.filter((r) => r.source === "far_pool")
-      expect(farPicks).toHaveLength(10)
-      expect(result.some((r) => r.source === "adjacent_bleed")).toBe(false)
-      for (const p of farPicks) expect(p.why.outsideUsual).toBe("black metal")
-      for (let i = 0; i < 3; i++) expect(result[i].source).toBe("test")
-    })
-
-    it("adjacent bleed covers a far shortfall and is never marked", async () => {
-      const result = await augmentWithAdjacent(makeBase(20), {
-        userGenres: ["indie-rock"],
-        popularityCurve: 0.95,
-        adjacentPool: poolOf(Array.from({ length: 12 }, (_, i) => `adj${i}`)),
-        far: far(["far0", "far1", "far2"]),
-      })
-      expect(result.filter((r) => r.source === "far_pool")).toHaveLength(3)
-      const adj = result.filter((r) => r.source === "adjacent_bleed")
-      expect(adj).toHaveLength(7)
-      for (const a of adj) expect(a.why.outsideUsual).toBeUndefined()
-    })
-
-    it("runs with no selected genres", async () => {
-      const on = await augmentWithAdjacent(makeBase(20), { userGenres: [], popularityCurve: 0.95, far: far(["far0"]) })
-      expect(on.filter((r) => r.source === "far_pool")).toHaveLength(1)
-    })
-
-    it("a null far result degrades to adjacent only", async () => {
-      const result = await augmentWithAdjacent(makeBase(20), {
-        userGenres: ["indie-rock"],
-        popularityCurve: 0.95,
-        adjacentPool: poolOf(["adj0", "adj1"]),
-        far: { resolved: Promise.resolve(null), labelOf: () => "x" },
-      })
-      expect(result.filter((r) => r.source === "adjacent_bleed")).toHaveLength(2)
-    })
-
-    it("a far pool slower than the budget is dropped: tier 1 gets adjacent only, no hang", async () => {
-      vi.useFakeTimers()
-      try {
-        let settleFar!: (m: Map<string, Artist>) => void
-        const slowFar = new Promise<Map<string, Artist>>((r) => { settleFar = r })
-        const run = augmentWithAdjacent(makeBase(20), {
-          userGenres: ["indie-rock"],
-          popularityCurve: 0.95,
-          adjacentPool: poolOf(["adj0", "adj1"]),
-          far: { resolved: withinBudget(slowFar, FAR_WAIT_BUDGET_MS).then((r) => r ?? null), labelOf: () => "x" },
-        })
-        await vi.advanceTimersByTimeAsync(FAR_WAIT_BUDGET_MS)
-        const result = await run
-        expect(result.some((r) => r.source === "far_pool")).toBe(false)
-        expect(result.filter((r) => r.source === "adjacent_bleed")).toHaveLength(2)
-        settleFar(new Map()) // a late far result is ignored
-        expect(vi.getTimerCount()).toBe(0)
-      } finally {
-        vi.useRealTimers()
-      }
-    })
-
-    it("withinBudget passes a fast value through and clears its timer", async () => {
-      vi.useFakeTimers()
-      try {
-        await expect(withinBudget(Promise.resolve("ok"), FAR_WAIT_BUDGET_MS)).resolves.toBe("ok")
-        expect(vi.getTimerCount()).toBe(0)
-      } finally {
-        vi.useRealTimers()
-      }
-    })
-  })
-
-  it("returns base unchanged when base has ≤ startPos items", async () => {
-    const tinyBase = makeBase(3)  // startPos = 3
-    const result = await augmentWithAdjacent(tinyBase, {
-      userGenres: ["indie-rock"],
-      popularityCurve: 0.95,
-      adjacentPool: poolOf(["x"]),
-    })
-    expect(result).toEqual(tinyBase)
-  })
-
-  it("skips adjacent-pool names the base holds", async () => {
-    const base = makeBase(20)
-    const result = await augmentWithAdjacent(base, {
-      userGenres: ["indie-rock"],
-      popularityCurve: 0.95,
-      adjacentPool: () => Promise.resolve({
-        resolved: new Map([
-          [base[7].artist.name, mkArtist("id_dupe", 30, "indie-pop")],
-          ["adjX", mkArtist("id_adjX", 30, "indie-pop")],
-        ]),
-        nameToTag: new Map([["adjx", "indie-pop"]]),
-      }),
-    })
-    const bleed = result.filter((r) => r.source === "adjacent_bleed")
-    expect(bleed.map((r) => r.artist.id)).toEqual(["id_adjX"])
-    expect(bleed[0].why.sourceArtists).toEqual(["indie-pop"])
-  })
-})
-
 // ── runWithSoftening (auto-soften cascade) ────────────────────────────────
 
 describe("runWithSoftening cascade order", () => {
@@ -578,9 +379,16 @@ describe("runWithSoftening cascade order", () => {
     source: "multi_source", 
     popularityCurve: 0.95,
     supabase: undefined as unknown as RunPipelineOpts["supabase"],
+    taste: undefined as unknown as RunPipelineOpts["taste"],
   }
 
   const coldSeeds = () => ["ColdA", "ColdB", "ColdC"]
+  const metrics = { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0 }
+  /** What a run that reached tier 1 counts, having written `count` (0: an ordinary empty run). The verdict's rules are in build-verdict.test.ts. */
+  const tallies = (opts: RunPipelineOpts, count: number, over: Partial<RunTallies> = {}): RunTallies => ({
+    ...NO_TALLIES, coldStart: opts.source.endsWith("cold_start"), seeds: 2, names: 10, lookups: 10, found: 5, picked: 5, previews: 5,
+    confirmed: count > 0 ? 5 : 0, written: count, ...over,
+  })
 
   interface CallRecord {
     source: string
@@ -603,7 +411,7 @@ describe("runWithSoftening cascade order", () => {
         seedNames: opts.seedNames,
       })
       const count = results[idx++] ?? 0
-      return { count, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false } }
+      return { tallies: tallies(opts, count), runSecondary: null, flush: async () => {}, metrics }
     }
     return { run, calls }
   }
@@ -626,10 +434,10 @@ describe("runWithSoftening cascade order", () => {
       const label = opts.source
       const count = counts[idx++] ?? 0
       return {
-        count,
+        tallies: tallies(opts, count),
         runSecondary: async () => { events.push(`secondary:${label}`); return 0 },
         flush: async () => { events.push(`flush:${label}`) },
-        metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false },
+        metrics,
       }
     }
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
@@ -644,11 +452,11 @@ describe("runWithSoftening cascade order", () => {
 
   it("finish still flushes when the secondary pass throws, then rethrows", async () => {
     const flushed: string[] = []
-    const run = async (): Promise<PipelineRun> => ({
-      count: 3,
+    const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => ({
+      tallies: tallies(opts, 3),
       runSecondary: async () => { throw new Error("boom") },
       flush: async () => { flushed.push("x") },
-      metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false },
+      metrics,
     })
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
     await expect(result.finish()).rejects.toThrow("boom")
@@ -706,28 +514,35 @@ describe("runWithSoftening cascade order", () => {
     expect(result.softenedFilters).toEqual({ playThreshold: true, coldStart: true })
   })
 
-  it("a write error is not an empty pool: no softening (#175 R7)", async () => {
-    const calls: string[] = []
-    const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => {
-      calls.push(opts.source)
-      return { count: 0, writeError: true, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false } }
-    }
-    const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
-    expect(calls).toEqual(["multi_source"])
-    expect(result.count).toBe(0)
-    expect(result.softenedFilters).toBeUndefined()
+  it("the verdict's outage reaches the result; a withheld cold start is never run and the first run is returned (#349)", async () => {
+    const sources: string[] = []
+    const seedsDown = (opts: RunPipelineOpts) => tallies(opts, 0, { seedsFailed: 2, names: 0, lookups: 0, found: 0, picked: 0, previews: 0 })
+    const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => (sources.push(opts.source), { tallies: seedsDown(opts), runSecondary: null, flush: async () => {}, metrics })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const withheld = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds, keepQueue: true })
+    expect(sources).toEqual(["multi_source"])
+    expect(withheld).toMatchObject({ count: 0, sourceDown: true })
+    expect(withheld.softenedFilters).toBeUndefined()
+    sources.length = 0
+    // Without a queue to keep the cold start runs; it got nothing either, after the user's own lookups failed: an outage.
+    const down = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
+    expect(sources).toEqual(["multi_source", "soften_cold_start"])
+    expect(down).toMatchObject({ count: 0, sourceDown: true, softenedFilters: { playThreshold: false, coldStart: true } })
   })
 
-  it("a run that only re-queued rows is done: count stays 0, no softening", async () => {
-    const calls: string[] = []
-    const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => {
-      calls.push(opts.source)
-      return { count: 0, requeued: 3, runSecondary: null, flush: async () => {}, metrics: { primaryMs: 0, previewMs: 0, firstBatchMs: 0, misses: 0, retries: 0, rateLimited: false } }
-    }
-    const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
-    expect(calls).toEqual(["multi_source"])
-    expect(result.count).toBe(0)
-    expect(result.softenedFilters).toBeUndefined()
+  it("a queue kept after a soften run is not pending: the first run's background part was discarded with it", async () => {
+    let idx = 0
+    const run = async (opts: RunPipelineOpts): Promise<PipelineRun> => ({
+      // Run 0 picks but writes nothing (soften); run 1 picks nothing and a lookup failed (keep).
+      tallies: idx++ === 0 ? tallies(opts, 0) : tallies(opts, 0, { picked: 0, previews: 0, lookupsFailed: 1 }),
+      runSecondary: async () => 0,
+      discard: () => {},
+      flush: async () => {},
+      metrics,
+    })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const kept = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds, keepQueue: true, waiting: true })
+    expect(kept).toMatchObject({ count: 0, sourceDown: false, pending: false, kept: true })
   })
 
   it("returns zero from cold-start with flags still set when nothing works", async () => {
@@ -737,44 +552,5 @@ describe("runWithSoftening cascade order", () => {
     expect(calls).toHaveLength(3)
     expect(result.count).toBe(0)
     expect(result.softenedFilters).toEqual({ playThreshold: true, coldStart: true })
-  })
-})
-
-describe("augmentWithAdjacent — stored score keeps the merge positions", () => {
-  it("a pick that replaces a passed look-alike does not inherit its lowered score (#247)", async () => {
-    const base = Array.from({ length: 20 }, (_, i) => scored(`base${i}`, i < 19 ? 0.5 - i * 0.001 : 0.48 * 0.35, [`Seed${i}`], "indie-rock"))
-    const result = await augmentWithAdjacent(base, {
-      userGenres: ["indie-rock"],
-      popularityCurve: 0.95,
-      slots: 1,
-      passCut: (name) => (name === base[19].artist.name ? 0.65 : 0),
-      adjacentPool: () => Promise.resolve({ resolved: new Map([["new", mkArtist("id_new", 5, "x")]]), nameToTag: new Map() }),
-    })
-    expect(result[19].artist.id).toBe("id_new")
-    expect(result[19].score).toBeCloseTo(0.48)
-  })
-
-  it("caps every pick at the base item it replaces, so merge positions survive the feed's score sort", async () => {
-    // Low base scores: raw bleed scores (~0.3) would sort above every base pick.
-    const base = Array.from({ length: 20 }, (_, i) => scored(`base${i}`, 0.2 - i * 0.001, [`Seed${i}`], "indie-rock"))
-    const result = await augmentWithAdjacent(base, {
-      userGenres: ["indie-rock"],
-      popularityCurve: 0.95,
-      adjacentPool: () => Promise.resolve({
-        resolved: new Map(Array.from({ length: 10 }, (_, i) => [`n${i}`, mkArtist(`id_${i}`, 10 + i * 3, "x")] as const)),
-        nameToTag: new Map(),
-      }),
-    })
-    const picks = result.filter((r) => r.source === "adjacent_bleed")
-    expect(picks).toHaveLength(10)
-    // The feed orders unseen rows by score: that order must be the merge order.
-    const sorted = [...result].sort((x, y) => y.score - x.score)
-    expect(sorted.map((r) => r.artist.id)).toEqual(result.map((r) => r.artist.id))
-    // Picks land in the replaced tail slots, not as one block under the top.
-    expect(result.slice(0, 10).some((r) => r.source === "adjacent_bleed")).toBe(false)
-    const protectedMin = Math.min(...base.slice(0, 5).map((b) => b.score))
-    for (const p of picks) expect(p.score).toBeLessThan(protectedMin)
-    // Picks keep their own order: the least popular (best raw score) comes first.
-    expect(picks.map((p) => p.artist.id)).toEqual(Array.from({ length: 10 }, (_, i) => `id_${i}`))
   })
 })

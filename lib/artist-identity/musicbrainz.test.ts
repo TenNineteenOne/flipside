@@ -167,56 +167,13 @@ describe("searchArtistMbid", () => {
     expect(await lookupArtistMbid("R", opts(async () => jsonResponse({}, false, 503)))).toEqual(TRANSIENT)
     expect(await lookupArtistMbid("R", opts(async () => { throw new Error("timeout") }))).toEqual(TRANSIENT)
     expect(await lookupArtistMbid("R", opts(async () => jsonResponse({ artists: [] })))).toEqual({ ok: true, value: null })
+    // #284: an answer without an `artists` list is a changed shape, not a no-match to stamp for 14 days.
+    expect(await lookupArtistMbid("R", opts(async () => jsonResponse({ count: 0 })))).toEqual(TRANSIENT)
     expect(await lookupArtistExternalIds("m", opts(async () => jsonResponse({}, false, 503)))).toEqual(TRANSIENT)
     expect(await lookupArtistExternalIds("m", opts(async () => jsonResponse({ relations: RADIOHEAD_RELATIONS })))).toEqual({
       ok: true,
       value: { spotifyId: "4Z8W4fKeB5YxbusRsdQVPb" },
     })
-  })
-})
-
-describe("createMbLimiter (1 req/s)", () => {
-  function fakeTime() {
-    let t = 0
-    return {
-      now: () => t,
-      sleep: (ms: number) => {
-        t += ms
-        return Promise.resolve()
-      },
-      elapsed: () => t,
-    }
-  }
-
-  it("enforces at least minIntervalMs between successive call starts", async () => {
-    const ft = fakeTime()
-    const limiter = createMbLimiter({ minIntervalMs: 1000, now: ft.now, sleep: ft.sleep })
-
-    const starts: number[] = []
-    await Promise.all(
-      Array.from({ length: 3 }, () => limiter.run(async () => { starts.push(ft.now()) })),
-    )
-    // First runs immediately; each subsequent waits a full second.
-    expect(starts).toEqual([0, 1000, 2000])
-  })
-
-  it("keeps the chain alive when a task throws, so later tasks still run on schedule", async () => {
-    const ft = fakeTime()
-    const limiter = createMbLimiter({ minIntervalMs: 1000, now: ft.now, sleep: ft.sleep })
-
-    await expect(limiter.run(async () => { throw new Error("boom") })).rejects.toThrow("boom")
-    const result = await limiter.run(async () => "ok")
-    expect(result).toBe("ok")
-    // The second call still waited out the interval from the first call's start.
-    expect(ft.elapsed()).toBe(1000)
-  })
-
-  it("runs a single call with no initial delay", async () => {
-    const ft = fakeTime()
-    const limiter = createMbLimiter({ minIntervalMs: 1000, now: ft.now, sleep: ft.sleep })
-    const out = await limiter.run(async () => 42)
-    expect(out).toBe(42)
-    expect(ft.elapsed()).toBe(0)
   })
 })
 

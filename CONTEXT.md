@@ -45,5 +45,33 @@
   never weld a disposable cache onto a forever row.** (Why the fold absorbed `artist_search_cache`
   — a metadata *duplicate* of `artists` — but never `artist_tracks_cache`, a distinct concern.)
   Owned by ONE module, `PreviewStore` (`lib/recommendation/preview-store.ts`): no row = unknown,
-  `[]` = confirmed-empty negative, `[..]` = playable; one 24h TTL policy; every write passes the
-  name/id poisoning guard.
+  `[]` = confirmed-empty negative (counts for 24h), `[..]` = playable (kept for good); written only
+  by the confirm step, for generation and the nightly warm-up; the warm-up's writes pass the name/id
+  poisoning guard.
+
+## The Feed (#288)
+
+- **Feed queue**: the artists chosen for one user, with their state (`recommendation_cache`, one row per user and
+  artist). A row is *waiting* (unseen, not expired: "live"), *expired*, *met* (rated or saved) or *dismissed*.
+  Owned by ONE module, `FeedQueue` (`lib/feed-queue/`); ESLint refuses the table's name as a plain string elsewhere in the app.
+- **Feed list**: the up to 20 artists on the current Feed, in order: a selection from the queue
+  (`users.feed_artist_ids`). A rated artist keeps its place, and so does one that expired.
+- **Reserve**: the waiting artists that are not on the Feed list. The list fills up from here.
+- **Build stamp**: when the last build began (`users.last_generated_at`). Owned by `FeedQueue`: `claimBuild` (the
+  Regenerate cooldown and the weekly job), `release` (the weekly job's retry), `loadWhole` (waits while a build may still
+  be adding). "Has the Feed changed since list X" (the playlist) is `FeedQueue.changedSince`.
+- **Set aside**: waiting rows a replacement (Regenerate, the weekly job) took off the Feed by expiring them. A card
+  still open on a screen can be rated, and until the build settles the rows can be restored if it came out too thin.
+
+## Taste signals (#288)
+
+- **Taste signals**: what tells the app what someone likes or already knows. A Feed build reads them through `readTasteSignals` (`lib/taste-signals/`), once per build.
+- **Pick**: an artist chosen in onboarding or Settings (`seed_artists`). Owned by `SeedPicks` (`lib/seed-picks/`); its name is the roster's.
+- **Like**: a thumbs-up or a save.
+- **Pass**: "Less like this" (a thumbs-down). **Dismiss**: hidden for good, neither positive nor negative.
+- **Signal** (`Signal`, `lib/signal.ts`): a verdict as the Feed posts and holds it: `thumbs_up` Like, `thumbs_down` Pass,
+  `skip` Dismiss. A History row's state (`HistorySignal`) reuses the strings differently: `skip` there is *Unrated*
+  (seen, no verdict) and a Dismiss is `dismissed`.
+- **Favourite**: an artist their listening history says they like, *current* (played this year) or *old*.
+- **Known**: played more than the threshold (5, or 10 once a build softens), a favourite, or a pick. Never recommended.
+- **Starting artist**: one a build asks Last.fm about first.

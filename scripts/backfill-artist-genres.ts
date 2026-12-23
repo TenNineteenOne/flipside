@@ -42,7 +42,7 @@ import { readFileSync, writeFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { config as loadEnv } from 'dotenv'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { Artist } from '../lib/music-provider'
+import type { Artist } from '../lib/music-provider/types'
 import { createMbLimiter } from '../lib/artist-identity/musicbrainz'
 
 // ── Config ───────────────────────────────────────────────────────────────

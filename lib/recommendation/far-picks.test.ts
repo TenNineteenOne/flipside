@@ -24,6 +24,14 @@ describe("fetchFarNames", () => {
     for (const f of out) expect(f.label).toBeTruthy()
   })
 
+  it("a failed tag adds nothing and is logged (#352)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    const fetchTagArtists = vi.fn(async (): Promise<string[]> => { throw new Error("lastfm tag 500") })
+    expect(await fetchFarNames({ selectedGenres: [], listened: [], seed: 42, fetchTagArtists })).toEqual([])
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("tag_fail"))
+    error.mockRestore()
+  })
+
   it("skips the mainstream head (positions 0–9) of each tag list", async () => {
     const out = await fetchFarNames({
       selectedGenres: [],

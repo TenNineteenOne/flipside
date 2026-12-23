@@ -4,6 +4,10 @@ export interface RecommendationInput {
   userId: string        // Supabase UUID
   playThreshold: number // FEED_PLAY_THRESHOLD (fixed since #205; users.play_threshold is retired)
   popularityCurve: number // from users.fame_level via fameToEngine — base `k` of k^popularity scoring
+  /** The build replaces a queue the user has: during an outage it must not swap it for a cold-start Feed (#349). */
+  keepQueue?: boolean
+  /** Unrated cards are waiting in that queue (`FeedQueue.queueState`): only then does a lesser failure keep it unchanged. */
+  cardsWaiting?: boolean
   undergroundMode?: boolean // fame_level 0: hard pop<=50 cap + discoveryScore penalty
 }
 
@@ -48,6 +52,8 @@ export interface BuildResult {
   requeued?: number
   /** Nothing came back because Last.fm or iTunes is down, not because nothing fits. */
   sourceDown?: boolean
+  /** The build verdict's "keep": some lookups failed, so the queue with unrated cards waiting stayed as it was (no outage). */
+  kept?: boolean
   /**
    * True when background work remains (the tier-2 + secondary confirm/write
    * pass); false only when the pipeline failed early (empty pool).
@@ -59,8 +65,10 @@ export interface BuildResult {
    * the returned run) and THEN persists every run's confirmed previews to
    * `artist_tracks_cache` (#162), including earlier soften runs'. The flush
    * runs even if the secondary pass throws; the error is rethrown after.
+   * An abort `signal` ends the background tiers: nothing more is looked up or written once it fires (a write
+   * already sent still lands), and the flush still runs. The promise settles after the writes stop.
    */
-  finish: () => Promise<void>
+  finish: (signal?: AbortSignal) => Promise<void>
   /**
    * Set when the pipeline auto-softened filters to avoid an empty pool.
    * `undefined` on normal (non-softened) runs.
@@ -73,8 +81,6 @@ export interface BuildResult {
     /** Wall-clock of the tier-1 confirm pass — same value as previewMs, surfaced separately for gen-timing. */
     firstBatchMs: number
     misses: number
-    retries: number
-    rateLimited: boolean
     /** Far-pool fetch wall-clock (ms), when Wander farther ran one. Overlaps the first hop. */
     farMs?: number
     /** Bleed-step start → far pool ready (ms); the bleed step overlaps it with the adjacent fetch. */

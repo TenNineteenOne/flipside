@@ -9,19 +9,58 @@ import { PlatformIcon } from "@/components/platform-icon"
 import { useAudioProgress } from "@/lib/audio-context"
 import { artworkAt, artworkFor, letterFor } from "@/lib/feed/artwork"
 import { chipColors, readableTextOn, resolveArtistColor } from "@/lib/color-utils"
-import { formatDuration } from "@/lib/feed/card-copy"
+import { formatDuration, listSeparator, whyParts } from "@/lib/feed/card-copy"
 import { PLATFORM_META } from "@/lib/music-links"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
-import { firstUndecided } from "@/lib/feed/triage-queue"
+import { firstUndecided, type Signal } from "@/lib/feed/triage-queue"
 import { shownTracks, type CardArtist } from "@/lib/cards/card-artist"
+import type { FeedLayout } from "@/lib/feed/layout-guess"
 
 // Pieces shared by the desktop, tablet and phone feeds, kept out of feed-desktop.tsx so the
 // tablet and phone layout chunks don't carry the desktop layout.
 
-/** Per-artist colour as `--a`; feed.css derives `--a-dark` / `--a-light` from it. */
-/** Feedback signal to the verdict name feed.css styles (`data-v`). */
-export const VERDICT: Record<string, "liked" | "passed" | "dismissed"> = { thumbs_up: "liked", thumbs_down: "passed", skip: "dismissed" }
+const VERDICT: Record<Signal, "liked" | "passed" | "dismissed"> = { thumbs_up: "liked", thumbs_down: "passed", skip: "dismissed" }
+/** Feedback signal to the verdict name feed.css styles (`data-v`); undefined while undecided. */
+export const verdictOf = (s: Signal | undefined) => (s ? VERDICT[s] : undefined)
 
+/** What FeedClient hands each of the three layouts. */
+export interface FeedLayoutProps {
+  triage: FeedTriage
+  /** Regenerate (FeedClient's flow), and whether a build is in flight. */
+  onLoadMore: () => void
+  generating: boolean
+  /** The weekly challenge strip (FeedClient's Suspense slot). */
+  challenge?: React.ReactNode
+  /** The Spotify playlist strip, above the challenge. */
+  playlist?: React.ReactNode
+  /** The playlist's link, for the last page. */
+  playlistLink?: React.ReactNode
+  /** Called once this layout is mounted (FeedClient enables the keyboard shortcuts then). */
+  onShown?: (layout: FeedLayout) => void
+}
+
+/** "Because you like …" on the focus card and the phone / tablet card; nothing when there is nothing to say. */
+export function WhyLine({ why: w, className }: { why: CardArtist["why"]; className: string }) {
+  const why = whyParts(w)
+  if (!why) return null
+  return (
+    <p className={className} data-far={why.far}>
+      {why.lead}
+      {why.names.length > 0
+        ? why.names.map((n, i) => <span key={n}>{listSeparator(i, why.names.length)}<strong>{n}</strong></span>)
+        : why.genres.join(", ")}
+    </p>
+  )
+}
+
+/** The progress strip's segments, one per loaded artist: its verdict and whether it is selected. */
+export function Segments({ triage }: { triage: FeedTriage }) {
+  return triage.ids.map((id) => (
+    <li key={id} className="ev-seg" data-v={verdictOf(triage.signals.get(id)) ?? "none"} data-sel={id === triage.selectedId || undefined} />
+  ))
+}
+
+/** Per-artist colour as `--a`; feed.css derives `--a-dark` / `--a-light` from it. */
 export const artistVar = (a: CardArtist) => ({ "--a": resolveArtistColor(a.artistColor, a.name) }) as CSSProperties
 
 /**

@@ -53,10 +53,9 @@ describe("patchSettings", () => {
     expect(net).not.toBeInstanceOf(SettingsSaveError)
   })
 
-  it("forwards the abort signal", async () => {
+  it("forwards keepalive", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) })
-    const aborter = new AbortController()
-    await patchSettings({ selectedGenres: ["jazz"] }, { signal: aborter.signal, fetchImpl })
-    expect((fetchImpl.mock.calls[0][1] as RequestInit).signal).toBe(aborter.signal)
+    await patchSettings({ selectedGenres: ["jazz"] }, { keepalive: true, fetchImpl })
+    expect((fetchImpl.mock.calls[0][1] as RequestInit).keepalive).toBe(true)
   })
 })

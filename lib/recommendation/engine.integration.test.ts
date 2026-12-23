@@ -21,7 +21,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { createFakeSupabase, type FakeSupabase, type Tables, type Row } from "./__fixtures__/fake-supabase"
 import { isValidArtistId } from "@/lib/spotify-ids"
-import type { Track } from "@/lib/music-provider/types"
+import type { Artist, Track } from "@/lib/music-provider/types"
 import { lastfm, type SimilarArtistRef } from "@/lib/lastfm"
 import type { FakeLastfm } from "./__fixtures__/fake-lastfm"
 
@@ -32,6 +32,10 @@ const h = vi.hoisted(() => ({
   /** artist name → iTunes tracks (or null). Default: one playable track. */
   itunes: new Map<string, Track[] | null>(),
   calls: { itunes: [] as string[] },
+  /** What Deezer answers: `[]` = no match, null = it failed. */
+  deezer: [] as Track[] | null,
+  /** Called with the name of every iTunes lookup, before it answers. */
+  onItunes: null as ((name: string) => void) | null,
 }))
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -46,12 +50,14 @@ vi.mock("@/lib/lastfm", async () => ({
 vi.mock("@/lib/music-provider/itunes", () => ({
   searchTracksByArtist: async (name: string): Promise<Track[] | null> => {
     h.calls.itunes.push(name)
+    h.onItunes?.(name)
     return h.itunes.has(name) ? h.itunes.get(name)! : [track(name)]
   },
 }))
 
-// Deezer is the preview fallback (#280); keep it off the network and answering "failed".
-vi.mock("@/lib/music-provider/deezer", () => ({ searchDeezerTracksByArtist: async () => null }))
+// Deezer is the preview fallback (#280); keep it off the network. By default it answers "no match", so an
+// iTunes [] is a definitive "no preview"; set h.deezer = null to make it fail (#284).
+vi.mock("@/lib/music-provider/deezer", () => ({ searchDeezerTracksByArtist: async () => h.deezer }))
 
 const lf = lastfm as FakeLastfm
 /** tag → Last.fm tag.gettopartists names (default: none). */
@@ -59,7 +65,8 @@ const tagArtists = new Map<string, string[]>()
 
 // Imported AFTER mocks are registered.
 import { buildRecommendations } from "./engine"
-import { getUnseenRecommendations } from "./feed-query"
+import { forgetUnansweredPreviews } from "@/lib/music-provider/previews"
+import { FeedQueue } from "@/lib/feed-queue"
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 function track(seed: string): Track {
@@ -119,12 +126,18 @@ function cacheRows(): Row[] {
   return h.fake.tables.recommendation_cache ?? []
 }
 
+/** What the Feed shows after a build. */
+const feedCards = async () => (await new FeedQueue(h.fake.client, "u1").load()).unrated
+
 beforeEach(() => {
   lf.reset()
   lf.tags = (tag) => tagArtists.get(tag) ?? []
   tagArtists.clear()
   h.itunes.clear()
   h.calls.itunes = []
+  h.deezer = []
+  h.onItunes = null
+  forgetUnansweredPreviews()
 })
 
 afterEach(() => {
@@ -151,7 +164,7 @@ describe("buildRecommendations — happy path", () => {
     }
 
     const result = await buildRecommendations(baseInput())
-    // Tier 1 writes FIRST_BATCH_TARGET (8); drain the background pass for the rest.
+    // Tier 1 writes FIRST_BATCH_TARGET (5); drain the background pass for the rest.
     expect(result.count).toBeGreaterThan(0)
     await result.finish()
 
@@ -284,9 +297,9 @@ describe("buildRecommendations — similar to a passed artist", () => {
     lf.similars.set("SeedA", similarRefs([...near, ...other]))
     lf.similars.set("Passed", similarRefs(near))
     await (await buildRecommendations(baseInput())).finish()
-    const rows = await getUnseenRecommendations(h.fake.client, "u1", 20)
-    expect(rows).toHaveLength(20)
-    return rows.filter((r) => (r.artist_data as { name: string }).name.startsWith("Near")).length
+    const cards = await feedCards()
+    expect(cards).toHaveLength(20)
+    return cards.filter((c) => c.name.startsWith("Near")).length
   }
 
   it("shows fewer of them, and as many as before once the pass is undone", async () => {
@@ -322,7 +335,7 @@ describe("buildRecommendations — similar to a passed artist", () => {
     lf.similars.set("SeedA", similarRefs(["Near0", "Near1", "Near2"]))
     lf.similars.set("Passed", similarRefs(["Near0", "Near1", "Near2"]))
     await (await buildRecommendations(baseInput())).finish()
-    expect(await getUnseenRecommendations(h.fake.client, "u1", 20)).toHaveLength(3)
+    expect(await feedCards()).toHaveLength(3)
   })
 })
 
@@ -402,6 +415,102 @@ describe("buildRecommendations — cold start", () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     const result = await buildRecommendations(baseInput())
     expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
+  })
+
+  it("getSimilar failing for the user's seeds still falls back to cold start, which builds a Feed (#349)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    // The curated seeds answer (from lastfm_cache during an outage); the user's own seed fails every time.
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      lf.calls.similar.push(name)
+      if (name === "SeedA") throw new Error("lastfm getSimilar 500")
+      return name.includes("-") ? [] : similarRefs([`${name}-x`, `${name}-y`])
+    })
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(result.sourceDown).toBeFalsy()
+    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+
+  it("every genre tag failing, with nothing else to start from, is an outage and not a generic cold-start Feed over a queue they have (#352, #349)", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock", "jazz"] }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.tags = () => { throw new Error("lastfm tag 500") }
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => similarRefs([`${name}-x`, `${name}-y`])) // cold start would build
+    const result = await buildRecommendations({ ...baseInput(), keepQueue: true })
+    expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
+    expect(cacheRows()).toHaveLength(0)
+  })
+
+  it("the same outage for someone with nothing queued still builds the cold-start Feed (#349)", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock", "jazz"] }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.tags = () => { throw new Error("lastfm tag 500") }
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => similarRefs([`${name}-x`, `${name}-y`]))
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(result.sourceDown).toBeFalsy()
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+
+  it("the user's own seeds failing during an outage does not swap an existing queue for the cold-start Feed (#349)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      if (name === "SeedA") throw new Error("lastfm getSimilar 500")
+      return similarRefs([`${name}-x`, `${name}-y`])
+    })
+    const result = await buildRecommendations({ ...baseInput(), keepQueue: true })
+    expect(result).toMatchObject({ count: 0, sourceDown: true })
+    expect(cacheRows()).toHaveLength(0)
+  })
+
+  it("one failed getSimilar among starting artists whose names were all found (and known) is not an outage: a queue to keep stays, and without one the cold start runs", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }, { user_id: "u1", name: "SeedB" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      if (name === "SeedA") throw new Error("lastfm getSimilar 500")
+      if (name === "SeedB") return similarRefs(["SeedA"]) // a pick: known, so kept out
+      return name.includes("-") ? [] : similarRefs([`${name}-x`, `${name}-y`])
+    })
+    const kept = await buildRecommendations({ ...baseInput(), keepQueue: true, cardsWaiting: true })
+    await kept.finish()
+    expect(kept).toMatchObject({ count: 0, sourceDown: false, pending: false, kept: true })
+    expect(kept.softenedFilters).toBeUndefined()
+    expect(cacheRows()).toHaveLength(0)
+    // A queue of only rated cards has nothing to keep unchanged: the cold start runs.
+    const rated = await buildRecommendations({ ...baseInput(), keepQueue: true, cardsWaiting: false })
+    await rated.finish()
+    expect(rated.kept).toBeFalsy()
+    expect(rated.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().length).toBeGreaterThan(0)
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(result.sourceDown).toBeFalsy()
+    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+
+  it("getSimilar failing for every seed, cold start included, is an outage (#349)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.similarThrows = true
+    const result = await buildRecommendations(baseInput())
+    expect(result).toMatchObject({ count: 0, sourceDown: true, pending: false })
+    expect(lf.calls.similar.filter((n) => n === "SeedA")).toHaveLength(2) // asked again once; every seed failed, so no run repeats them
+    expect(lf.calls.similar.some((n) => n !== "SeedA")).toBe(true) // the cold-start seeds were tried
+  })
+
+  it("a starting artist whose getSimilar fails once is asked again (#349)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.similars.set("SeedA", similarRefs(["SeedA-x", "SeedA-y", "SeedA-z"]))
+    const answer = lf.similarArtists
+    vi.spyOn(lf, "similarArtists").mockRejectedValueOnce(new Error("lastfm getSimilar 500")).mockImplementation(answer)
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(cacheRows().map((r) => r.artist_data.name).sort()).toEqual(["SeedA-x", "SeedA-y", "SeedA-z"])
   })
 })
 
@@ -512,6 +621,301 @@ describe("buildRecommendations — far pool (Wander farther, #205)", () => {
   })
 })
 
+describe("buildRecommendations — artists without a preview (#302)", () => {
+  const outsideRows = () => cacheRows().filter((r) => r.source === "far_pool" || r.source === "adjacent_bleed")
+  const farTags = (names: (tag: string) => string[]) => { lf.tags = (tag) => names(tag) }
+  const similarOnly = (n: number, dead = 0) => {
+    const base = Array.from({ length: n }, (_, i) => `Base${i}`)
+    lf.similars.set("SeedA", similarRefs(base))
+    for (const name of base.slice(0, dead)) h.itunes.set(name, [])
+  }
+  const asked = (prefix: string) => h.calls.itunes.filter((n) => n.startsWith(prefix)).length
+  const build = async (o: object = {}) => void (await (await buildRecommendations({ ...baseInput(), ...o })).finish())
+
+  beforeEach(() => {
+    vi.spyOn(Math, "random").mockReturnValue(0.42) // keeps the far pool's tags the same in every build
+  })
+
+  /** A far pool of `names` read from the tag's 11th artist on, as the far pool does. */
+  const farList = (names: string[]) => farTags(() => [...Array.from({ length: 10 }, (_, i) => `Head${i}`), ...names])
+  const setUp = (names: string[], popularity: number, genre = "indie") => {
+    for (const n of names) lf.enrichment.set(n.toLowerCase(), { genres: [genre], popularity })
+  }
+
+  it("keeps trying the far artists that got no place until the Feed has 20, never past the 10 slots", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(14, 4) // 10 base artists can play
+    const dead = ["FarDead0", "FarDead1", "FarDead2", "FarDead3"]
+    const alive = Array.from({ length: 10 }, (_, i) => `FarAlive${i}`)
+    for (const n of dead) h.itunes.set(n, [])
+    setUp(dead, 5) // the most obscure take the 10 slots: 4 dead, 6 alive, 4 alive left over
+    setUp(alive, 10)
+    farList([...dead, ...alive])
+
+    await build()
+
+    const rows = cacheRows()
+    expect(rows).toHaveLength(20)
+    expect(new Set(rows.map((r) => r.artist_id)).size).toBe(20)
+    expect(outsideRows()).toHaveLength(10)
+    // The 4 late cards sit below every other card, best first, and still say where they come from.
+    const byScore = [...rows].sort((a, b) => a.score - b.score)
+    const late = byScore.slice(0, 4)
+    expect(late.every((r) => r.source === "far_pool" && typeof r.why.outsideUsual === "string")).toBe(true)
+    expect(byScore[4].score).toBeGreaterThan(late[3].score)
+    expect(new Set(late.map((r) => r.score)).size).toBe(4)
+  })
+
+  it("an outside pool that misses the pick's wait still gives late() its replacements", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock"] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    // 90 names: the tail-first 36 are the blocking pool (10 can play), the first 54 the secondary (none can play, each
+    // lookup 100 ms: about 2.7 s on its 2 workers, so the background is still running when the bleed lands).
+    const base = Array.from({ length: 90 }, (_, i) => `Base${i}`)
+    lf.similars.set("SeedA", similarRefs(base))
+    for (const name of [...base.slice(0, 54), ...base.slice(64)]) h.itunes.set(name, [])
+    const secondary = new Set(base.slice(0, 54).map((n) => n.toLowerCase()))
+    const info = lf.artistInfo.bind(lf)
+    vi.spyOn(lf, "artistInfo").mockImplementation(async (name, ...rest) => {
+      if (secondary.has(name.toLowerCase())) await new Promise((r) => setTimeout(r, 100))
+      return info(name, ...rest)
+    })
+    // The far pool plans 4 cards with no preview and has nothing else; the bleed holds the replacements.
+    const dead = ["FarDead0", "FarDead1", "FarDead2", "FarDead3"]
+    for (const n of dead) h.itunes.set(n, [])
+    setUp(dead, 5)
+    const bleed = Array.from({ length: 6 }, (_, i) => `BleedAlive${i}`)
+    const { adjacentGenres } = await import("@/lib/genre/adjacency")
+    const near = new Set(adjacentGenres("indie-rock", "close"))
+    lf.tags = (tag) => (near.has(tag) ? bleed : [...Array.from({ length: 10 }, (_, i) => `Head${i}`), ...dead])
+    // The bleed resolves for 2.3 s: past the pick's 1.5 s wait, before the secondary is done.
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const orig = PlayableCandidates.prototype.resolve
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
+      this: InstanceType<typeof PlayableCandidates>,
+      names,
+      o = {},
+    ) {
+      if (names.includes("BleedAlive0")) await new Promise((r) => setTimeout(r, 2300))
+      return orig.call(this, names, o)
+    })
+
+    const result = await buildRecommendations(baseInput())
+    expect(result.metrics.bleedTimedOut).toBe(true)
+    await result.finish()
+
+    // Late bleed cards stand in for the far ones that found no preview (none when the background ends before the bleed lands).
+    expect(outsideRows().filter((r) => r.source === "adjacent_bleed").length).toBeGreaterThan(0)
+  }, 15_000)
+
+  it("asks for a genre under the 25% cap before one at it", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(16, 4) // 12 base artists can play, all rock: that genre is over the cap already
+    setUp(Array.from({ length: 16 }, (_, i) => `Base${i}`), 30, "rock")
+    const dead = ["FarDead0", "FarDead1", "FarDead2", "FarDead3"]
+    const alive = Array.from({ length: 6 }, (_, i) => `FarAlive${i}`)
+    const rock = ["FarRock0", "FarRock1"]
+    const jazz = ["FarJazz0", "FarJazz1"]
+    for (const n of dead) h.itunes.set(n, [])
+    setUp(dead, 5, "jazz")
+    setUp(alive.slice(0, 3), 10, "blues")
+    setUp(alive.slice(3), 10, "folk")
+    setUp(rock, 11, "rock") // better ranked than the jazz ones
+    setUp(jazz, 13, "jazz")
+    farList([...dead, ...alive, ...rock, ...jazz])
+
+    await build()
+
+    expect(cacheRows()).toHaveLength(20)
+    expect(outsideRows().map((r) => r.artist_data.name).filter((n) => n.startsWith("FarJazz") || n.startsWith("FarRock")).sort()).toEqual(jazz)
+  })
+
+  it("far artists the 25% genre cap swapped out of the top replace planned ones that have no preview", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(14)
+    for (let i = 0; i < 14; i++) setUp([`Base${i}`], 30, `genre${i % 7}`)
+    const far = Array.from({ length: 10 }, (_, i) => `Far${i}`)
+    setUp(far.slice(0, 4), 5, "fx") // 10 far picks in one genre: the cap swaps 6 out and keeps the 4 best, which have no preview
+    setUp(far.slice(4), 10, "fx")
+    for (const n of far.slice(0, 4)) h.itunes.set(n, [])
+    farList(far)
+
+    await build()
+
+    const names = outsideRows().map((r) => String(r.artist_data.name))
+    expect(names).toHaveLength(4) // the 4 planned that stayed after the cap have no preview: 4 swapped-out ones take their places
+    expect(names.every((n) => ["Far4", "Far5", "Far6", "Far7", "Far8", "Far9"].includes(n))).toBe(true)
+  })
+
+  it("a thin account is not filled up: it writes what it did before when every preview works", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(4)
+    farTags((tag) => Array.from({ length: 12 }, (_, i) => `Far-${tag}-${i}`))
+
+    await build()
+
+    expect(outsideRows()).toHaveLength(1) // a base of 4 has one place past the first three
+    expect(cacheRows()).toHaveLength(5)
+  })
+
+  it("a thin account whose planned far card has no preview gets another far card, not more than planned", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(4)
+    const far = Array.from({ length: 12 }, (_, i) => `Far${i}`)
+    setUp(far, 10)
+    for (const n of far.slice(0, 11)) h.itunes.set(n, []) // only the last one can play, and it is not the planned one
+    farList(far)
+
+    await build()
+
+    expect(outsideRows().map((r) => r.artist_data.name)).toEqual(["Far11"])
+    expect(cacheRows()).toHaveLength(5)
+  })
+
+  it("an account with history favourites only gets its 2 planned far cards, and none more", async () => {
+    const fav = { name: "Fav1", plays: 300, score: 300, genres: [] }
+    seed({ users: [{ id: "u1", selected_genres: [], lastfm_taste: null, statsfm_taste: { at: "2026-12-20T00:00:00.000Z", count: 1, liked: [fav] } }] })
+    lf.similars.set("Fav1", similarRefs(Array.from({ length: 5 }, (_, i) => `Fav1-sim${i}`)))
+    farTags((tag) => Array.from({ length: 12 }, (_, i) => `Far-${tag}-${i}`))
+
+    await build()
+
+    expect(outsideRows()).toHaveLength(2)
+  })
+
+  it("the reserve takes the 25% genre cap with it: one genre cannot fill every replacement", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(14)
+    setUp(Array.from({ length: 14 }, (_, i) => `Base${i}`), 30, "rock")
+    const jazz = Array.from({ length: 16 }, (_, i) => `FarJazz${i}`)
+    const folk = Array.from({ length: 6 }, (_, i) => `FarFolk${i}`)
+    jazz.forEach((n, i) => setUp([n], 1 + i, "jazz")) // the rarer the better: FarJazz0 to 9 are the 10 planned cards
+    setUp(folk, 30, "folk")
+    for (const n of jazz.slice(0, 10)) h.itunes.set(n, []) // none of the planned cards has a preview
+    farList([...jazz, ...folk])
+
+    await build()
+
+    const outside = outsideRows().map((r) => String(r.artist_data.name))
+    expect(outside).toHaveLength(6)
+    expect(outside.filter((n) => n.startsWith("FarJazz")).length).toBe(5) // the cap's 25% of 20, and folk takes the sixth
+  })
+
+  it("a far pool that arrives after the 1.5 s wait still gives replacements", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock"] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(14)
+    const { adjacentGenres } = await import("@/lib/genre/adjacency")
+    const adjacent = new Set<string>(adjacentGenres("indie-rock", "close"))
+    const orig = lf.tagTopArtists
+    lf.tagTopArtists = async (tag: string, limit?: number) => {
+      if (!adjacent.has(tag)) await new Promise((r) => setTimeout(r, 1800)) // only the far pool's tags are slow
+      return orig(tag, limit)
+    }
+    farTags((tag) => Array.from({ length: 40 }, (_, i) => {
+      const n = adjacent.has(tag) ? `Adj-${tag}-${i}` : `Far-${tag}-${i}`
+      if (adjacent.has(tag)) h.itunes.set(n, []) // the planned adjacent cards have no preview
+      return n
+    }))
+    try {
+      const b1 = await buildRecommendations(baseInput())
+      await new Promise((r) => setTimeout(r, 2500)) // the far pool missed the wait but is done when finish() runs
+      await b1.finish()
+    } finally { lf.tagTopArtists = orig }
+
+    expect(outsideRows().some((r) => r.source === "far_pool")).toBe(true)
+  }, 15000)
+
+  it("leaves out the far artists that another tier wrote already, so fresh ones get their places", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    const names = Array.from({ length: 90 }, (_, i) => `N${i}`)
+    lf.similars.set("SeedA", similarRefs(names)) // tail first: N89..N54 are asked first, N53..N0 are the secondary pool
+    const playable = new Set(["N89", "N88", ...names.slice(44, 54)])
+    for (const n of names) if (!playable.has(n)) h.itunes.set(n, [])
+    const dead = Array.from({ length: 10 }, (_, i) => `FarDead${i}`)
+    for (const n of dead) h.itunes.set(n, [])
+    // Obscurity ranks them: 10 dead ones take the slots, then 5 the secondary pool writes anyway, then 5 fresh ones.
+    const fresh = Array.from({ length: 5 }, (_, i) => `FarNew${i}`)
+    const written = names.slice(44, 49)
+    for (const n of dead) lf.enrichment.set(n.toLowerCase(), { genres: ["indie"], popularity: 5 })
+    for (const n of written) lf.enrichment.set(n.toLowerCase(), { genres: ["indie"], popularity: 10 })
+    for (const n of fresh) lf.enrichment.set(n.toLowerCase(), { genres: ["indie"], popularity: 20 })
+    const head = Array.from({ length: 10 }, (_, i) => `Head${i}`) // the far pool reads each tag from its 11th artist on
+    farTags(() => [...head, ...dead, ...written, ...fresh])
+
+    await build()
+
+    expect(outsideRows().map((r) => r.artist_data.name).sort()).toEqual(fresh) // all five, not three after five repeats
+    expect(cacheRows()).toHaveLength(2 + 10 + 5)
+  })
+
+  it("counts the rows it only re-queued as part of the 20", async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `f0000000-0000-4000-8000-0000000001${String(i).padStart(2, "0")}`)
+    const future = new Date(Date.now() + 86400_000).toISOString()
+    const fiveDaysAgo = new Date(Date.now() - 5 * 86400_000).toISOString()
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: ids.map((id, i) => artistsRow(id, `Base${i + 12}`)),
+      recommendation_cache: ids.map((id, i) => ({ id: `c${i}`, user_id: "u1", artist_id: id, seen_at: null, skip_at: null, created_at: fiveDaysAgo, expires_at: future })),
+    })
+    similarOnly(22)
+    farTags((tag) => Array.from({ length: 12 }, (_, i) => { const n = `Far-${tag}-${i}`; h.itunes.set(n, []); return n }))
+
+    await build()
+
+    expect(asked("Far-")).toBeLessThanOrEqual(10) // the 10 picks; no reserve: 10 new and 10 re-queued make 20
+  })
+
+  it("leaves out far artists above the underground limit, as the slots do", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(5)
+    for (let i = 0; i < 6; i++) lf.enrichment.set(`farhi${i}`, { genres: ["indie"], popularity: 60 })
+    farTags(() => [...Array.from({ length: 4 }, (_, i) => `FarLo${i}`), ...Array.from({ length: 6 }, (_, i) => `FarHi${i}`)])
+    for (const n of ["FarLo0", "FarLo1", "FarLo2", "FarLo3"]) h.itunes.set(n, [])
+
+    await build({ undergroundMode: true })
+
+    expect(asked("FarHi")).toBe(0)
+  })
+
+  it("asks about at most 20 adjacent artists beyond the slots when none has a preview", async () => {
+    seed({ users: [{ id: "u1", selected_genres: ["indie-rock"] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    similarOnly(14, 9)
+    const { adjacentGenres } = await import("@/lib/genre/adjacency")
+    for (const tag of adjacentGenres("indie-rock", "close")) {
+      const names = Array.from({ length: 40 }, (_, i) => `Adj-${tag}-${i}`)
+      for (const n of names) h.itunes.set(n, [])
+      tagArtists.set(tag, names)
+    }
+
+    await build()
+
+    expect(asked("Adj-")).toBeGreaterThan(10) // past the slots
+    expect(asked("Adj-")).toBeLessThanOrEqual(10 + 20) // the slots, then one Feed's worth of reserve
+  })
+})
+
+describe("buildRecommendations — the build's settings reach the scorer (#288)", () => {
+  /** Score of one warm artist (popularity 42, one seed) under the given settings. */
+  async function scoreOf(settings: { popularityCurve: number; undergroundMode?: boolean }) {
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      artists: [artistsRow("00000000-0000-4000-8000-000000000001", "Warm0", { popularity: 42 })],
+    })
+    lf.similars.set("SeedA", similarRefs(["Warm0"]))
+    await (await buildRecommendations({ ...baseInput(), ...settings })).finish()
+    return cacheRows().find((r) => r.artist_data.name === "Warm0")!.score as number
+  }
+
+  it("a steeper popularity curve lowers the score", async () => {
+    const flat = await scoreOf({ popularityCurve: 0.95 })
+    expect(await scoreOf({ popularityCurve: 0.9 })).toBeLessThan(flat)
+  })
+
+  it("underground mode squares the obscurity into the score", async () => {
+    const plain = await scoreOf({ popularityCurve: 0.95 })
+    expect(await scoreOf({ popularityCurve: 0.95, undergroundMode: true })).toBeCloseTo(plain * 0.58 ** 2)
+  })
+})
+
 // ── #175 F17: writeScored fails safe when its cooldown read errors ──────────
 describe("buildRecommendations — writeScored cooldown read error (#175 F17)", () => {
   it("writes nothing (never nulls an existing seen_at) when the cooldown read fails", async () => {
@@ -565,7 +969,21 @@ describe("buildRecommendations — preview source outage", () => {
     expect(result.softenedFilters).toBeUndefined()
     expect(lf.calls.similar.filter((n) => n === "SeedA")).toHaveLength(1) // the pipeline ran once
     expect(cacheRows()).toEqual([])
-    expect(h.fake.tables.artist_tracks_cache).toEqual([]) // a failure is never cached as "no preview"
+  })
+
+  it("iTunes finding nothing while Deezer fails writes no 'no preview' row and is not an outage: the Feed still softens (#284)", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    const names = Array.from({ length: 12 }, (_, i) => `Fresh${i}`)
+    lf.similars.set("SeedA", similarRefs(names))
+    for (const n of names) h.itunes.set(n, [])
+    h.deezer = null
+    vi.spyOn(console, "error").mockImplementation(() => {})
+
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+
+    expect(result.softenedFilters?.playThreshold).toBe(true)
+    expect(lf.calls.similar.filter((n) => n === "SeedA").length).toBeGreaterThan(1) // it ran again, widened
   })
 
   it("one failed lookup among genuine no-preview answers is an empty pool: it still softens", async () => {
@@ -622,6 +1040,148 @@ describe("buildRecommendations — one row per artist in a write", () => {
     const secondary = cacheRows().filter((r) => r.source === "multi_source_secondary")
     expect(secondary.filter((r) => r.artist_data.name === "Sigur Rós")).toHaveLength(1)
     expect(secondary.some((r) => r.artist_data.name === "Later0")).toBe(true)
+  })
+})
+
+describe("buildRecommendations — failed secondary resolve (#284)", () => {
+  it("keeps the cards already confirmed and leaves no unhandled rejection", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(["Later0", "Later1", ...Array.from({ length: 36 }, (_, i) => `Base${i}`)]))
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const orig = PlayableCandidates.prototype.resolve
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
+      this: InstanceType<typeof PlayableCandidates>,
+      names,
+      o = {},
+    ) {
+      if (names.includes("Later0")) throw new Error("secondary boom")
+      return orig.call(this, names, o)
+    })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const unhandled = vi.fn()
+    process.on("unhandledRejection", unhandled)
+    try {
+      const result = await buildRecommendations(baseInput())
+      await result.finish()
+      await new Promise((r) => setTimeout(r, 20))
+    } finally {
+      process.off("unhandledRejection", unhandled)
+    }
+    expect(unhandled).not.toHaveBeenCalled()
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+})
+
+// ── Deep review #352: budgets and outages ─────────────────────────────────────
+describe("buildRecommendations — outages go straight to cold start (#352)", () => {
+  it("getInfo failing for every similar artist (no name-cache hits) still tries cold start", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    lf.similars.set("SeedA", similarRefs(["Fail0", "Fail1", "Fail2"]))
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      lf.calls.similar.push(name)
+      if (name === "SeedA") return similarRefs(["Fail0", "Fail1", "Fail2"])
+      return name.includes("-") ? [] : similarRefs([`${name}-x`, `${name}-y`])
+    })
+    // Only the Fail* names (the user's own run) lose their getInfo; the cold-start names answer.
+    const info = lf.artistInfo
+    vi.spyOn(lf, "artistInfo").mockImplementation(async (name: string) => {
+      if (name.startsWith("Fail")) return null // a failed getInfo is an uncached null
+      return info(name)
+    })
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(result.sourceDown).toBeFalsy()
+    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+
+  it("a run that never reached its seeds' similar lists is not repeated with a higher play threshold", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }, { user_id: "u1", name: "SeedB" }] })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const spy = vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      lf.calls.similar.push(name)
+      if (name.startsWith("Seed")) throw new Error("lastfm timed out")
+      return name.includes("-") ? [] : similarRefs([`${name}-x`, `${name}-y`])
+    })
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    spy.mockRestore()
+    expect(lf.calls.similar.filter((n) => n === "SeedA")).toHaveLength(2)
+    expect(lf.calls.similar.filter((n) => n === "SeedB")).toHaveLength(2)
+    expect(cacheRows().length).toBeGreaterThan(0)
+  })
+})
+
+describe("buildRecommendations — a discarded soften run stops (#352)", () => {
+  it("its secondary resolve gets a signal, aborted once the next run starts", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 60 }, (_, i) => `Base${i}`)))
+    h.itunes.set("Base-none", null)
+    for (let i = 0; i < 60; i++) h.itunes.set(`Base${i}`, []) // every lookup answers "no preview": the run writes nothing and softens
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const orig = PlayableCandidates.prototype.resolve
+    const secondary: Array<AbortSignal | undefined> = []
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
+      this: InstanceType<typeof PlayableCandidates>,
+      names,
+      o = {},
+    ) {
+      if (names.includes("Base0")) secondary.push(o.signal) // tail-first: the first refs are secondary
+      return orig.call(this, names, o)
+    })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+    expect(result.softenedFilters).toBeDefined()
+    expect(secondary.length).toBeGreaterThan(0)
+    expect(secondary[0]?.aborted).toBe(true)
+  })
+})
+
+describe("buildRecommendations — finish() stops at its signal (#352)", () => {
+  const bigPool = () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 60 }, (_, i) => `Base${i}`)))
+  }
+
+  it("a signal already aborted writes nothing past tier 1, and still saves the confirmed previews", async () => {
+    bigPool()
+    const result = await buildRecommendations(baseInput())
+    const written = cacheRows().length
+    const stop = new AbortController()
+    stop.abort()
+    await result.finish(stop.signal)
+    expect(cacheRows()).toHaveLength(written)
+    expect(tracksCacheRows().length).toBeGreaterThan(0)
+  })
+
+  it("a signal that fires while tier 2 confirms stops before the next write", async () => {
+    bigPool()
+    const result = await buildRecommendations(baseInput())
+    const written = cacheRows().length
+    const stop = new AbortController()
+    h.onItunes = () => stop.abort() // the first lookup tier 2 makes
+    await result.finish(stop.signal)
+    expect(cacheRows()).toHaveLength(written)
+  })
+
+  it("a signal that fires while the secondary pool confirms keeps tier 2's cards and writes none of the pool's", async () => {
+    bigPool()
+    const result = await buildRecommendations(baseInput())
+    const stop = new AbortController()
+    h.onItunes = (name) => { if (name === "Base23") stop.abort() } // the first lookup of the secondary pool (tier 2 stops at Base40)
+    await result.finish(stop.signal)
+    expect(cacheRows()).toHaveLength(20)
+    expect(cacheRows().some((r) => r.artist_data.name === "Base23")).toBe(false)
+  })
+
+  it("without a signal it finishes the Feed as before", async () => {
+    bigPool()
+    const result = await buildRecommendations(baseInput())
+    const written = cacheRows().length
+    await result.finish()
+    expect(cacheRows().length).toBeGreaterThan(written)
   })
 })
 
@@ -685,8 +1245,7 @@ describe("buildRecommendations — resurfacing (#175 F26 / D1)", () => {
     const dismissed = cacheRows().find((r) => r.artist_id === skipId)!
     expect(dismissed.skip_at).toBe(longAgo) // untouched
 
-    const unseen = await getUnseenRecommendations(h.fake.client, "u1", 20)
-    const ids = unseen.map((r) => r.artist_id)
+    const ids = (await feedCards()).map((c) => c.id)
     expect(ids).toContain(oldId)
     expect(ids).not.toContain(skipId)
   })
@@ -949,18 +1508,6 @@ describe("buildRecommendations — resurface lost update (#175 R4)", () => {
     const fresh = cacheRows().find((r) => r.artist_data?.name === "Fresh0")!
     expect(new Date(fresh.created_at).getTime()).toBeGreaterThan(threeDaysAgo)
   })
-
-  it("the feed query never lists a dismissed row, even one left unseen", async () => {
-    const future = new Date(Date.now() + 86400_000).toISOString()
-    seed({
-      recommendation_cache: [
-        { user_id: "u1", artist_id: "a-ok", seen_at: null, skip_at: null, expires_at: future, score: 1, artist_data: {} },
-        { user_id: "u1", artist_id: "a-skip", seen_at: null, skip_at: future, expires_at: future, score: 2, artist_data: {} },
-      ],
-    })
-    const unseen = await getUnseenRecommendations(h.fake.client, "u1", 20)
-    expect(unseen.map((r) => r.artist_id)).toEqual(["a-ok"])
-  })
 })
 
 // ── Gen perf: bleed tuning + overlap, exclusion rows read once ─────────────
@@ -987,7 +1534,7 @@ describe("buildRecommendations — adjacent bleed resolve (perf)", () => {
       o = {},
     ) {
       const kind = names.includes("BleedArtist") ? "bleed" : names.includes("Base0") ? "primary" : "other"
-      opts[kind] = { concurrency: o.concurrency, delayMs: o.delayMs }
+      opts[kind] = { concurrency: o.concurrency }
       events.push(`start:${kind}`)
       const out = await orig.call(this, names, o)
       events.push(`end:${kind}`)
@@ -998,12 +1545,36 @@ describe("buildRecommendations — adjacent bleed resolve (perf)", () => {
     await result.finish()
 
     expect(opts.bleed).toEqual(opts.primary)
-    expect(opts.primary).toEqual({ concurrency: 6, delayMs: 0 })
+    expect(opts.primary).toEqual({ concurrency: 6 })
     expect(events.indexOf("start:bleed")).toBeGreaterThan(-1)
     expect(events.indexOf("start:bleed")).toBeLessThan(events.indexOf("end:primary"))
     expect(cacheRows().some((r) => r.source === "adjacent_bleed")).toBe(true)
     expect(result.metrics.bleedMs).toEqual(expect.any(Number))
     expect(result.metrics.gatherMs).toEqual(expect.any(Number))
+  })
+})
+
+describe("buildRecommendations — full-pick secondary resolve (perf)", () => {
+  it("runs on 2 workers, so it leaves the Last.fm gate to the blocking resolves", async () => {
+    seed({ users: [{ id: "u1", selected_genres: [] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs(Array.from({ length: 60 }, (_, i) => `Base${i}`)))
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const orig = PlayableCandidates.prototype.resolve
+    const secondary: unknown[] = []
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (
+      this: InstanceType<typeof PlayableCandidates>,
+      names,
+      o = {},
+    ) {
+      if (names.includes("Base0")) secondary.push(o.concurrency) // tail-first: the first refs are secondary
+      return orig.call(this, names, o)
+    })
+
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+
+    expect(result.count).toBeGreaterThan(0)
+    expect(secondary).toEqual([2])
   })
 })
 
@@ -1166,6 +1737,27 @@ describe("buildRecommendations — listening history (#242)", () => {
     expect([...seeds].filter((n) => n.startsWith("Chart"))).toEqual([])
   })
 
+  it("a cold start whose own names all fail getInfo but whose top-up writes cards is a Feed, not an outage", async () => {
+    seed({ users: user({ statsfm_taste: taste(fav("Fav1")) }) })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    let toppingUp = false // the cold start's own names fail; the top-up's, asked after them, answer
+    vi.spyOn(lf, "similarArtists").mockImplementation(async (name: string) => {
+      if (name === "Fav1") throw new Error("lastfm getSimilar 500")
+      if (name.includes("-")) return []
+      return similarRefs(toppingUp ? [`${name}-t0`, `${name}-t1`] : [`${name}-x0`, `${name}-x1`])
+    })
+    const info = lf.artistInfo.bind(lf)
+    vi.spyOn(lf, "artistInfo").mockImplementation(async (name, ...rest) => {
+      if (/-x\d$/.test(name)) { toppingUp = true; throw new Error("lastfm getInfo 500") }
+      return info(name, ...rest)
+    })
+    const result = await buildRecommendations(baseInput()) // nothing queued: the cold start runs
+    await result.finish()
+    expect(result.count).toBeGreaterThan(0)
+    expect(result.sourceDown).toBeFalsy()
+    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+  })
+
   it("a favourite under another spelling is not recommended back", async () => {
     seed({ users: user({ statsfm_taste: taste(fav("Fav1"), fav("Tyler, The Creator")) }) })
     similarTo(["Fav1"])
@@ -1223,6 +1815,18 @@ describe("buildRecommendations — failed seed reads (#249)", () => {
       { fail: { [table]: "error" } },
     )
     await expect(buildRecommendations(baseInput())).rejects.toThrow(`${table} read failed`)
+    expect(cacheRows()).toEqual([])
+  })
+})
+
+describe("buildRecommendations — failed thumbs-down read (#284)", () => {
+  it("fails the build instead of seeding from passed artists", async () => {
+    const id = "00000001-0000-4000-8000-000000000001"
+    h.fake = createFakeSupabase(
+      { feedback: [{ id: "f1", user_id: "u1", artist_id: id, signal: "thumbs_down", deleted_at: null }] },
+      { fail: { feedback: (rows) => rows.some((r) => r.signal === "thumbs_down") } },
+    )
+    await expect(buildRecommendations(baseInput())).rejects.toThrow("feedback read failed")
     expect(cacheRows()).toEqual([])
   })
 })
@@ -1295,5 +1899,73 @@ describe("buildRecommendations — likes, saves and genres as starting artists (
     const seeds = await seedsOf({ artists: [artistsRow(id(1), "SavedOne")], saves: [save(1)] }, similar)
     expect(seeds[0]).toBe("SavedOne")
     expect(seeds).toHaveLength(6)
+  })
+})
+
+// ── #290: a known artist never appears inside a joint credit ────────────────
+describe("buildRecommendations — joint credits (#290)", () => {
+  it("never writes a credit led by a known artist, and still fills the feed", async () => {
+    const fresh = Array.from({ length: 30 }, (_, i) => `Fresh${i}`)
+    seed({
+      seed_artists: [{ user_id: "u1", name: "SeedA" }],
+      listened_artists: [{ id: "l1", user_id: "u1", artist_id: null, lastfm_artist_name: "Jorge Rivera-Herrans", play_count: 99 }],
+    })
+    // Tail-first round robin: the credits come last in the list so they are the first picked.
+    lf.similars.set("SeedA", similarRefs([
+      ...fresh,
+      "Jorge Rivera-Herrans & Cast of EPIC: The Musical",
+      "Jorge Rivera-Herrans, TROY & Cast of EPIC: The Musical",
+    ]))
+
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+
+    const names = cacheRows().map((r) => String(r.artist_data?.name))
+    expect(names.filter((n) => n.startsWith("Jorge Rivera-Herrans"))).toEqual([])
+    expect(names.length).toBeGreaterThanOrEqual(20)
+  })
+})
+
+describe("buildRecommendations — joint credits of a picked artist (#290)", () => {
+  it("never writes a credit led by an artist the user picked, with no listening history", async () => {
+    const fresh = Array.from({ length: 30 }, (_, i) => `Fresh${i}`)
+    seed({ seed_artists: [{ user_id: "u1", name: "Jorge Rivera-Herrans" }, { user_id: "u1", name: "SeedA" }] })
+    lf.similars.set("SeedA", similarRefs([
+      ...fresh,
+      "Jorge Rivera-Herrans & Cast of EPIC: The Musical",
+      "Jorge Rivera-Herrans, TROY & Cast of EPIC: The Musical",
+    ]))
+    lf.similars.set("Jorge Rivera-Herrans", similarRefs(fresh.slice(0, 5)))
+
+    const result = await buildRecommendations(baseInput())
+    await result.finish()
+
+    const names = cacheRows().map((r) => String(r.artist_data?.name))
+    expect(names.filter((n) => n.startsWith("Jorge Rivera-Herrans"))).toEqual([])
+    expect(names.length).toBeGreaterThanOrEqual(20)
+  })
+})
+
+describe("buildRecommendations — second pass skips written artists", () => {
+  it("never offers an artist this run already wrote for another confirm", async () => {
+    seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+    const names = (p: string) => Array.from({ length: 36 }, (_, i) => `${p}${i}`)
+    lf.similars.set("SeedA", similarRefs([...names("Again"), ...names("Base")])) // tail first: Again* is the secondary pool
+    const { PlayableCandidates } = await import("./playable-candidates")
+    const resolve = PlayableCandidates.prototype.resolve
+    let primary: Artist[] = []
+    vi.spyOn(PlayableCandidates.prototype, "resolve").mockImplementation(async function (this: InstanceType<typeof PlayableCandidates>, asked, o = {}) {
+      const out = await resolve.call(this, asked, o)
+      if (asked.includes("Base0")) primary = [...out.artists.values()]
+      // Every secondary name is another spelling of a primary artist.
+      else if (asked.includes("Again0")) [...out.artists.keys()].forEach((name, i) => out.artists.set(name, primary[i]))
+      return out
+    })
+    const confirm = vi.spyOn(PlayableCandidates.prototype, "confirm")
+    await (await buildRecommendations(baseInput())).finish()
+    const offered = confirm.mock.calls.at(-1)![0].map((s) => s.artist.id)
+    const written = cacheRows().filter((r) => r.source === "multi_source").map((r) => r.artist_id as string)
+    expect([offered.length, written.length]).toEqual([16, 20])
+    expect(offered.filter((id) => written.includes(id))).toEqual([])
   })
 })

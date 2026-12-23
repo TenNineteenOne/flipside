@@ -5,6 +5,7 @@ import {
   loaderAction,
   pollRecsUntilReady,
   postGenerate,
+  readGenerateResponse,
   type ToastLike,
 } from "./feed-generation"
 
@@ -41,6 +42,22 @@ describe("classifyGenerate", () => {
   it("postGenerate turns a network failure into status 0", async () => {
     const r = await postGenerate(vi.fn().mockRejectedValue(new TypeError("Failed to fetch")))
     expect(r).toMatchObject({ kind: "error", status: 0, ok: false, error: "Failed to fetch" })
+  })
+})
+
+describe("readGenerateResponse", () => {
+  it("reads X-Feed-Replaced into replaced; absent stays undefined", async () => {
+    const withHeader = (v: string | null) => ({ ...res(200, { count: 0, pending: true }), headers: new Headers(v === null ? {} : { "X-Feed-Replaced": v }) }) as Response
+    expect((await readGenerateResponse(withHeader("true"))).replaced).toBe(true)
+    expect((await readGenerateResponse(withHeader("false"))).replaced).toBe(false)
+    expect((await readGenerateResponse(withHeader(null))).replaced).toBeUndefined()
+    expect((await readGenerateResponse(res(200))).replaced).toBeUndefined() // no headers at all
+  })
+
+  it("reads X-Feed-Kept into kept; absent stays undefined", async () => {
+    const kept = { ...res(200, { count: 0 }), headers: new Headers({ "X-Feed-Kept": "true" }) } as Response
+    expect(await readGenerateResponse(kept)).toMatchObject({ kind: "empty", kept: true })
+    expect((await readGenerateResponse(res(200, { count: 0 }))).kept).toBeUndefined()
   })
 })
 
@@ -120,6 +137,19 @@ describe("createFeedGeneration.requestMore", () => {
     fetchImpl.mockResolvedValueOnce(res(401))
     expect((await gen.requestMore())?.kind).toBe("unauthorized")
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("a network drop toasts plain words, never the browser's own ('Failed to fetch')", async () => {
+    const toast = makeToast()
+    const fetchImpl = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))
+    const gen = createFeedGeneration({ fetchImpl, toast })
+    expect((await gen.requestMore())?.status).toBe(0)
+    expect(toast.error).toHaveBeenLastCalledWith("Lost the connection. Try again.")
+    // Regenerate: the server usually finished, and the Feed goes looking for what it wrote.
+    await gen.requestMore({ replace: true })
+    expect(toast.error).toHaveBeenLastCalledWith("Lost the connection. Looking for your new Feed.")
+    await gen.requestMore({ replace: true, lost: "Lost the connection. Your playlist wasn't updated." })
+    expect(toast.error).toHaveBeenLastCalledWith("Lost the connection. Your playlist wasn't updated.")
   })
 
   it("top-up (silent): no toasts on 429 or softened", async () => {

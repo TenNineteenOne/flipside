@@ -386,6 +386,8 @@ body:has(.ev-skel-m) .shell-top-slot:empty::before { content: ""; flex: 1; heigh
   background: none; font: inherit; font-weight: 600; color: oklch(0.42 0.17 293); cursor: pointer;
   flex-shrink: 0; white-space: nowrap; overflow-wrap: normal;
 }
+/* Sonner tracks a swipe unless the BUTTON itself is pressed: a tap on its icon that slid a little closed the toast without undoing (#337). */
+[data-sonner-toast].ev-toast .ev-toast-undo > * { pointer-events: none; }
 [data-sonner-toast].ev-toast .ev-kbd {
   display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; padding: 0 0.4em;
   font: 500 10px/1 var(--font-mono); color: oklch(0.45 0.01 293);
@@ -526,6 +528,11 @@ html:has(.ev-snap), html:has(.ev-snap) body { overflow: hidden; }
 
 /* Small player bar (the docked player) between the scroller and the tab bar. */
 .ev-feed .ev-m-mini { flex-shrink: 0; margin: 6px 16px 0; }
+/* On the phone it lies over the scroller, and each page keeps its room free (10px, plus the bar's 62.5px). In the column it
+   changed the scroller's height in the middle of a swipe, which then glided on to another artist (#337). */
+.ev-feed.ev-snap:not(.ev-tablet) .ev-m-mini { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 6px 16px 0; background: var(--bg); }
+/* shortcut: a fixed room; text enlarged without the layout (about 130% and up) makes the bar taller than it. Measure the bar if that is reported (#342). */
+.ev-feed.ev-snap:not(.ev-tablet):has(.ev-m-mini) .ev-m-page { padding-bottom: 72.5px; }
 .ev-feed .ev-m-mini .ev-player { min-height: 52px; padding: 6px 6px 8px 8px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--raise); gap: 10px; }
 .ev-feed .ev-m-mini .ev-player img, .ev-feed .ev-m-mini .ev-player-blank { width: 36px; height: 36px; }
 .ev-feed .ev-m-mini .ev-player-btn { width: 40px; height: 40px; }

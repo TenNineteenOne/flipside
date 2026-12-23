@@ -41,9 +41,6 @@ export type Plan = {
 
 const MESSAGE = { thumbs_up: "More like", thumbs_down: "Less like", skip: "Dismissed" } as const
 
-const asSignal = (s: string | undefined): Signal | undefined =>
-  s === "thumbs_up" || s === "thumbs_down" || s === "skip" ? s : undefined
-
 export function decide(state: DecisionState, req: DecisionRequest): Plan {
   const { artistId, name, signal } = req
   const unchanged = { selectId: state.selectedId, audio: { kind: "none" } as const, undo: null }
@@ -66,7 +63,7 @@ export function decide(state: DecisionState, req: DecisionRequest): Plan {
     send: { kind: "set", signal },
     selectId,
     audio,
-    undo: { artistId, restore: asSignal(state.signals.get(artistId)) },
+    undo: { artistId, restore: state.signals.get(artistId) },
     message: `${MESSAGE[signal]} ${name}`,
   }
 }

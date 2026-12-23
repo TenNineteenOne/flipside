@@ -12,7 +12,7 @@ const RETRY_MISS_MS = 30 * 86_400_000
 /** Searches go one at a time with this gap: Spotify limits bursts. */
 const SEARCH_GAP_MS = 150
 /** Give up after this long, so what was found is saved before the server stops the request (180 s, up to 100 of them spent waiting). */
-const MAX_SEARCH_MS = 45_000
+export const MAX_SEARCH_MS = 45_000
 
 const stripFeat = (s: string) =>
   s.replace(/\s*[([](?:feat|ft|featuring|with)\b[^)\]]*[)\]]/gi, "").replace(/\s+(?:feat\.|ft\.|featuring\s).*$/i, "")
@@ -43,13 +43,15 @@ export function pickMatch({ artistName, track }: Candidate, results: SearchTrack
 }
 
 /** The artist's songs on Spotify (its own first 10), or the hits for one title by them. */
-async function search(token: string, artistName: string, title?: string): Promise<SearchTrack[]> {
+async function search(token: string, artistName: string, until: number, title?: string): Promise<SearchTrack[]> {
   const clean = (s: string) => s.replace(/["\\]/g, " ").trim()
   const q = `${title === undefined ? "" : `track:"${clean(stripFeat(title))}" `}artist:"${clean(artistName)}"`
   const data = await spotifyApi<{ tracks?: { items?: (SearchTrack | null)[] } }>(
     token,
     "GET",
     `/search?${new URLSearchParams({ q, type: "track", limit: "10" })}`,
+    undefined,
+    until,
   )
   return (data.tracks?.items ?? []).filter((t) => t !== null)
 }
@@ -90,7 +92,7 @@ export async function resolveTrackIds(supabase: SupabaseClient, token: string, c
   const paced = async (artistName: string, title?: string) => {
     if (Date.now() > deadline) throw new Error(`searching took too long, ${searches} done`)
     if (searches++ > 0) await new Promise((r) => setTimeout(r, SEARCH_GAP_MS))
-    return search(token, artistName, title)
+    return search(token, artistName, deadline, title)
   }
   let failure: unknown
   try {

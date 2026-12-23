@@ -5,7 +5,7 @@
  * Never import this from client components.
  */
 
-const FALLBACK = '#8b5cf6'
+import { NO_COLOUR as FALLBACK } from '@/lib/color-utils'
 
 /**
  * Compute relative luminance of an sRGB colour (each channel 0–255).

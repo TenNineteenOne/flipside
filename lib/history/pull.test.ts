@@ -1,5 +1,6 @@
+/** What a pull writes is checked in pull.check.ts; here: the stats.fm request, the connect wait, and which sources the nightly refresh picks. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
+import { createFakeSupabase } from "@/lib/recommendation/__fixtures__/fake-supabase"
 import { SourceError } from "./source-status"
 
 const saveListens = vi.fn(async (..._a: unknown[]) => {})
@@ -9,22 +10,28 @@ vi.mock("@/lib/history/ingest", () => ({
   resolveListens: (...a: unknown[]) => resolveListens(...a),
 }))
 vi.mock("@/lib/crypto/username", () => ({
-  decryptUsername: (s: string) => {
-    if (s.startsWith("bad")) throw new Error("no key")
-    return s.replace("enc:", "")
+  decryptUsername: (s: string | null) => {
+    if (s?.startsWith("bad")) throw new Error("no key")
+    return s?.replace("enc:", "") ?? null
   },
 }))
-const userArtistPlays = vi.fn()
+const lastfmPlays = vi.fn()
 const artistInfo = vi.fn()
+const prefetch = vi.fn()
+vi.mock("@/lib/history/lastfm", () => ({ fetchLastfmPlays: (u: string) => lastfmPlays(u) }))
 vi.mock("@/lib/lastfm", () => ({
-  lastfm: { userArtistPlays: (u: string) => userArtistPlays(u), artistInfo: (n: string) => artistInfo(n) },
+  lastfm: { artistInfo: (n: string) => artistInfo(n), prefetch: (k: string, n: string[]) => prefetch(k, n) },
 }))
 
-import { pullHistory, refreshStaleHistories } from "./pull"
+const afters: Array<() => unknown> = []
+vi.mock("next/server", async (orig) => ({ ...(await orig<object>()), after: (fn: () => unknown) => afters.push(fn) }))
+
+import { pullHistory, refreshStaleHistories, type PullTrigger } from "./pull"
+import { cached, prefetchCacheRows, type CacheStore } from "@/lib/lastfm/cache"
 
 const DAY = 86_400_000
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
-let db: ReturnType<typeof createRouteFakeDb>
+let db: ReturnType<typeof createFakeSupabase>
 const user = () => db.tables.users[0]
 
 const statsfm = (status: number, lifetime: unknown[], months: unknown[] | number = [], year: unknown[] | number = []) =>
@@ -35,14 +42,22 @@ const statsfm = (status: number, lifetime: unknown[], months: unknown[] | number
   }))
 const item = (name: string, streams: number | null, genres: string[] = []) =>
   ({ streams, artist: { name, genres, externalIds: { spotify: ["sp"] } } })
-const pull = (stored = "enc:me") => pullHistory(db.client, "u1", "statsfm", "me", stored)
+/** A pull on "Sync now" (cooldown cleared first); `finish()` runs what it left for after the response. */
+const pull = async (stored = "enc:me", trigger: PullTrigger = "sync") => {
+  user().last_accumulated_statsfm_at = null
+  const res = await pullHistory(db.client, "u1", "statsfm", stored, trigger)
+  if (typeof res === "string") throw new Error(`no pull: ${res}`)
+  return res
+}
 
 beforeEach(() => {
-  db = createRouteFakeDb({ users: [{ id: "u1", lastfm_username: null, statsfm_username: "enc:me", lastfm_taste: null, statsfm_taste: null, last_accumulated_statsfm_at: null, last_accumulated_lastfm_at: null }] })
+  db = createFakeSupabase({ users: [{ id: "u1", lastfm_username: null, statsfm_username: "enc:me", lastfm_taste: null, statsfm_taste: null, last_accumulated_statsfm_at: null, last_accumulated_lastfm_at: null }] })
   saveListens.mockClear()
   resolveListens.mockClear()
-  userArtistPlays.mockReset()
+  afters.length = 0
+  lastfmPlays.mockReset()
   artistInfo.mockReset().mockResolvedValue({ genres: ["black metal"], popularity: 1 })
+  prefetch.mockReset().mockResolvedValue(undefined)
   vi.spyOn(console, "error").mockImplementation(() => {})
   vi.spyOn(console, "log").mockImplementation(() => {})
 })
@@ -52,21 +67,6 @@ afterEach(() => {
 })
 
 describe("pullHistory", () => {
-  it("stats.fm: stores favourites and known artists at once, by name only (#168); ids come in finish()", async () => {
-    statsfm(200, [item("Fav", 400, ["black metal"]), item("Once", 1)], [item("Fresh", 15, ["jazz"])], [item("Fresh", 20, ["jazz"]), item("Fav", 6, ["black metal"])])
-    const res = await pull()
-    expect(res).toMatchObject({ count: 3 })
-    expect(res.error).toBeUndefined()
-    expect(user().statsfm_taste.liked.map((a: { name: string; plays: number; score: number }) => [a.name, a.plays, a.score]))
-      .toEqual([["Fav", 400, 6], ["Fresh", 20, 50]])
-    expect(resolveListens).not.toHaveBeenCalled()
-    await res.finish()
-    const listens = saveListens.mock.calls[0][3] as Array<Record<string, unknown>>
-    expect(listens.map((l) => [l.name, l.plays])).toEqual([["Fav", 400], ["Once", 1], ["Fresh", 20]])
-    expect(listens.every((l) => !("spotifyId" in l))).toBe(true)
-    expect(artistInfo).not.toHaveBeenCalled()
-  })
-
   it("asks for exactly the past year", async () => {
     statsfm(200, [item("Fav", 400)])
     await pull()
@@ -75,133 +75,64 @@ describe("pullHistory", () => {
     expect((Date.now() - after) / DAY).toBeCloseTo(365, 2)
   })
 
-  it.each([["six months", [item("Fav", 9)], 500, 27], ["the year", 500, [item("Fav", 9)], 9]])("%s alone will do", async (_n, months, year, score) => {
-    statsfm(200, [item("Fav", 400, ["jazz"])], months, year)
-    expect((await pull()).error).toBeUndefined()
-    expect(user().statsfm_taste.liked[0].score).toBe(score)
-  })
-
-  it.each([
-    ["a scored row", { name: "Now", plays: 40, score: 40, genres: ["jazz"] }],
-    ["a row from before scores", { name: "Now", plays: 40, recent: 40, allTime: false, genres: ["jazz"] }],
-  ].flatMap(([n, a]) => [[n, a, 500], [n, a, []]] as const))("no year list keeps %s and saves known artists; the pull stays due", async (_n, now, months) => {
-    const old = { at: "2026-12-01T00:00:00.000Z", count: 9, liked: [now] }
-    user().statsfm_taste = old
-    statsfm(200, [item("Fav", 400)], months as number | unknown[], 500)
-    expect(await pull()).toMatchObject({ at: old.at, error: "unavailable" })
-    expect(user().statsfm_taste).toEqual({ ...old, error: "unavailable" })
-    expect(saveListens).toHaveBeenCalledOnce()
-  })
-
-  it("the same on a first pull stores lifetime favourites as old ones, still due", async () => {
-    statsfm(200, [item("Fav", 400, ["jazz"])], 500, 500)
-    await pull()
-    expect(user().statsfm_taste).toMatchObject({ at: null, error: "unavailable", liked: [{ name: "Fav", score: 0 }] })
-    expect(saveListens).toHaveBeenCalledOnce()
-  })
-
-  it("no plays this year is an answer: what they played before is no longer current", async () => {
-    user().statsfm_taste = { at: "2026-12-01T00:00:00.000Z", count: 9, liked: [{ name: "Now", plays: 200, score: 40, genres: [] }] }
-    statsfm(200, [item("Now", 200)])
-    expect((await pull()).error).toBeUndefined()
-    expect(user().statsfm_taste.liked).toMatchObject([{ name: "Now", score: 0 }])
-  })
-
-  it("reads stats.fm's lifetime list past the first 500, and saves those artists as known", async () => {
-    const first = Array.from({ length: 500 }, (_, i) => item(`A${i}`, 20))
-    const fetch = vi.fn(async (url: string) => new Response(JSON.stringify({
-      items: !url.includes("range=lifetime") ? [] : url.includes("offset=0&") ? first : url.includes("offset=500&") ? [item("Deep", 9)] : [],
-    })))
-    vi.stubGlobal("fetch", fetch)
-    expect((await pull()).count).toBe(501)
-    expect(saveListens.mock.calls[0][3]).toContainEqual(expect.objectContaining({ name: "Deep", plays: 9 }))
-    // Without it stats.fm sorts by listening time, and reading would stop too early.
-    expect(fetch.mock.calls.every(([url]) => url.includes("orderBy=COUNT"))).toBe(true)
-  })
-
-  it("Last.fm gives no genres: finish() looks them up", async () => {
-    Object.assign(user(), { lastfm_username: "enc:me" })
-    userArtistPlays.mockResolvedValue([{ name: "Fav", plays: 400 }])
-    const res = await pullHistory(db.client, "u1", "lastfm", "me", "enc:me")
-    await res.finish()
-    expect(user().lastfm_taste.liked[0].genres).toEqual(["black-metal"])
-  })
-
-  it.each([[404, "not_found"], [403, "private"], [500, "unavailable"], [200, "empty"]])(
-    "HTTP %i → %s, and the last good favourites stay in use",
-    async (status, code) => {
-      const old = { at: "2026-11-01T00:00:00.000Z", count: 9, liked: [{ name: "Kept" }] }
-      user().statsfm_taste = old
-      statsfm(status, [])
-      const res = await pull()
-      expect(res).toMatchObject({ error: code, at: old.at, count: 9 })
-      expect(user().statsfm_taste).toEqual({ ...old, error: code })
-      const wait = Date.parse(user().last_accumulated_statsfm_at) + 15 * 60_000 - Date.now()
-      expect(wait).toBeGreaterThan(50_000)
-      expect(wait).toBeLessThanOrEqual(60_000)
-    },
-  )
-
-  it("a good pull clears an old error", async () => {
-    user().statsfm_taste = { at: null, count: 0, liked: [], error: "private" }
-    statsfm(200, [item("Fav", 400)])
-    await pull()
-    expect("error" in user().statsfm_taste).toBe(false)
-  })
-
-  it("writes nothing for a username the user has since replaced", async () => {
-    statsfm(200, [item("Theirs", 400)])
-    await (await pull("enc:old-name")).finish()
-    expect(user().statsfm_taste).toBeNull()
-    expect(saveListens).not.toHaveBeenCalled()
-  })
-
   it("an answer without a list is a failure, and odd rows are skipped", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")))
     expect((await pull()).error).toBe("unavailable")
     statsfm(200, [null, { streams: 500, artist: { name: 7 } }, item("Fav", 400, ["jazz"])])
     expect(await pull()).toMatchObject({ count: 1 })
   })
+})
 
-  it("known artists failing to save keeps the favourites but leaves the pull due again", async () => {
-    statsfm(200, [item("Fav", 400, ["jazz"])])
-    saveListens.mockRejectedValueOnce(new Error("timeout"))
-    expect(await pull()).toMatchObject({ at: null, error: "unavailable" })
-    expect(user().statsfm_taste).toMatchObject({ at: null, liked: [{ name: "Fav" }] })
+describe("finish", () => {
+  it("reads every genre lookup's cache row in one SELECT, not one each", async () => {
+    const reads = vi.fn(async () => null)
+    const readMany = vi.fn(async () => new Map())
+    const store: CacheStore = { read: reads, readMany, write: async () => {} }
+    artistInfo.mockImplementation((n: string) => cached("getInfo", n, async () => ({ genres: [], popularity: 1 }), store))
+    prefetch.mockImplementation((k: "getInfo", n: string[]) => prefetchCacheRows(k, n, store))
+    statsfm(200, Array.from({ length: 30 }, (_, i) => item(`Fav ${i}`, 400)))
+    await pull()
+    await afters[0]()
+    expect(artistInfo).toHaveBeenCalledTimes(30)
+    expect(readMany).toHaveBeenCalledTimes(1)
+    expect(reads).not.toHaveBeenCalled()
   })
+})
 
-  it("a name changed before the slow half stops it", async () => {
-    statsfm(200, [item("Theirs", 400, ["jazz"])])
-    const { finish, error } = await pull()
-    expect(error).toBeUndefined()
-    user().statsfm_username = "enc:other"
-    await finish()
-    expect(resolveListens).not.toHaveBeenCalled()
+describe("pullHistory when our own database fails (#352)", () => {
+  it("is reported as a storage failure, not as the source not answering", async () => {
+    statsfm(200, [item("Fav", 400)])
+    saveListens.mockRejectedValueOnce(new Error("Batch insert error: db down"))
+    expect((await pull()).error).toBe("storage")
   })
+})
 
-  it("favourites it could not read back are never overwritten", async () => {
-    const old = { at: "2026-11-01T00:00:00.000Z", count: 9, liked: [{ name: "Kept" }] }
-    user().statsfm_taste = old
-    statsfm(500, [])
-    const from = db.client.from
-    db.client.from = (t: string) => {
-      const q = from(t)
-      const select = q.select
-      q.select = (cols: string) => (cols === "statsfm_taste"
-        ? { eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "timeout" } }) }) }
-        : select(cols))
-      return q
-    }
-    expect((await pull()).error).toBe("unavailable")
-    expect(user().statsfm_taste).toEqual(old)
+describe("pullHistory on connect", () => {
+  const connect = (name: string) => {
+    user().lastfm_username = `enc:${name}` // the route saves the name first
+    return pullHistory(db.client, "u1", "lastfm", `enc:${name}`, "connect")
+  }
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it("does not hold the answer past 8 s for a slow source", async () => {
+    lastfmPlays.mockReturnValue(new Promise(() => {}))
+    const pending = connect("new")
+    await vi.advanceTimersByTimeAsync(7900)
+    let answered = false
+    void pending.then(() => { answered = true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(answered).toBe(false)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(await pending).toBe("pending")
   })
 })
 
 describe("refreshStaleHistories", () => {
   const u = (id: string, o: object) => ({ id, lastfm_username: null, statsfm_username: null, lastfm_taste: null, statsfm_taste: null, last_accumulated_lastfm_at: null, last_accumulated_statsfm_at: null, ...o })
   const run = (users: object[], stopAt = Date.now() + 60_000) => {
-    db = createRouteFakeDb({ users: users as never })
-    userArtistPlays.mockImplementation(async (name: string) => {
+    db = createFakeSupabase({ users: users as never })
+    lastfmPlays.mockImplementation(async (name: string) => {
       if (name === "gone") throw new SourceError("not_found", "x")
       return [{ name: "Fav", plays: 400 }]
     })
@@ -219,7 +150,7 @@ describe("refreshStaleHistories", () => {
       u("broken", { lastfm_username: "bad" }),
     ])
     expect(ran).toBe(3)
-    expect(userArtistPlays.mock.calls.flat()).toEqual(["never", "old", "unscored"])
+    expect(lastfmPlays.mock.calls.flat()).toEqual(["never", "old", "unscored"])
   })
 
   it("a source that keeps failing waits behind the rest, and one failure does not stop the run", async () => {
@@ -227,7 +158,7 @@ describe("refreshStaleHistories", () => {
       u("a", { lastfm_username: "enc:gone", lastfm_taste: { at: null, count: 0, liked: [], error: "not_found" } }),
       u("b", { lastfm_username: "enc:b", lastfm_taste: t(40 * DAY) }),
     ])
-    expect(userArtistPlays.mock.calls.flat()).toEqual(["b", "gone"])
+    expect(lastfmPlays.mock.calls.flat()).toEqual(["b", "gone"])
   })
 
   it("stops at ten a night, and at the deadline", async () => {

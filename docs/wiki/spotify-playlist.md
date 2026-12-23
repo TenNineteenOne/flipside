@@ -1,6 +1,6 @@
 ---
 title: Spotify Playlist
-updated: 2026-12-20
+updated: 2026-12-21
 related: [[spotify-dependency]], [[data-model]], [[api-routes]], [[infra-and-ops]]
 ---
 
@@ -10,16 +10,16 @@ Each user can have one public Spotify playlist at a fixed link. Every update **r
 songs with the user's current Feed. Users never connect Spotify: one Flipside account owns
 every playlist.
 
-## The Feed's list (`loadFeed`, `lib/recommendation/feed-list.ts`)
+## The Feed's list (`FeedQueue.load`, `lib/feed-queue`)
 The Feed is one saved, ordered list of 20 artists, `users.feed_artist_ids`. The page, the append poll and
-the playlist all read it through `loadFeed`, so they can't disagree. The rules are in `nextFeedList`
+the playlist all read it through `FeedQueue.load`, so they can't disagree. The rules are in `nextFeedList`
 (`lib/feed/list.ts`):
 - A list that is still filling takes new artists at its end. A full list ignores them: they wait in reserve.
 - Rating or skipping takes an artist off the screen at the next load, never off the list or the playlist.
 - With fewer than 8 (`FEED_LOW`) unrated, the unrated ones lead a new list, filled from the reserve. If that
   is not enough, the client asks for another build. The playlist button never triggers this (`keep`): the old
   list is still on screen.
-- Regenerate and the Wednesday job (`dropOldQueue`) and a genre change (`onTasteChanged`) clear the list, so the next read starts a new one.
+- Regenerate and the Wednesday job (`FeedQueue.replacing`) clear the list, so the next read starts a new one. A settings change never does (#294).
 - A list is saved only if nobody else changed it meanwhile; otherwise it is worked out again from theirs.
 
 ## Flow (`assemblePlaylist`, `lib/playlist/assemble.ts`)
@@ -38,16 +38,16 @@ the playlist all read it through `loadFeed`, so they can't disagree. The rules a
 
 ## Triggers
 - **The button** (`PlaylistStrip` on the Feed, `PlaylistPanel` in Settings): **Make my Spotify playlist**, then
-  **Update playlist** whenever the Feed has an artist the playlist was not made from (`feedHasNew`), then **Open
+  **Update playlist** whenever the Feed has an artist the playlist was not made from (`FeedQueue.changedSince` / `listChangedSince`), then **Open
   playlist**. On the Feed **Open** stays, across visits, until it has been pressed once after each update
   (remembered per device, `lib/playlist/opened.ts`), next to **Update playlist** if the Feed changes meanwhile; then
   the strip is hidden. Any link to the playlist in the app counts as opening it. The link is also on the Feed's last page. Making it from the Feed turns the Thursday update on.
 - **Regenerate** asks first when there is a playlist: **Regenerate and update playlist** or **Regenerate only**.
   Nothing updates a playlist without one of these presses or the Thursday switch.
-- All call `POST /api/playlist/send`. `playlist_requested_at` is the per-user lock, released when the run ends
-  (kept about 7 minutes if Spotify asked us to back off). A second press during a run, after a reload or on another
+- All call `POST /api/playlist/send`. `playlist_requested_at` is the per-user lock, written only by `lib/playlist/lock.ts` (`claimTurn(…, { wait })` gives a `PlaylistTurn`: `keepAlive`, `release("done" | "failed" | "back off")`; the outcome's stamp is also the Thursday job's queue order), released when the run ends
+  (kept for the rest of its 10 minutes if Spotify asked us to back off; the Thursday job frees it after any other failure, so the button still works). Account deletion takes the same lock before it empties the playlist. A second press during a run, after a reload or on another
   device, waits up to 60 seconds for it and answers with the finished playlist. If the Feed was generated in the last 40 seconds and is not
-  full, the route waits for it. With nothing new it answers without calling Spotify.
+  full, the route waits for it (`FeedQueue.loadWhole`). With nothing new it answers without calling Spotify.
 - **Daily limit**: `DAILY_UPDATES` in `lib/playlist/limit.ts` (5 a person, by Eastern date; the Thursday job does
   not count). `null` turns it off everywhere, including the Regenerate box.
 - **Thursday update** (switch in Settings and onboarding, off until a playlist is made from the Feed):

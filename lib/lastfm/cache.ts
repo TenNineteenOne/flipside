@@ -1,5 +1,6 @@
 import { createServiceClient } from '@/lib/supabase/server'
-import type { ArtistEnrichment, SimilarArtistRef } from './types'
+import { readIn } from '@/lib/supabase/list-read'
+import type { ArtistEnrichment, LastfmArtistCandidate, SimilarArtistRef } from './types'
 
 const TTL_MS = 7 * 24 * 60 * 60 * 1000
 // Negative-cache TTL for genuinely-empty tag results. Short, so a tag that gains
@@ -11,15 +12,35 @@ const NEG_TTL_MS = 12 * 60 * 60 * 1000
 // rolled-back build reads any truthy payload as a real artist.
 const NOT_FOUND = false
 
-// Within-request memoization. Clears on every server cold start; the Supabase
-// table is the durable layer. Guards against duplicate Last.fm fetches inside
-// a single request (e.g. both adjacent and leftfield sampling "indie").
-const tagInflight = new Map<string, Promise<string[]>>()
-const similarInflight = new Map<string, Promise<SimilarArtistRef[]>>()
-const enrichInflight = new Map<string, Promise<ArtistEnrichment | null>>()
-const searchInflight = new Map<string, Promise<unknown[]>>()
-
 type Kind = 'tag_top' | 'similar' | 'getInfo' | 'search'
+
+/** What each kind answers. `null` is getInfo's "not found". */
+export interface Answers {
+  tag_top: string[]
+  similar: SimilarArtistRef[]
+  getInfo: ArtistEnrichment | null
+  search: LastfmArtistCandidate[]
+}
+
+/** What a kind decides for itself: how a stored payload reads back, and what an empty answer is. */
+interface Policy<T> {
+  /** A stored payload as an answer; undefined when it is unreadable (treated as no row). */
+  decode(payload: unknown): T | undefined
+  /** An empty answer keeps 12 h instead of 7 d. */
+  isEmpty(value: T): boolean
+  /** False: an empty answer is not stored at all (getSimilar, #349). */
+  keepEmpty: boolean
+}
+
+const list = <T>(payload: unknown): T[] | undefined => (Array.isArray(payload) ? (payload as T[]) : undefined)
+const noItems = (value: unknown[]) => value.length === 0
+
+const POLICIES: { [K in Kind]: Policy<Answers[K]> } = {
+  tag_top: { decode: list, isEmpty: noItems, keepEmpty: true },
+  similar: { decode: list, isEmpty: noItems, keepEmpty: false },
+  getInfo: { decode: (p) => (p === NOT_FOUND ? null : (p as ArtistEnrichment)), isEmpty: (v) => v === null, keepEmpty: true },
+  search: { decode: list, isEmpty: noItems, keepEmpty: true },
+}
 
 interface CacheRow {
   payload: unknown
@@ -61,21 +82,23 @@ async function writeCacheRow(kind: Kind, key: string, payload: unknown): Promise
   if (error) throw new Error(error.message)
 }
 
-/** PostgREST encodes `.in()` into the URL; names are short, but keep chunks modest. */
-const READ_MANY_CHUNK = 100
+/** A read-ahead that failed in part: `rows` are what the chunks that answered found. Any other key is unknown, not absent. */
+class PartialRead extends Error {
+  constructor(message: string, readonly rows: Map<string, CacheRow>) {
+    super(message)
+  }
+}
 
 async function readCacheRows(kind: Kind, keys: string[]): Promise<Map<string, CacheRow>> {
   const out = new Map<string, CacheRow>()
   const supabase = createServiceClient()
-  for (let i = 0; i < keys.length; i += READ_MANY_CHUNK) {
-    const { data, error } = await supabase
-      .from('lastfm_cache')
-      .select('key, payload, fetched_at')
-      .eq('kind', kind)
-      .in('key', keys.slice(i, i + READ_MANY_CHUNK))
-    if (error) throw new Error(error.message)
-    for (const r of (data ?? []) as Array<CacheRow & { key: string }>) out.set(r.key, r)
-  }
+  const { data, error } = await readIn<CacheRow & { key: string }>(
+    () => supabase.from('lastfm_cache').select('key, payload, fetched_at').eq('kind', kind),
+    'key',
+    keys,
+  )
+  for (const r of data) out.set(r.key, r)
+  if (error) throw new PartialRead(error.message, out)
   return out
 }
 
@@ -96,7 +119,8 @@ const prefetched = new WeakMap<CacheStore, Map<string, { row: CacheRow | null; a
  * Read many cache rows of one kind in ONE round trip ahead of the per-key
  * read-throughs (a resolve batch's getInfo misses, a build's seed similars).
  * Each later read of a prefetched key skips its own SELECT. Best-effort: a
- * failed prefetch leaves the per-key reads to run as before. `keys` are names;
+ * failed prefetch is logged and leaves the per-key reads to run as before; a
+ * partly failed one keeps the rows it found. `keys` are names;
  * they are lowercased like the read-throughs' cache keys.
  */
 export async function prefetchCacheRows(
@@ -114,7 +138,10 @@ export async function prefetchCacheRows(
   let rows: Map<string, CacheRow>
   try {
     rows = await store.readMany(kind, want)
-  } catch {
+  } catch (err) {
+    console.error(`[lfm-cache] prefetch failed kind=${kind} err=${err instanceof Error ? err.message : err}`)
+    // The rows found are hits; every other key reads on its own, since its chunk may be the one that failed.
+    if (err instanceof PartialRead) for (const [k, row] of err.rows) memo.set(`${kind}|${k}`, { row, at: Date.now() })
     return
   }
   const at = Date.now()
@@ -129,7 +156,51 @@ function readRow(store: CacheStore, kind: Kind, key: string): Promise<CacheRow |
     memo!.delete(`${kind}|${key}`)
     if (Date.now() - hit.at < PREFETCH_TTL_MS) return Promise.resolve(hit.row)
   }
-  return store.read(kind, key)
+  return store.readMany ? batchedRead(store, kind, key) : store.read(kind, key)
+}
+
+// Reads of one kind asked in the same turn (a Promise.all over tags or names), per store: one readMany for them all.
+type Waiter = { resolve(row: CacheRow | null): void; reject(err: unknown): void }
+const pending = new WeakMap<CacheStore, Map<Kind, Map<string, Waiter[]>>>()
+
+function batchedRead(store: CacheStore, kind: Kind, key: string): Promise<CacheRow | null> {
+  let kinds = pending.get(store)
+  if (!kinds) pending.set(store, (kinds = new Map()))
+  let keys = kinds.get(kind)
+  if (!keys) {
+    const batch = (keys = new Map())
+    kinds.set(kind, batch)
+    queueMicrotask(() => {
+      kinds!.delete(kind)
+      // Never left hanging: anything flushReads did not settle is rejected.
+      flushReads(store, kind, batch).catch((err) => { for (const ws of batch.values()) for (const w of ws) w.reject(err) })
+    })
+  }
+  const waiting = keys.get(key) ?? []
+  keys.set(key, waiting)
+  return new Promise((resolve, reject) => waiting.push({ resolve, reject }))
+}
+
+/**
+ * One key reads on its own, as before; a failed readMany leaves each key it did not answer to its own read. A key's
+ * own read that fails (or throws) rejects its waiters, as the store's read did without batching.
+ */
+async function flushReads(store: CacheStore, kind: Kind, batch: Map<string, Waiter[]>): Promise<void> {
+  const answer = (key: string, row: CacheRow | null) => { for (const w of batch.get(key)!) w.resolve(row) }
+  const own = (key: string) => Promise.resolve().then(() => store.read(kind, key)).then(
+    (row) => answer(key, row),
+    (err) => { for (const w of batch.get(key)!) w.reject(err) },
+  )
+  if (batch.size === 1) return own([...batch.keys()][0])
+  let rows: Map<string, CacheRow>
+  try {
+    rows = await Promise.resolve().then(() => store.readMany!(kind, [...batch.keys()]))
+  } catch (err) {
+    const found = err instanceof PartialRead ? err.rows : new Map<string, CacheRow>()
+    await Promise.all([...batch.keys()].map((k) => (found.has(k) ? answer(k, found.get(k)!) : own(k))))
+    return
+  }
+  for (const k of batch.keys()) answer(k, rows.get(k) ?? null)
 }
 
 /**
@@ -148,168 +219,46 @@ function freshWithin(row: CacheRow, ttlMs: number): boolean {
   return age < ttlMs
 }
 
+// Within-request memoization, per kind and key: one live call however many callers ask at once. Clears on every
+// server cold start; the Supabase table is the durable layer.
+const inflight = new Map<string, Promise<unknown>>()
+
 /**
- * Read-through cache for Last.fm tag.getTopArtists. 7-day TTL shared across
- * users. Returns the fetched names. On fetch failure the miss is NOT cached
- * (empty results would poison other users for a full week).
+ * The Last.fm read-through, one for every kind. A fresh stored answer is served (empties on the 12 h TTL, the rest
+ * on 7 d); otherwise `fetchFn` runs and its answer is written behind. `fetchFn` MUST throw on a failed call
+ * (non-2xx, timeout, network, an error body, a changed shape) so a failure is never cached. A failed call is
+ * answered by an expired stored answer, except a stored "not found"; with nothing to answer from it THROWS, so a
+ * caller can tell "down" from "none" (#352). `key` is lowercased.
  */
-export async function cachedTagArtistNames(
-  tag: string,
-  limit: number,
-  fetchFn: (tag: string, limit: number) => Promise<string[]>,
+export function cached<K extends Kind>(
+  kind: K,
+  key: string,
+  fetchFn: () => Promise<Answers[K]>,
   store: CacheStore = supabaseStore,
-): Promise<string[]> {
-  const cacheKey = `${tag.toLowerCase()}:${limit}`
-  const inflight = tagInflight.get(cacheKey)
-  if (inflight) return inflight
+): Promise<Answers[K]> {
+  const policy = POLICIES[kind] as Policy<Answers[K]>
+  const cacheKey = key.toLowerCase()
+  const slot = `${kind}|${cacheKey}`
+  const running = inflight.get(slot) as Promise<Answers[K]> | undefined
+  if (running) return running
 
   const promise = (async () => {
-    const row = await store.read('tag_top', cacheKey)
-    if (row && Array.isArray(row.payload)) {
-      // Empty (negative) entries expire on the short TTL; populated ones on the
-      // full 7-day TTL.
-      const ttl = row.payload.length === 0 ? NEG_TTL_MS : TTL_MS
-      if (freshWithin(row, ttl)) return row.payload as string[]
-    }
-    let fresh: string[]
+    const row = await readRow(store, kind, cacheKey)
+    const stored = row ? policy.decode(row.payload) : undefined
+    if (stored !== undefined && freshWithin(row!, policy.isEmpty(stored) ? NEG_TTL_MS : TTL_MS)) return stored
+    let fresh: Answers[K]
     try {
-      fresh = await fetchFn(tag, limit)
-    } catch {
-      // Transient failure (timeout / non-2xx / network). Do NOT cache — caching
-      // an empty here would suppress a live tag for the negative TTL. An expired answer beats none.
-      return Array.isArray(row?.payload) ? (row.payload as string[]) : []
+      fresh = await fetchFn()
+    } catch (err) {
+      // An expired answer beats none; an expired "not found" is not an answer (a caller would save it for a week).
+      if (stored != null) return stored
+      throw err
     }
-    // Cache both hits and genuine empties (negative caching). Empties carry the
-    // shorter TTL via the read path above.
-    writeBehind(store, 'tag_top', cacheKey, fresh)
+    if (policy.keepEmpty || !policy.isEmpty(fresh)) writeBehind(store, kind, cacheKey, fresh ?? NOT_FOUND)
     return fresh
   })()
 
-  tagInflight.set(cacheKey, promise)
-  try {
-    return await promise
-  } finally {
-    tagInflight.delete(cacheKey)
-  }
-}
-
-/**
- * Read-through cache for Last.fm artist.getSimilar. 7-day TTL. Preserves the
- * `{ name, match }` shape callers rely on for tail-bias sorting.
- */
-export async function cachedSimilarArtistNames(
-  artistName: string,
-  fetchFn: (artistName: string) => Promise<SimilarArtistRef[]>,
-  store: CacheStore = supabaseStore,
-): Promise<SimilarArtistRef[]> {
-  const cacheKey = artistName.toLowerCase()
-  const inflight = similarInflight.get(cacheKey)
-  if (inflight) return inflight
-
-  const promise = (async () => {
-    const row = await readRow(store, 'similar', cacheKey)
-    if (row && freshWithin(row, TTL_MS) && Array.isArray(row.payload)) {
-      return row.payload as SimilarArtistRef[]
-    }
-    const fresh = await fetchFn(artistName)
-    if (fresh.length > 0) writeBehind(store, 'similar', cacheKey, fresh)
-    // Empty is usually a failed call (fetchFn never throws): an expired answer beats none.
-    else if (Array.isArray(row?.payload)) return row.payload as SimilarArtistRef[]
-    return fresh
-  })()
-
-  similarInflight.set(cacheKey, promise)
-  try {
-    return await promise
-  } finally {
-    similarInflight.delete(cacheKey)
-  }
-}
-
-/**
- * Read-through cache for Last.fm artist.getInfo (enrichment). 7-day TTL for a
- * found artist; 12-hour negative TTL for a genuine "not found" (stored as the
- * NOT_FOUND marker). The fetchFn MUST throw on a TRANSIENT failure (non-2xx,
- * timeout, network, non-"not-found" Last.fm error) so it is never cached —
- * caching a transient blip would suppress a real artist for the negative TTL.
- * A genuine not-found is fetchFn -> null and IS negative-cached.
- */
-export async function cachedArtistEnrichment(
-  name: string,
-  fetchFn: (name: string) => Promise<ArtistEnrichment | null>,
-  store: CacheStore = supabaseStore,
-): Promise<ArtistEnrichment | null> {
-  const cacheKey = name.toLowerCase()
-  const inflight = enrichInflight.get(cacheKey)
-  if (inflight) return inflight
-
-  const promise = (async () => {
-    const row = await readRow(store, 'getInfo', cacheKey)
-    let cached: ArtistEnrichment | null = null
-    if (row) {
-      const isNegative = row.payload === NOT_FOUND
-      if (!isNegative) cached = row.payload as ArtistEnrichment
-      if (freshWithin(row, isNegative ? NEG_TTL_MS : TTL_MS)) return cached
-    }
-    let fresh: ArtistEnrichment | null
-    try {
-      fresh = await fetchFn(name)
-    } catch {
-      // Transient failure — do NOT cache (would poison a real artist). An expired answer beats none.
-      return cached
-    }
-    // Cache both a found artist and a genuine not-found (marker, short TTL).
-    writeBehind(store, 'getInfo', cacheKey, fresh ?? NOT_FOUND)
-    return fresh
-  })()
-
-  enrichInflight.set(cacheKey, promise)
-  try {
-    return await promise
-  } finally {
-    enrichInflight.delete(cacheKey)
-  }
-}
-
-/**
- * Read-through cache for Last.fm artist.search results, ranked. 7-day TTL; empty
- * result negative-cached on the short TTL. fetchFn MUST throw on transient
- * failure (so it isn't cached). Generic over the element type: #154 caches full
- * artist candidates (name + mbid + image), while a names-only caller would
- * instantiate it with `string`. The negative-cache marker is an empty array.
- */
-export async function cachedArtistSearch<T>(
-  query: string,
-  limit: number,
-  fetchFn: (query: string, limit: number) => Promise<T[]>,
-  store: CacheStore = supabaseStore,
-): Promise<T[]> {
-  const cacheKey = `${query.toLowerCase()}:${limit}`
-  const inflight = searchInflight.get(cacheKey) as Promise<T[]> | undefined
-  if (inflight) return inflight
-
-  const promise = (async () => {
-    const row = await store.read('search', cacheKey)
-    if (row && Array.isArray(row.payload)) {
-      const ttl = row.payload.length === 0 ? NEG_TTL_MS : TTL_MS
-      if (freshWithin(row, ttl)) return row.payload as T[]
-    }
-    let fresh: T[]
-    try {
-      fresh = await fetchFn(query, limit)
-    } catch {
-      // Transient failure (timeout / non-2xx / network). Do NOT cache — caching
-      // an empty here would suppress a live search for the negative TTL. An expired answer beats none.
-      return Array.isArray(row?.payload) ? (row.payload as T[]) : []
-    }
-    writeBehind(store, 'search', cacheKey, fresh)
-    return fresh
-  })()
-
-  searchInflight.set(cacheKey, promise)
-  try {
-    return await promise
-  } finally {
-    searchInflight.delete(cacheKey)
-  }
+  inflight.set(slot, promise)
+  void promise.finally(() => { if (inflight.get(slot) === promise) inflight.delete(slot) }).catch(() => {})
+  return promise
 }

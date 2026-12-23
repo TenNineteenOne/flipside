@@ -3,29 +3,13 @@
 import "./feed.css"
 import { useEffect, useRef } from "react"
 import { Heart, X } from "lucide-react"
-import { Art, artistVar, EndState, LoadMore, VERDICT } from "@/components/feed/feed-parts"
-import { PlayerBar, TopBarProgress } from "@/components/feed/feed-snap"
+import { Art, artistVar, EndState, LoadMore, verdictOf, type FeedLayoutProps } from "@/components/feed/feed-parts"
+import { PlayerBar, TopBarProgress } from "@/components/feed/feed-bars"
 import { SnapCard } from "@/components/feed/snap-card"
 import { artworkFor } from "@/lib/feed/artwork"
 import { nextUndecided } from "@/lib/feed/triage-queue"
-import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
 
 const MARK = { liked: ", liked", passed: ", less like this", dismissed: ", dismissed" } as const
-
-interface FeedTabletProps {
-  triage: FeedTriage
-  /** "Load more artists" in the end state, and its in-flight state. */
-  onLoadMore: () => void
-  generating: boolean
-  /** The weekly challenge strip (FeedClient's Suspense slot), shown under the header. */
-  challenge?: React.ReactNode
-  /** The Spotify playlist strip, above the challenge. */
-  playlist?: React.ReactNode
-  /** The playlist's link, for the last page. */
-  playlistLink?: React.ReactNode
-  /** Called once this layout is mounted (FeedClient enables the keyboard shortcuts then). */
-  onShown?: (layout: "phone" | "tablet" | "desktop") => void
-}
 
 /**
  * Tablet feed, 640–899px wide and at least 680px tall (PRD #182 "Breakpoints"; the prototype's `card` view):
@@ -33,7 +17,7 @@ interface FeedTabletProps {
  * beside a 280px "Up next" list of every loaded artist in feed order.
  * The end state takes the card's place when nothing is left. Presentation only.
  */
-export function FeedTablet({ triage, onLoadMore, generating, playlist, playlistLink, challenge, onShown }: FeedTabletProps) {
+export function FeedTablet({ triage, onLoadMore, generating, playlist, playlistLink, challenge, onShown }: FeedLayoutProps) {
   useEffect(() => onShown?.("tablet"), [onShown])
   const { selected, selectedId, signals } = triage
   const next = selectedId ? triage.byId.get(nextUndecided(triage.ids, signals, selectedId) ?? "") : undefined
@@ -77,7 +61,7 @@ export function FeedTablet({ triage, onLoadMore, generating, playlist, playlistL
         <ol className="ev-m-rail" ref={listRef}>
           {triage.ids.map((id) => {
             const a = triage.byId.get(id)!
-            const v = VERDICT[signals.get(id) ?? ""]
+            const v = verdictOf(signals.get(id))
             return (
               <li key={id} data-id={id}>
                 <button

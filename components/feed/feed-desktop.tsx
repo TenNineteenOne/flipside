@@ -1,15 +1,14 @@
 "use client"
 
 import "./feed.css"
-import { useEffect, useRef } from "react"
+import { memo, useEffect, useRef } from "react"
 import { Bookmark, Heart, Pause, Play } from "lucide-react"
 import { MiniPlayer } from "@/components/player/mini-player"
-import { Art, artistVar, CardActions, EndState, LoadMore, TrackList, VERDICT } from "@/components/feed/feed-parts"
+import { Art, artistVar, CardActions, EndState, LoadMore, Segments, TrackList, WhyLine, type FeedLayoutProps } from "@/components/feed/feed-parts"
 import { QueueColumns } from "@/components/feed/feed-skeleton"
 import { ShellSlot } from "@/components/shell/shell-context"
 import { artworkFor } from "@/lib/feed/artwork"
-import { listSeparator, whyParts, whyText } from "@/lib/feed/card-copy"
-import { useArtistTracks } from "@/lib/hooks/use-artist-tracks"
+import { whyParts, whyText } from "@/lib/feed/card-copy"
 import { useLeaving } from "@/lib/hooks/use-leaving"
 import { useReducedMotion } from "@/lib/hooks/use-reduced-motion"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
@@ -22,22 +21,7 @@ const rowKey = (a: CardArtist) => a.id
  * area (the `shell-fill` class opts out of the 520px column; see shell.css).
  * Presentation only: every decision goes through the triage hook.
  */
-interface FeedDesktopProps {
-  triage: FeedTriage
-  /** "Load more artists" (FeedClient's generate-more flow) and its in-flight state. */
-  onLoadMore: () => void
-  generating: boolean
-  /** The weekly challenge strip (FeedClient's Suspense slot), shown in the header's Load more row. */
-  challenge?: React.ReactNode
-  /** The Spotify playlist strip, above the challenge. */
-  playlist?: React.ReactNode
-  /** The playlist's link, for the last page. */
-  playlistLink?: React.ReactNode
-  /** Called once this layout is mounted (FeedClient enables the keyboard shortcuts then). */
-  onShown?: (layout: "phone" | "tablet" | "desktop") => void
-}
-
-export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlistLink, challenge, onShown }: FeedDesktopProps) {
+export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlistLink, challenge, onShown }: FeedLayoutProps) {
   useEffect(() => onShown?.("desktop"), [onShown])
   const { visible, selected, selectedId, signals, remaining, total, tuning } = triage
   // Less/dismissed rows fade and slide out (feed.css, .ev-row[data-leaving]); the list then closes up.
@@ -80,9 +64,7 @@ export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlist
           </div>
           <div className="ev-progress" aria-label={`${remaining} of ${total} left`}>
             <ol className="ev-strip" aria-hidden style={{ "--n": triage.ids.length } as React.CSSProperties}>
-              {triage.ids.map((id) => (
-                <li key={id} className="ev-seg" data-v={VERDICT[signals.get(id) ?? ""] ?? "none"} data-sel={id === selectedId || undefined} />
-              ))}
+              <Segments triage={triage} />
             </ol>
           </div>
           {playlist}
@@ -95,59 +77,21 @@ export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlist
         {/* no labels floating above an emptied queue */}
         {rows.shown.length > 0 && <QueueColumns />}
         <ul className="ev-rows" aria-label="Artist queue">
-          {rows.shown.map(({ item: a, leaving }, i) => {
-            const sel = a.id === selectedId
-            const liked = signals.get(a.id) === "thumbs_up"
-            const playing = triage.isPlaying(a)
-            return (
-              <li
-                key={a.id}
-                id={leaving ? undefined : `ev-row-${a.id}`}
-                className="ev-row"
-                data-sel={(sel && !leaving) || undefined}
-                data-liked={liked || undefined}
-                data-leaving={leaving || undefined}
-                inert={leaving}
-                style={artistVar(a)}
-                onAnimationEnd={leaving ? (e) => { if (e.target === e.currentTarget) rows.done(a.id) } : undefined}
-              >
-                <button type="button" className="ev-row-select" onClick={() => triage.select(a.id)} aria-label={`Select ${a.name}`} aria-current={sel || undefined} />
-                <button
-                  type="button"
-                  className="ev-row-art"
-                  onClick={() => { triage.select(a.id); triage.togglePlay(a) }}
-                  aria-label={playing ? `Pause ${a.name}` : `Play ${a.name}`}
-                  data-playing={playing || undefined}
-                >
-                  <Art a={a} src={artworkFor(a)} size={48} className="ev-row-img" eager={i === 0} />
-                  <span className="ev-row-art-icon" aria-hidden>
-                    {playing ? <Pause size={16} fill="currentColor" strokeWidth={0} /> : <Play size={16} fill="currentColor" strokeWidth={0} />}
-                  </span>
-                </button>
-                <div className="ev-row-text">
-                  <span className="ev-row-name">
-                    <span className="ev-row-name-t">{a.name}</span>
-                    {playing && <span className="ev-eq" aria-label="Playing"><i /><i /><i /></span>}
-                  </span>
-                  <span className="ev-row-why" data-far={whyParts(a.why)?.far}>{whyText(a.why)}</span>
-                </div>
-                <span className="ev-row-genre" title={a.genres[0]}>{a.genres[0] && <><span className="sr-only">Genre: </span>{a.genres[0]}</>}</span>
-                <span className="ev-row-pop">
-                  <span className="sr-only">Popularity: </span>
-                  <span className="ev-meter" aria-hidden><span style={{ width: `${a.popularity}%` }} /></span>
-                  <span className="ev-row-pop-n">{a.popularity}</span>
-                  <span className="sr-only"> out of 100</span>
-                </span>
-                <span className="ev-row-state">
-                  {liked ? (
-                    <span className="ev-liked-tag"><Heart size={13} fill="currentColor" strokeWidth={0} aria-hidden />Liked</span>
-                  ) : triage.savedIds.has(a.id) ? (
-                    <span className="ev-saved-tag"><Bookmark size={13} fill="currentColor" strokeWidth={0} aria-hidden />Saved</span>
-                  ) : null}
-                </span>
-              </li>
-            )
-          })}
+          {rows.shown.map(({ item: a, leaving }, i) => (
+            <QueueRow
+              key={a.id}
+              a={a}
+              leaving={leaving}
+              sel={a.id === selectedId}
+              liked={signals.get(a.id) === "thumbs_up"}
+              saved={triage.savedIds.has(a.id)}
+              playing={triage.isPlaying(a)}
+              eager={i === 0}
+              select={triage.select}
+              togglePlay={triage.togglePlay}
+              done={rows.done}
+            />
+          ))}
         </ul>
         {visible.length > 0 && remaining === 0 && <p className="ev-queue-foot">Queue clear.</p>}
         <div className="ev-queue-more"><LoadMore onLoadMore={onLoadMore} generating={generating} /></div>
@@ -169,17 +113,66 @@ export function FeedDesktop({ triage, onLoadMore, generating, playlist, playlist
   )
 }
 
-function FocusCard({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
-  // Artists that arrived without tracks fetch them here, as the old card did (selected artist only).
-  const { tracks, isFetching } = useArtistTracks({ artistId: a.id, artistName: a.name, initialTracks: a.topTracks })
-  const { addTracks } = triage
-  useEffect(() => {
-    if (a.topTracks.length === 0 && tracks.length > 0) addTracks(a.id, tracks)
-  }, [a.id, a.topTracks.length, tracks, addTracks])
+/**
+ * One queue row. Memoized on plain values (the triage actions are stable), so a verdict re-renders the rows it
+ * changed, not the whole queue.
+ */
+const QueueRow = memo(function QueueRow({ a, leaving, sel, liked, saved, playing, eager, select, togglePlay, done }: {
+  a: CardArtist; leaving: boolean; sel: boolean; liked: boolean; saved: boolean; playing: boolean; eager: boolean
+  select: (id: string) => void; togglePlay: (a: CardArtist) => void; done: (key: string) => void
+}) {
+  return (
+    <li
+      id={leaving ? undefined : `ev-row-${a.id}`}
+      className="ev-row"
+      data-sel={(sel && !leaving) || undefined}
+      data-liked={liked || undefined}
+      data-leaving={leaving || undefined}
+      inert={leaving}
+      style={artistVar(a)}
+      onAnimationEnd={leaving ? (e) => { if (e.target === e.currentTarget) done(a.id) } : undefined}
+    >
+      <button type="button" className="ev-row-select" onClick={() => select(a.id)} aria-label={`Select ${a.name}`} aria-current={sel || undefined} />
+      <button
+        type="button"
+        className="ev-row-art"
+        onClick={() => { select(a.id); togglePlay(a) }}
+        aria-label={playing ? `Pause ${a.name}` : `Play ${a.name}`}
+        data-playing={playing || undefined}
+      >
+        <Art a={a} src={artworkFor(a)} size={48} className="ev-row-img" eager={eager} />
+        <span className="ev-row-art-icon" aria-hidden>
+          {playing ? <Pause size={16} fill="currentColor" strokeWidth={0} /> : <Play size={16} fill="currentColor" strokeWidth={0} />}
+        </span>
+      </button>
+      <div className="ev-row-text">
+        <span className="ev-row-name">
+          <span className="ev-row-name-t">{a.name}</span>
+          {playing && <span className="ev-eq" aria-label="Playing"><i /><i /><i /></span>}
+        </span>
+        <span className="ev-row-why" data-far={whyParts(a.why)?.far}>{whyText(a.why)}</span>
+      </div>
+      <span className="ev-row-genre" title={a.genres[0]}>{a.genres[0] && <><span className="sr-only">Genre: </span>{a.genres[0]}</>}</span>
+      <span className="ev-row-pop">
+        <span className="sr-only">Popularity: </span>
+        <span className="ev-meter" aria-hidden><span style={{ width: `${a.popularity}%` }} /></span>
+        <span className="ev-row-pop-n">{a.popularity}</span>
+        <span className="sr-only"> out of 100</span>
+      </span>
+      <span className="ev-row-state">
+        {liked ? (
+          <span className="ev-liked-tag"><Heart size={13} fill="currentColor" strokeWidth={0} aria-hidden />Liked</span>
+        ) : saved ? (
+          <span className="ev-saved-tag"><Bookmark size={13} fill="currentColor" strokeWidth={0} aria-hidden />Saved</span>
+        ) : null}
+      </span>
+    </li>
+  )
+})
 
+function FocusCard({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
+  const tracks = a.topTracks
   const canPlay = tracks.some((t) => t.previewUrl)
-  const loading = !canPlay && isFetching
-  const why = whyParts(a.why)
   const art = artworkFor({ imageUrl: a.imageUrl, topTracks: tracks })
 
   return (
@@ -192,14 +185,7 @@ function FocusCard({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
             {a.genres.length > 0 && <p className="ev-card-genres">{a.genres.join(" · ")}</p>}
           </div>
         </div>
-        {why && (
-          <p className="ev-card-why" data-far={why.far}>
-            {why.lead}
-            {why.names.length > 0
-              ? why.names.map((n, i) => <span key={n}>{listSeparator(i, why.names.length)}<strong>{n}</strong></span>)
-              : why.genres.join(", ")}
-          </p>
-        )}
+        <WhyLine why={a.why} className="ev-card-why" />
       </div>
 
       <CardActions a={a} triage={triage} />
@@ -207,7 +193,7 @@ function FocusCard({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
       {canPlay ? (
         <TrackList a={a} triage={triage} tracks={tracks} />
       ) : (
-        <p className="ev-tracks-empty">{loading ? "Loading tracks…" : "No preview available"}</p>
+        <p className="ev-tracks-empty">No preview available</p>
       )}
     </article>
   )

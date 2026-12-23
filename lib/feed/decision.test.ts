@@ -103,9 +103,4 @@ describe("decide", () => {
     const s = state({ signals: new Map([["a", before]]) })
     expect(decide(s, req({ signal: before === "skip" ? "thumbs_down" : "skip" })).undo).toEqual({ artistId: "a", restore: before })
   })
-
-  it("an unknown stored value restores to undecided", () => {
-    const s = state({ signals: new Map([["a", "weird"]]) })
-    expect(decide(s, req({ signal: "skip" })).undo).toEqual({ artistId: "a", restore: undefined })
-  })
 })

@@ -3,7 +3,8 @@
 import { useState, type KeyboardEvent } from "react"
 import { toast } from "sonner"
 import { hexToRgba } from "@/lib/color-utils"
-import { patchSettings } from "@/lib/settings/patch-settings"
+import { patchSettings, type PatchResult } from "@/lib/settings/patch-settings"
+import { useSettingsWriter } from "@/lib/hooks/use-settings-writer"
 import { sourceErrorText, type SourceStatus } from "@/lib/history/source-status"
 import { MINT, LASTFM_RED, STATSFM_PURPLE } from "@/lib/settings/colors"
 
@@ -38,23 +39,26 @@ function useSourceUsername(
   const [draft, setDraft] = useState(initial ?? "")
   const [saved, setSaved] = useState(initial ?? "")
   const [saving, setSaving] = useState(false)
+  const writer = useSettingsWriter()
 
   async function onBlur() {
     const trimmed = draft.trim()
     if (saving || trimmed === saved) return
     setSaving(true)
-    try {
-      const { history } = await patchSettings({ [`${source}Username`]: trimmed })
-      const pulled = history?.[source] ?? null
-      setSaved(trimmed)
-      setStatus(pulled)
-      if (pulled?.error) toast.error(sourceErrorText(pulled.error, label))
-      else toast.success(`${label} username saved`)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : `Failed to save ${label} username`)
-    } finally {
-      setSaving(false)
+    let history: PatchResult["history"]
+    const r = await writer.set(`${source}Username`, trimmed, async () => {
+      ;({ history } = await patchSettings({ [`${source}Username`]: trimmed }))
+    })
+    setSaving(false)
+    if (!r?.ok) {
+      toast.error(r?.error instanceof Error ? r.error.message : `Failed to save ${label} username`)
+      return
     }
+    const pulled = history?.[source] ?? null
+    setSaved(trimmed)
+    setStatus(pulled)
+    if (pulled?.error) toast.error(sourceErrorText(pulled.error, label))
+    else toast.success(`${label} username saved`)
   }
 
   // Enter saves through blur, so there is one save path and Enter-then-blur can't send twice.

@@ -1,6 +1,6 @@
 ---
 title: flipside — Codebase Wiki
-updated: 2026-12-18
+updated: 2026-12-21
 kind: hub
 ---
 
@@ -45,7 +45,6 @@ graph TD
 
   subgraph API[api-routes]
     R_GEN[/recommendations/generate/]
-    R_TRK[/artists/:id/tracks/]
     R_FB[/feedback · /saves · /dismiss/]
     R_SRCH[/onboarding/search/]
     R_OPEN[/open/:platform/:id/]
@@ -118,20 +117,22 @@ graph TD
 | Module | What it owns |
 |---|---|
 | `recommendation/engine.ts` | Feed orchestration ([[generation-engine]]) |
+| `taste-signals/` | `readTasteSignals`: what one Feed build knows about a person |
+| `taste-signals/start.ts` | the artists a build starts from (`readStart`) |
+| `taste-signals/gate.ts` | the one "never show this artist" policy (`loadGate`) |
 | `recommendation/far-picks.ts` | the always-on far pool (ported from Explore's discovery rails) |
 | `recommendation/playable-candidates.ts` | name → confirmed-playable pipeline (primary pool, bleed, far pool); `livePlayablePorts` |
 | `recommendation/preview-store.ts` | `PreviewStore`, sole owner of `artist_tracks_cache` |
-| `recommendation/exclusions.ts` | the one "never show this artist" policy |
-| `lastfm/` | the one Last.fm adapter: key, timeouts, gate (`limit.ts`), `lastfm_cache` (`cache.ts`), counters |
+| `lastfm/` | the one Last.fm adapter: key, timeouts, live call + gate (`live.ts`), `lastfm_cache` (`cache.ts`), counters |
 | `music-provider/` | `itunes.ts` (previews, `itunesFetch`), shared types |
 | `artist-identity/` | the doorway (`ArtistIdentity`), `artistNameKey`, Last.fm lookup (`lastfm-lookup.ts`), MusicBrainz (`musicbrainz.ts`) — ADR-0001 |
 | `cards/` | server-side card assembly (`CardArtist`, `feed-cards.ts`) |
 | `client/` | framework-free UI controllers (feed generation, artist signals) under thin hooks in `hooks/` |
 | `history/` | Last.fm / stats.fm listening history → `pullHistory` (favourites) + `saveListens` (known artists) |
-| `metrics/api-call-counter.ts` | per-upstream live-call counters for `[gen-timing]` |
-| `limiter.ts` | generic gate (`createLimiter`) behind the Last.fm and iTunes limiters |
+| `metrics/api-call-counter.ts` | per-upstream live-call counters for `[gen-timing]`, per build (`withCallCounts`) |
+| `outbound-call.ts` | the one outbound-call module (`createOutbound`: gate, breaker, counter, gate-only) behind iTunes, Deezer, MusicBrainz and the Last.fm gate |
 | `cooldown.ts` | atomic per-user generation cooldown claim |
-| `taste-change.ts` | taste-change invalidation policy (genre filter → unseen Feed wipe) |
+| `feed-queue/` | `FeedQueue`: the Feed's queue and saved list (see [[generation-engine]]) |
 | `external-links.ts` | `linkFor`: "Open in Apple Music" link resolution |
 
 **Removed in #175:** the Spotify user-token surface (`/api/spotify/*`, history syncer,

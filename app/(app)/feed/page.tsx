@@ -6,11 +6,12 @@ import { getCachedUser } from "@/lib/user-cache"
 import { FeedClient } from "@/components/feed/feed-client"
 import { RecommendationsLoader } from "@/components/feed/recommendations-loader"
 import { DEFAULT_MUSIC_PLATFORM, isMusicPlatform, type MusicPlatform } from "@/lib/music-links"
-import { loadFeed, type Feed } from "@/lib/recommendation/feed-list"
+import { FeedQueue, type Feed } from "@/lib/feed-queue"
 import { guessFeedLayout } from "@/lib/feed/layout-guess"
 import { ensureCurrentChallenge } from "@/lib/challenges/engine"
 import { getPlaylistState } from "@/lib/playlist/state"
 import type { ChallengePayload } from "@/components/feed/challenge-strip"
+import { SeedPicks } from "@/lib/seed-picks"
 
 export default async function FeedPage() {
   const session = await safeAuth()
@@ -24,7 +25,7 @@ export default async function FeedPage() {
   // Recs only need the session id, so they run alongside the user lookup
   // instead of after it. The no-op catch keeps a rejection unhandled-free if a redirect below throws first;
   // awaiting the promise later still rejects as before.
-  const feedPromise = loadFeed(supabase, userId)
+  const feedPromise = new FeedQueue(supabase, userId).load()
   feedPromise.catch(() => {})
 
   // Look up user row (request-scoped cache — layout.tsx already fetched this)
@@ -38,11 +39,8 @@ export default async function FeedPage() {
   // onboarding PATCH stamps
   // onboarding_completed_at (even on Skip), so finishing can't loop back.
   if (!user.onboarding_completed_at && !user.lastfm_username) {
-    const { count } = await supabase
-      .from("seed_artists")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", user.id)
-    if ((count ?? 0) === 0) redirect("/onboarding")
+    // A failed count throws: it must not send an account that has picks back to onboarding (#249, #313).
+    if ((await new SeedPicks(supabase, user.id).count("feed-page")) === 0) redirect("/onboarding")
   }
 
   let feed: Feed
@@ -71,7 +69,7 @@ export default async function FeedPage() {
   // Best-effort: a failed read just starts every card unsaved, as before.
   const [{ data: saves }, playlist] = await Promise.all([
     supabase.from("saves").select("artist_id").eq("user_id", user.id).in("artist_id", cards.map((c) => c.id)),
-    getPlaylistState(supabase, user.id), // after loadFeed, which may have just changed the list
+    getPlaylistState(supabase, user.id), // after the Feed read, which may have just changed the list
   ])
 
   return (

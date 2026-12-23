@@ -6,11 +6,13 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 //   found ({genres, popularity}) → mints by name → artist_id
 //   null                         → genuine not-found → unresolved
 const artistInfo = vi.fn()
+const prefetch = vi.fn(async (..._a: unknown[]) => {})
 vi.mock("@/lib/lastfm", () => ({
-  lastfm: { artistInfo: (...args: unknown[]) => artistInfo(...args) },
+  lastfm: { artistInfo: (...args: unknown[]) => artistInfo(...args), prefetch: (...a: unknown[]) => prefetch(...a) },
 }))
 
 import { resolveUnresolvedArtistIds } from "./id-resolver"
+import { parsePostgrestList } from "@/lib/recommendation/__fixtures__/fake-supabase"
 
 // ── In-memory listened_artists + artists fake ────────────────────────────────
 
@@ -91,6 +93,10 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
               }))
             return { data, error: null }
           },
+          // The same read for names, as `inChunks` (lib/supabase/list-read.ts) writes the list, parsed the way PostgREST does.
+          filter(column: string, _op: "in", list: string) {
+            return this.in(column, parsePostgrestList(list) ?? [])
+          },
           // by-name read: .eq("name_lower", v).order("id").limit(20)
           eq(column: string, value: string) {
             return {
@@ -166,7 +172,7 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
             )
             if (!found) return { data: null, error: null }
             if (cols.includes("last_seen_at")) {
-              return { data: { id: found.id, play_count: found.play_count, last_seen_at: found.last_seen_at }, error: null }
+              return { data: { id: found.id, play_count: found.play_count, last_seen_at: found.last_seen_at, lastfm_artist_name: found.lastfm_artist_name }, error: null }
             }
             return { data: found, error: null }
           },
@@ -176,17 +182,28 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
       update(patch: Partial<ListenedRow>) {
         return {
           eq(_col: string, id: string) {
-            const target = listened.find((r) => r.id === id)
-            if (!target) return Promise.resolve({ error: null })
-            // Simulate the (user_id, artist_id) partial-unique constraint.
-            if (patch.artist_id != null) {
-              const clash = listened.find(
-                (r) => r.id !== id && r.user_id === target.user_id && r.artist_id === patch.artist_id
-              )
-              if (clash) return Promise.resolve({ error: { code: "23505", message: "duplicate" } })
+            const apply = (when: (r: ListenedRow) => boolean) => {
+              const target = listened.find((r) => r.id === id)
+              if (!target || !when(target)) return { error: null }
+              // Simulate the (user_id, artist_id) partial-unique constraint.
+              if (patch.artist_id != null) {
+                const clash = listened.find(
+                  (r) => r.id !== id && r.user_id === target.user_id && r.artist_id === patch.artist_id
+                )
+                if (clash) return { error: { code: "23505", message: "duplicate" } }
+              }
+              Object.assign(target, patch)
+              return { error: null }
             }
-            Object.assign(target, patch)
-            return Promise.resolve({ error: null })
+            // Lazy, as a PostgREST builder is: `.lt()` may still narrow the update.
+            const run = (when: (r: ListenedRow) => boolean) => ({
+              then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve().then(() => apply(when)).then(res, rej),
+            })
+            return {
+              ...run(() => true),
+              lt: (col: "play_count" | "last_seen_at", v: number | string) => run((r) => r[col] < v),
+              is: (col: "lastfm_artist_name", v: null) => run((r) => r[col] === v),
+            }
           },
         }
       },
@@ -227,6 +244,7 @@ const baseRow = (over: Partial<ListenedRow>): ListenedRow => ({
 
 beforeEach(() => {
   artistInfo.mockReset()
+  prefetch.mockClear()
 })
 
 describe("resolveUnresolvedArtistIds — tight unresolved filter", () => {
@@ -326,6 +344,50 @@ describe("resolveUnresolvedArtistIds — getInfo confirm + mint-by-name", () => 
   })
 })
 
+describe("resolveUnresolvedArtistIds — failed lookups are retried soon (#284)", () => {
+  const ageDays = (r: ListenedRow) => (Date.now() - new Date(r.id_resolution_attempted_at!).getTime()) / 86_400_000
+
+  it("a failed getInfo is stamped to come due in a day; a genuine not-found waits the full week", async () => {
+    const listened = [baseRow({ id: "failed", lastfm_artist_name: "Down" }), baseRow({ id: "gone", lastfm_artist_name: "Gone" })]
+    artistInfo.mockImplementation(async (name: string) => {
+      if (name === "Down") throw new Error("lastfm getInfo 500")
+      return null
+    })
+    await resolveUnresolvedArtistIds({ supabase: makeSupabase(listened, []), userId: "user-1" })
+    expect(artistInfo).toHaveBeenCalledWith("Down")
+    expect(ageDays(listened[0])).toBeGreaterThan(5.9) // retried after 7 - 6 = 1 more day
+    expect(ageDays(listened[1])).toBeLessThan(0.1)
+  })
+})
+
+describe("resolveUnresolvedArtistIds — a failed mint is retried soon too (#284)", () => {
+  it("Last.fm confirmed the name but the database could not save the artist: stamped for one more day, not seven", async () => {
+    const listened = [baseRow({})]
+    artistInfo.mockResolvedValue({ genres: ["rock"], popularity: 90 })
+    const supabase = makeSupabase(listened, [])
+    const from = supabase.from.bind(supabase)
+    supabase.from = (table: string) => {
+      const t = from(table)
+      if (table === "artists") t.insert = () => ({ select: () => ({ single: async () => ({ data: null, error: { message: "db down" } }) }) })
+      return t
+    }
+    await resolveUnresolvedArtistIds({ supabase, userId: "user-1" })
+    expect(listened[0].artist_id).toBeNull()
+    expect((Date.now() - new Date(listened[0].id_resolution_attempted_at!).getTime()) / 86_400_000).toBeGreaterThan(5.9)
+  })
+})
+
+describe("resolveUnresolvedArtistIds — read-ahead (#352)", () => {
+  it("reads the batch's getInfo cache rows in one go before the lookups", async () => {
+    artistInfo.mockResolvedValue(null)
+    const listened = [baseRow({ id: "a", lastfm_artist_name: "Alpha" }), baseRow({ id: "b", lastfm_artist_name: "Beta" })]
+    await resolveUnresolvedArtistIds({ supabase: makeSupabase(listened, []), userId: "user-1" })
+    expect(prefetch).toHaveBeenCalledTimes(1)
+    expect(prefetch).toHaveBeenCalledWith("getInfo", ["Alpha", "Beta"])
+    expect(prefetch.mock.invocationCallOrder[0]).toBeLessThan(artistInfo.mock.invocationCallOrder[0])
+  })
+})
+
 describe("resolveUnresolvedArtistIds — 23505 merge path on artist_id", () => {
   it("merges into the existing row (higher play_count, not the sum) and deletes the orphan", async () => {
     const orphan = baseRow({ id: "orphan", play_count: 40, lastfm_artist_name: "Radiohead" })
@@ -348,6 +410,16 @@ describe("resolveUnresolvedArtistIds — 23505 merge path on artist_id", () => {
     const merged = listened.find((r) => r.id === "target")!
     expect(merged.play_count).toBe(40) // both rows count the same plays (#215): max, never 50
     expect(merged.last_seen_at).toBe("2026-02-01T00:00:00.000Z")
+    expect(merged.lastfm_artist_name).toBe("Radiohead") // a nameless survivor is named, so the next pull finds it (#352)
+  })
+
+  it("a survivor that already has a name keeps it", async () => {
+    const orphan = baseRow({ id: "orphan", play_count: 5, lastfm_artist_name: "Radiohead" })
+    const target = baseRow({ id: "target", artist_id: "artist-uuid-9", lastfm_artist_name: "radiohead (old spelling)", play_count: 10 })
+    const listened = [orphan, target]
+    const artists: ArtistRow[] = [{ id: "artist-uuid-9", spotify_id: "sp-9", name: "Radiohead", name_lower: "radiohead" }]
+    await resolveUnresolvedArtistIds({ supabase: makeSupabase(listened, artists), userId: "user-1" })
+    expect(listened.find((r) => r.id === "target")!.lastfm_artist_name).toBe("radiohead (old spelling)")
   })
 
   it("merge-miss safeguard: 23505 with no findable target leaves the orphan in place", async () => {
@@ -428,8 +500,8 @@ describe("resolveUnresolvedArtistIds — #175 F5/F23 failure paths", () => {
       if (table === "listened_artists") {
         const origUpdate = t.update.bind(t)
         t.update = (patch: Partial<ListenedRow>) =>
-          patch.play_count != null
-            ? { eq: () => Promise.resolve({ error: { code: "XX000", message: "merge failed" } }) }
+          patch.artist_id == null // a merge write, not the resolve's own update
+            ? { eq: () => { const failed = Promise.resolve({ error: { code: "XX000", message: "merge failed" } }); return Object.assign(failed, { lt: () => failed, is: () => failed }) } }
             : origUpdate(patch)
       }
       return t

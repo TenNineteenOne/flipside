@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest"
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
-import { HistoryClient, hasFeedbackRow } from "./history-client"
+import { HistoryClient, withoutVerdict } from "./history-client"
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
@@ -13,7 +13,7 @@ function entry(id: string, seenAt: string) {
     score: 0,
     why: { sourceArtists: [], genres: [], friendBoost: [] },
     seen_at: seenAt,
-    signal: "thumbs_up",
+    signal: "thumbs_up" as const,
     bookmarked: false,
   }
 }
@@ -44,16 +44,18 @@ describe("#175 F12 history hydration", () => {
   })
 })
 
-describe("Return to feed", () => {
-  it("removes feedback only for rated rows; skipped and dismissed rows go straight to the un-seen call", () => {
-    expect(["thumbs_up", "thumbs_down", "skip", "dismissed"].map(hasFeedbackRow)).toEqual([true, true, false, false])
+describe("Return to feed, the verdict gone but the dismiss failed", () => {
+  it("relabels the row as the server holds it: Dismissed when skip_at lies under the verdict, else Unrated", () => {
+    expect(withoutVerdict({ signal: "thumbs_up", dismissed: true }).signal).toBe("dismissed")
+    expect(withoutVerdict({ signal: "thumbs_down", dismissed: false }).signal).toBe("skip")
+    expect(withoutVerdict({ signal: "thumbs_up" }).signal).toBe("skip")
   })
 })
 
 describe("#248 one name per action", () => {
   it("labels rows and filters with the Feed's words: Less, Unrated, Dismissed", () => {
     const at = new Date().toISOString()
-    const rows = ["thumbs_down", "skip", "dismissed"].map((signal, i) => ({ ...entry(String(i), at), signal }))
+    const rows = (["thumbs_down", "skip", "dismissed"] as const).map((signal, i) => ({ ...entry(String(i), at), signal }))
     const html = renderToString(createElement(HistoryClient, { history: rows })).replaceAll("<!-- -->", "")
     for (const label of [">Less like this<", ">Unrated<", ">Dismissed<", ">Less<", 'title="Change to Less like this"']) expect(html).toContain(label)
     expect(html).not.toMatch(/Passed|Skipped/)

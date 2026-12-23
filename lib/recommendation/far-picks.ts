@@ -14,11 +14,7 @@
  */
 import { allLeavesWithAnchor, genreToAnchor, leafTagsInAnchor, listAnchors } from '@/lib/genre/adjacency'
 import { genreTagName } from '@/lib/lastfm/tag-name'
-import type { createServiceClient } from '@/lib/supabase/server'
-import { readAllRows } from './exclusions'
 import { seededShuffle } from './window'
-
-type SupabaseClient = ReturnType<typeof createServiceClient>
 
 /** A far candidate and the genre label its card shows ("Outside your usual: <label>"). */
 export interface FarName {
@@ -125,7 +121,10 @@ export async function fetchFarNames(input: {
   fetchTagArtists: (tag: string, limit: number) => Promise<string[]>
 }): Promise<FarName[]> {
   const { selectedGenres, listened, seed, fetchTagArtists } = input
-  const safe = (tag: string, limit: number) => fetchTagArtists(tag, limit).catch(() => [] as string[])
+  const safe = (tag: string, limit: number) => fetchTagArtists(tag, limit).catch((err) => {
+    console.error(`[engine] tag_fail tag="${tag}" pool=far err=${err instanceof Error ? err.message : err}`)
+    return [] as string[]
+  })
 
   const outside = outsideTags(selectedGenres, listened, seed).map(async ({ tag, label }) => ({
     label,
@@ -157,25 +156,4 @@ export async function fetchFarNames(input: {
     }
   }
   return out
-}
-
-/**
- * Listened artists with their genres (via the `artists` roster), for the
- * touched-anchor and top-anchor guardrails. A failed read degrades to the
- * rows read so far (readAllRows logs it).
- */
-export async function loadListenedGenres(supabase: SupabaseClient, userId: string): Promise<ListenedGenres[]> {
-  type Genres = { genres: string[] | null }
-  // Many-to-one embeds come back as an object; the untyped client infers an array.
-  const { data } = await readAllRows<{ id: string; play_count: number | null; artists: Genres | Genres[] | null }>(() =>
-    supabase
-      .from('listened_artists')
-      .select('id, play_count, artists(genres)')
-      .eq('user_id', userId)
-      .not('artist_id', 'is', null),
-  )
-  return data.map((r) => {
-    const a = Array.isArray(r.artists) ? r.artists[0] : r.artists
-    return { play_count: r.play_count ?? 0, genres: a?.genres ?? [] }
-  })
 }

@@ -22,21 +22,21 @@
  */
 import { lookupArtistExternalIds, lookupArtistMbid } from "@/lib/artist-identity/musicbrainz"
 import { apiError } from "@/lib/errors"
+import { visibleArtistIds } from "@/lib/feed-queue/nightly"
 import { withCronRoute } from "@/lib/api/with-authed-route"
-import { readAllRows } from "@/lib/recommendation/exclusions"
+import { readAllRows, readIn } from "@/lib/supabase/list-read"
 import type { createServiceClient } from "@/lib/supabase/server"
+import { runClock } from "@/lib/run-clock"
 
 // This worker is almost entirely I/O-wait on the 1-req/s MusicBrainz limiter, so
 // allow the full Hobby/Fluid 300s function budget for a single daily run.
 export const maxDuration = 300
 
 // Per-run cap. An artist costs 1 or 2 MB calls at 1 req/s (search, then resolve if found), so
-// START_BUDGET_MS is usually what ends a run; this is the most it could get through.
+// START_MS is usually what ends a run; this is the most it could get through.
 const BATCH_LIMIT = 240
-/** No artist is started after this: a slow MusicBrainz costs about 20s for one, inside maxDuration. */
-const START_BUDGET_MS = 240_000
-/** An `.in()` list goes in the URL, and Supabase refuses one over 16 KB (about 400 uuids). */
-const IN_CHUNK = 200
+/** No artist is started with less than this left: a slow MusicBrainz costs about 20s for one. */
+const START_MS = 60_000
 
 // Don't re-attempt an artist MB already failed to resolve more often than this.
 const REATTEMPT_INTERVAL_DAYS = 14
@@ -63,29 +63,19 @@ type ServiceClient = ReturnType<typeof createServiceClient>
  * Artists a user can see, most urgent first: on a saved Feed list or unseen in the cache, then
  * saved or liked. A failed read only costs its rows their place in the line.
  */
-async function visibleArtistIds(supabase: ServiceClient, now: Date): Promise<string[][]> {
-  const [lists, unseen, saved, liked] = await Promise.all([
-    readAllRows<{ id: string; feed_artist_ids: string[] | null }>(() =>
-      supabase.from("users").select("id, feed_artist_ids").not("feed_artist_ids", "is", null),
-    ),
-    readAllRows<{ id: string; artist_id: string | null }>(() =>
-      supabase
-        .from("recommendation_cache")
-        .select("id, artist_id")
-        .is("seen_at", null)
-        .is("skip_at", null)
-        .gt("expires_at", now.toISOString()),
-    ),
+async function priorityArtistIds(supabase: ServiceClient, now: Date): Promise<string[][]> {
+  const [onFeed, saved, liked] = await Promise.all([
+    visibleArtistIds(supabase, now),
     readAllRows<{ id: string; artist_id: string | null }>(() => supabase.from("saves").select("id, artist_id")),
     readAllRows<{ id: string; artist_id: string | null }>(() =>
       supabase.from("feedback").select("id, artist_id").eq("signal", "thumbs_up").is("deleted_at", null),
     ),
   ])
-  for (const read of [lists, unseen, saved, liked]) {
-    if (read.error) console.error(`[mb-backfill] priority read failed: ${read.error.message}`)
+  for (const error of [...onFeed.errors, saved.error, liked.error]) {
+    if (error) console.error(`[mb-backfill] priority read failed: ${error.message}`)
   }
   return [
-    [...lists.data.flatMap((u) => u.feed_artist_ids ?? []), ...unseen.data.map((r) => r.artist_id)],
+    onFeed.data,
     [...saved.data, ...liked.data].map((r) => r.artist_id),
   ].map((ids) => [...new Set(ids.filter((id): id is string => !!id))])
 }
@@ -112,22 +102,12 @@ async function readQueue(supabase: ServiceClient, now: Date) {
     for (const row of rows) if (queue.size < BATCH_LIMIT) queue.set(row.id, row)
   }
 
-  for (const ids of await visibleArtistIds(supabase, now)) {
+  for (const ids of await priorityArtistIds(supabase, now)) {
     if (queue.size >= BATCH_LIMIT) break
-    const reads = await Promise.all(
-      Array.from({ length: Math.ceil(ids.length / IN_CHUNK) }, (_, i) =>
-        due().in("id", ids.slice(i * IN_CHUNK, (i + 1) * IN_CHUNK)),
-      ),
-    )
-    for (const read of reads) {
-      if (read.error) console.error(`[mb-backfill] priority scan failed: ${read.error.message}`)
-    }
+    const read = await readIn<ArtistRow>(due, "id", ids)
+    if (read.error) console.error(`[mb-backfill] priority scan failed: ${read.error.message}`)
     // Each chunk is ordered on its own; re-order the tier ("" puts never-attempted first).
-    add(
-      reads
-        .flatMap((read) => (read.data ?? []) as ArtistRow[])
-        .sort((a, b) => (a.mbid_attempted_at ?? "").localeCompare(b.mbid_attempted_at ?? "")),
-    )
+    add(read.data.sort((a, b) => (a.mbid_attempted_at ?? "").localeCompare(b.mbid_attempted_at ?? "")))
   }
 
   const { data, error } = await due()
@@ -138,6 +118,7 @@ async function readQueue(supabase: ServiceClient, now: Date) {
 
 export const GET = withCronRoute("mb-backfill", async ({ supabase }) => {
   const started = Date.now()
+  const clock = runClock("api/cron/mb-backfill", started)
   const { batch, error: queueErr } = await readQueue(supabase, new Date(started))
 
   if (queueErr) {
@@ -158,7 +139,7 @@ export const GET = withCronRoute("mb-backfill", async ({ supabase }) => {
 
   // Serial loop — the MB limiter enforces 1 req/s across both calls per artist.
   for (const artist of batch) {
-    if (Date.now() - started > START_BUDGET_MS) {
+    if (clock.past(START_MS)) {
       console.log(`[mb-backfill] stopped early with ${batch.length - batch.indexOf(artist)} artists left`)
       break
     }

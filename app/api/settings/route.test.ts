@@ -1,27 +1,16 @@
-/** #175 S8: non-string usernames get the route's 400, not a 500 from `.trim()`. */
-import { describe, it, expect, vi, beforeEach } from "vitest"
-import { createRouteFakeDb } from "@/lib/api/__fixtures__/route-fake-db"
+/** #175 S8: non-string usernames get the route's 400, not a 500 from `.trim()`. What a patch saves is checked in settings.check.ts. */
+import { describe, it, expect, vi } from "vitest"
+import { createFakeSupabase } from "@/lib/recommendation/__fixtures__/fake-supabase"
 
-let db: ReturnType<typeof createRouteFakeDb>
-vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => db.client }))
+const failing = vi.hoisted(() => ({ users: false }))
+vi.mock("@/lib/supabase/server", () => ({
+  createServiceClient: () => createFakeSupabase({ users: [{ id: "u1" }] }, failing.users ? { fail: { users: "error" } } : {}).client,
+}))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn(async () => ({ user: { id: "u1" } })) }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
-vi.mock("@/lib/taste-change", () => ({ onTasteChanged: vi.fn(async () => {}) }))
-
-vi.mock("@/lib/crypto/username", () => ({
-  encryptUsername: (s: string | null) => (s ? `enc:${s}` : null),
-  decryptUsername: (s: string | null) => {
-    if (s === "lost-key") throw new Error("no key")
-    return s?.replace("enc:", "") ?? null
-  },
-}))
-const afters: Array<() => unknown> = []
-vi.mock("next/server", async (orig) => ({ ...(await orig<object>()), after: (fn: () => unknown) => afters.push(fn) }))
-const pullHistory = vi.fn()
-vi.mock("@/lib/history/pull", () => ({ pullHistory: (...a: unknown[]) => pullHistory(...a) }))
+vi.mock("@/lib/history/pull", () => ({ pullHistory: vi.fn() }))
 
 import { PATCH } from "./route"
-import { onTasteChanged } from "@/lib/taste-change"
 
 const call = (body: unknown) =>
   PATCH(new Request("https://flipside.test/api/settings", {
@@ -29,10 +18,6 @@ const call = (body: unknown) =>
     headers: { origin: "https://flipside.test", host: "flipside.test" },
     body: JSON.stringify(body),
   }))
-
-beforeEach(() => {
-  db = createRouteFakeDb({ users: [{ id: "u1" }] })
-})
 
 describe("PATCH /api/settings type guards", () => {
   it.each([5, null, ["x"], { a: 1 }])("lastfmUsername %j → 400", async (v) => {
@@ -47,134 +32,34 @@ describe("PATCH /api/settings type guards", () => {
     expect(await res.json()).toEqual({ error: "Invalid stats.fm username format" })
   })
 
+  // encodeURIComponent keeps dots, so "." / ".." would be read as path segments of /users/<name>/top/artists (#352).
+  it.each([".", "..", "..."])("statsfmUsername %j → 400", async (v) => {
+    expect((await call({ statsfmUsername: v })).status).toBe(400)
+  })
+
   it("JSON null body → 400", async () => {
     expect((await call(null)).status).toBe(400)
   })
 })
 
 describe("PATCH /api/settings fame level (#205)", () => {
-  it.each([0, 4])("fameLevel %i → 200, saved as fame_level", async (v) => {
-    const res = await call({ fameLevel: v })
-    expect(res.status).toBe(200)
-    expect(db.tables.users[0].fame_level).toBe(v)
-  })
-
   it.each([-1, 5, 2.5, "2", null, true])("fameLevel %j → 400", async (v) => {
     const res = await call({ fameLevel: v })
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: "fameLevel must be an integer between 0 and 4" })
   })
-
-  it.each(["playThreshold", "popularityCurve", "undergroundMode", "deepDiscovery", "adventurous"])(
-    "retired key %s rejects the whole patch → 400",
-    async (key) => {
-      const res = await call({ fameLevel: 1, [key]: true })
-      expect(res.status).toBe(400)
-      expect(await res.json()).toEqual({ error: `${key} is no longer a setting` })
-      expect(db.tables.users[0].fame_level).toBeUndefined()
-    },
-  )
 })
 
-describe("PATCH /api/settings deleted account", () => {
-  it("401s instead of reporting success when the users row is gone", async () => {
-    db = createRouteFakeDb({ users: [] })
-    expect((await call({ fameLevel: 1 })).status).toBe(401)
-  })
-})
-
-describe("PATCH /api/settings selectedGenres", () => {
-  it("drops empty strings and duplicates, keeping order", async () => {
-    const res = await call({ selectedGenres: ["rock", "", "jazz", "rock"] })
-    expect(res.status).toBe(200)
-    expect(db.tables.users[0].selected_genres).toEqual(["rock", "jazz"])
-  })
-
-  it("a NUL character → 400, not a database 500", async () => {
-    expect((await call({ selectedGenres: ["ro\u0000ck"] })).status).toBe(400)
-  })
-})
-
-describe("PATCH /api/settings Feed wipe (#243)", () => {
-  it.each([
-    ["dropping a retired genre", ["rock", "jazz"], false],
-    ["re-sending the list reordered", ["jazz", "retired-tag", "rock"], false],
-    ["removing a current genre", ["rock"], true],
-  ])("%s", async (_name, next, wipes) => {
-    db = createRouteFakeDb({ users: [{ id: "u1", selected_genres: ["rock", "retired-tag", "jazz"] }] })
-    vi.mocked(onTasteChanged).mockClear()
-    await call({ selectedGenres: next })
-    expect(vi.mocked(onTasteChanged).mock.calls[0][2]).toEqual({ kind: "settings", fields: wipes ? ["selectedGenres"] : [] })
-  })
-})
-
-describe("PATCH /api/settings connecting a source (#242)", () => {
-  beforeEach(() => {
-    afters.length = 0
-    pullHistory.mockReset()
-    db = createRouteFakeDb({ users: [{ id: "u1", statsfm_username: "enc:old", statsfm_taste: { liked: [1] }, lastfm_taste: { liked: [2] } }] })
-  })
-
-  it("saves the name, drops only that source's old favourites, and reports the pull", async () => {
-    const finish = vi.fn()
-    pullHistory.mockResolvedValue({ at: "now", count: 3, finish })
-    const res = await call({ statsfmUsername: " new " })
-    expect(await res.json()).toEqual({ success: true, history: { statsfm: { at: "now", count: 3 } } })
-    expect(db.tables.users[0]).toMatchObject({ statsfm_username: "enc:new", statsfm_taste: null, lastfm_taste: { liked: [2] } })
-    expect(pullHistory.mock.calls[0].slice(1)).toEqual(["u1", "statsfm", "new", "enc:new"])
-    vi.useFakeTimers()
-    const background = afters[0]()
-    await vi.advanceTimersByTimeAsync(19_000)
-    expect(finish).not.toHaveBeenCalled() // the first Feed goes first
-    await vi.advanceTimersByTimeAsync(2000)
-    await background
-    vi.useRealTimers()
-    expect(finish).toHaveBeenCalledOnce()
-  })
-
-  it("re-sending the saved name keeps its favourites and pulls nothing", async () => {
-    expect((await call({ statsfmUsername: "old" })).status).toBe(200)
-    expect(db.tables.users[0].statsfm_taste).toEqual({ liked: [1] })
-    expect(pullHistory).not.toHaveBeenCalled()
-  })
-
-  it("a name whose key is lost can be entered again", async () => {
-    db.tables.users[0].statsfm_username = "lost-key"
-    pullHistory.mockResolvedValue({ at: "now", count: 3, finish: vi.fn() })
-    expect((await call({ statsfmUsername: "old" })).status).toBe(200)
-    expect(pullHistory).toHaveBeenCalledOnce()
-  })
-
-  it("after quick changes only the last name is pulled, once the gap has passed", async () => {
-    vi.useFakeTimers()
-    pullHistory.mockResolvedValue({ at: "now", count: 3, finish: vi.fn() })
-    await call({ statsfmUsername: "one" })
-    await call({ statsfmUsername: "two" })
-    await call({ statsfmUsername: "three" })
-    expect(db.tables.users[0].statsfm_username).toBe("enc:three")
-    expect(pullHistory).toHaveBeenCalledOnce()
-    const background = Promise.all(afters.map((run) => run()))
-    await vi.advanceTimersByTimeAsync(21_000)
-    await background
-    vi.useRealTimers()
-    expect(pullHistory.mock.calls.map((c) => c[3])).toEqual(["one", "three"])
-  })
-
-  it("does not hold the answer for a slow source", async () => {
-    vi.useFakeTimers()
+describe("PATCH /api/settings when the saved username cannot be read (#352)", () => {
+  it("answers a JSON 500, not Next's HTML error page", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    failing.users = true
     try {
-      pullHistory.mockReturnValue(new Promise(() => {}))
-      const pending = call({ statsfmUsername: "new" })
-      await vi.advanceTimersByTimeAsync(8100)
-      expect(await (await pending).json()).toEqual({ success: true, history: {} })
+      const res = await call({ lastfmUsername: "someone" })
+      expect(res.status).toBe(500)
+      expect(await res.json()).toEqual({ error: "An unexpected error occurred" })
     } finally {
-      vi.useRealTimers()
+      failing.users = false
     }
-  })
-
-  it("disconnecting clears the favourites and pulls nothing", async () => {
-    expect((await call({ statsfmUsername: "" })).status).toBe(200)
-    expect(db.tables.users[0]).toMatchObject({ statsfm_username: null, statsfm_taste: null })
-    expect(pullHistory).not.toHaveBeenCalled()
   })
 })

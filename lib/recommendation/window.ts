@@ -1,7 +1,7 @@
 /**
  * Cache-window helpers for the Feed engine and its far pool (far-picks.ts),
  * kept in their own module so far-picks can import them without a cycle
- * through engine.ts.
+ * through engine.ts. `shuffle` is the plain one, without a window.
  */
 
 /**
@@ -51,4 +51,13 @@ export function sampleLikes(allLikes: string[], userId: string): string[] {
     0,
     LIKE_SAMPLE_SIZE,
   )
+}
+
+/** In place, a new order each call. */
+export function shuffle<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[arr[i], arr[j]] = [arr[j], arr[i]]
+  }
+  return arr
 }

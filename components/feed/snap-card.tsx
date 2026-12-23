@@ -1,14 +1,12 @@
 "use client"
 
 import "./feed.css"
-import { useEffect, useRef, useState } from "react"
+import { memo, useRef, useState } from "react"
 import { motion, useMotionValue, useReducedMotion, useTransform, type PanInfo } from "framer-motion"
 import { Heart, Pause, Play, ThumbsDown, X } from "lucide-react"
-import { Art, artistVar, CardActions, TrackList, VERDICT } from "@/components/feed/feed-parts"
+import { Art, artistVar, CardActions, TrackList, verdictOf, WhyLine } from "@/components/feed/feed-parts"
 import { artworkFor } from "@/lib/feed/artwork"
-import { listSeparator, whyParts } from "@/lib/feed/card-copy"
 import { SWIPE_THRESHOLD, swipeDirection } from "@/lib/feed/swipe"
-import { useArtistTracks } from "@/lib/hooks/use-artist-tracks"
 import type { FeedTriage } from "@/lib/hooks/use-feed-triage"
 import type { CardArtist } from "@/lib/cards/card-artist"
 
@@ -58,21 +56,35 @@ function useSwipe(onCommit: (dir: 1 | -1) => void) {
  * row (CardActions); up to three previews as rows (TrackList). Sized against the nearest size
  * container (a Snap page; the tablet stage). Presentation only.
  */
-export function SnapCard({ a, triage, eager = false, enter = false }: {
+interface SnapCardProps {
   a: CardArtist; triage: FeedTriage; eager?: boolean
   /** Tablet stage: the card arrives with a small scale-up (never from transparent). */
   enter?: boolean
-}) {
-  const tracks = triage.tracksOf(a)
-  const why = whyParts(a.why)
+}
+
+/**
+ * Whether a card would draw and act the same: one artist's verdict re-renders that card, not every card on the
+ * page. Lists every `triage` read of SnapCard, CardActions and TrackList: a new read there goes here too.
+ * Exported for its test.
+ */
+export function sameCard(p: SnapCardProps, n: SnapCardProps) {
+  const { a } = n
+  const [t, u] = [p.triage, n.triage]
+  return p.a === a && p.eager === n.eager && p.enter === n.enter &&
+    t.signals.get(a.id) === u.signals.get(a.id) && t.savedIds.has(a.id) === u.savedIds.has(a.id) &&
+    t.isPlaying(a) === u.isPlaying(a) && a.topTracks.every((x) => t.isCurrentTrack(a, x) === u.isCurrentTrack(a, x)) &&
+    t.musicPlatform === u.musicPlatform && t.artistLink === u.artistLink && t.share === u.share &&
+    t.judge === u.judge && t.togglePlay === u.togglePlay && t.playTrack === u.playTrack && t.save === u.save
+}
+
+export const SnapCard = memo(function SnapCard({ a, triage, eager = false, enter = false }: SnapCardProps) {
+  const tracks = a.topTracks
   const art = artworkFor({ imageUrl: a.imageUrl, topTracks: tracks })
-  // Artists that arrived without tracks fetch them once selected, as the desktop focus pane does.
-  const fetchTracks = a.topTracks.length === 0 && a.id === triage.selectedId
 
   const playable = tracks.some((t) => t.previewUrl)
   const playing = triage.isPlaying(a)
 
-  const v = VERDICT[triage.signals.get(a.id) ?? ""]
+  const v = verdictOf(triage.signals.get(a.id))
   const sw = useSwipe((dir) => triage.judge(a.id, dir > 0 ? "thumbs_up" : "thumbs_down", { toggle: false, advance: true }))
 
   return (
@@ -116,26 +128,17 @@ export function SnapCard({ a, triage, eager = false, enter = false }: {
       </div>
 
       <div className="ev-m-info">
-        {why && (
-          <p className="ev-m-why" data-far={why.far}>
-            {why.lead}
-            {why.names.length > 0
-              ? why.names.map((n, i) => <span key={n}>{listSeparator(i, why.names.length)}<strong>{n}</strong></span>)
-              : why.genres.join(", ")}
-          </p>
-        )}
+        <WhyLine why={a.why} className="ev-m-why" />
         <CardActions a={a} triage={triage} />
         {playable ? (
           <TrackList a={a} triage={triage} tracks={tracks} />
-        ) : fetchTracks ? (
-          <TrackFetch a={a} triage={triage} />
         ) : (
-          <p className="ev-tracks-empty">{a.topTracks.length === 0 ? "Loading tracks…" : "No preview available"}</p>
+          <p className="ev-tracks-empty">No preview available</p>
         )}
       </div>
     </motion.article>
   )
-}
+}, sameCard)
 
 /** "Liked" / "Less like this" / "Dismissed" on a decided card. */
 function Badge({ v }: { v: "liked" | "passed" | "dismissed" }) {
@@ -146,14 +149,4 @@ function Badge({ v }: { v: "liked" | "passed" | "dismissed" }) {
       {v === "passed" ? "Less like this" : "Dismissed"}
     </span>
   )
-}
-
-/** Fetches tracks for the selected artist (useArtistTracks) and shows the desktop pane's loading / none copy. */
-function TrackFetch({ a, triage }: { a: CardArtist; triage: FeedTriage }) {
-  const { tracks, isFetching } = useArtistTracks({ artistId: a.id, artistName: a.name, initialTracks: a.topTracks })
-  const { addTracks } = triage
-  useEffect(() => {
-    if (tracks.length > 0) addTracks(a.id, tracks)
-  }, [a.id, tracks, addTracks])
-  return <p className="ev-tracks-empty">{isFetching ? "Loading tracks…" : "No preview available"}</p>
 }

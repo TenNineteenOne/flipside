@@ -1,5 +1,5 @@
 /** What a history pull can end in. Safe to import from the client. */
-export type SourceErrorCode = "not_found" | "private" | "empty" | "unavailable"
+export type SourceErrorCode = "not_found" | "private" | "empty" | "unavailable" | "storage"
 
 export interface SourceStatus {
   /** When the last good pull ran; null when there has been none. */
@@ -24,6 +24,9 @@ export function sourceErrorText(code: SourceErrorCode, label: string): string {
     case "private": return `That ${label} profile is private. Make it public, then sync again.`
     case "empty": return `No plays found on that ${label} profile. Check that it is public.`
     case "unavailable": return `${label} isn't answering. Try again in a few minutes.`
+    case "storage": return `We couldn't save your ${label} history. Try again in a few minutes.`
+    // A tab opened before a deploy can get a code it does not know: never show "undefined" (#352).
+    default: return `We couldn't sync your ${label} history. Try again in a few minutes.`
   }
 }
 

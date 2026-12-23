@@ -1,6 +1,6 @@
 ---
 title: Data Model (Supabase)
-updated: 2026-12-20
+updated: 2026-12-22
 related: [[auth-and-session]], [[generation-engine]], [[api-routes]]
 ---
 
@@ -56,7 +56,7 @@ set on name-only rows), `source` (`lastfm`|`statsfm`; legacy rows may carry
 `spotify_recent`|`spotify_top`), `play_count`, `last_seen_at`, `id_resolution_attempted_at`.
 Unique partial indexes on `(user_id, artist_id) WHERE artist_id IS NOT NULL` and
 `(user_id, lastfm_artist_name) WHERE lastfm_artist_name IS NOT NULL AND artist_id IS NULL`
-(0041). `play_count` holds the real play count when the source gives one (Last.fm; raised, never lowered), else it bumps by one per sync via `rpc_bump_listened_play_counts` (0041).
+(0041). `play_count` holds the real play count when the source gives one (raised, never lowered), else 1; re-reading a source's list never raises it (#348). `rpc_bump_listened_play_counts` (0041) is no longer called.
 
 ### `recommendation_cache` — the Feed queue
 Per-user scored queue, unique `(user_id, artist_id)`. Columns: `user_id`, `artist_id`, `artist_data` (jsonb),
@@ -64,7 +64,7 @@ Per-user scored queue, unique `(user_id, artist_id)`. Columns: `user_id`, `artis
 far-pool picks — read back onto `CardArtist.why` by `assembleFeedCards`), `seen_at` (drives 7-day cooldown), `skip_at` (drives 30-day
 cooldown / permanent dismiss), `expires_at` (hard TTL), `source`. Hot query uses a partial
 index `WHERE seen_at IS NULL` on `(user_id, score DESC, expires_at DESC)`.
-RPCs: `rpc_record_feedback_v2`, `rpc_delete_feedback_v2`, `rpc_clear_dismiss_v2` (uuid-keyed, 0036).
+RPCs: `rpc_record_feedback_v2`, `rpc_clear_dismiss_v2` (uuid-keyed, 0036); `rpc_delete_feedback_v2` (0036) is no longer called: `DELETE /api/feedback/[artistId]` runs its update itself, conditionally.
 
 Most rows do not live forever. The daily cron (`app/api/cron/recommendations/route.ts`) calls
 `rpc_prune_recommendation_cache(p_cutoff)` (migration `0045`), which deletes every row whose `expires_at` is more than 30 days in the past
@@ -94,10 +94,12 @@ via `deleted_at`. Partial index `WHERE deleted_at IS NULL`.
 `spotify_track_id` nullable (0002). Social/group sharing removed in 0010.
 
 ### `seed_artists` — onboarding picks
-Links a user to explicitly chosen artists (`artist_id`, unique per user); capped at 200 per user
-(`lib/api/seed-cap.ts` in the routes, and a `before insert` trigger from `0043` that locks the
-user row so two tabs cannot both pass the count; the routes map its `23514` to a 400); used as cold-start
-seeds. Last.fm-only picks get their uuid via `/api/onboarding/resolve` (the doorway).
+Links a user to explicitly chosen artists (`artist_id`, unique per user). Owned by one module,
+`SeedPicks` (`lib/seed-picks/`: add, remove, list, count; both adding routes use it). Capped at 200 per user
+by a `before insert` trigger from `0043` that locks the user row so two tabs cannot both pass the count
+(`SeedPicks.add` maps its `23514` to a 400). A pick's name is the roster's (`artists.name` by `artist_id`):
+`add` writes it from `artists`, and the list and the Feed build read it through the foreign key, so the
+`name` column is only a copy (the name only for a pick with no `artist_id`, which the column allows). Used as cold-start seeds. Last.fm-only picks get their uuid via `/api/onboarding/resolve` (the doorway).
 
 ## Shared caches (cross-user)
 
