@@ -2,6 +2,7 @@
 
 import { useState, type KeyboardEvent } from "react"
 import { toast } from "sonner"
+import { plural } from "@/lib/plural"
 import { hexToRgba } from "@/lib/color-utils"
 import { patchSettings, type PatchResult } from "@/lib/settings/patch-settings"
 import { useSettingsWriter } from "@/lib/hooks/use-settings-writer"
@@ -12,7 +13,7 @@ import { MINT, LASTFM_RED, STATSFM_PURPLE } from "@/lib/settings/colors"
 function statusLine(username: string, status: SourceStatus | null): string {
   const parts = [status?.error && !status.at ? "no history yet" : "connected", `@${username}`]
   if (status?.at) {
-    parts.push(`${status.count} artists`)
+    parts.push(plural(status.count, "artist"))
     parts.push(`updated ${new Date(status.at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`)
   }
   return parts.join(" · ")

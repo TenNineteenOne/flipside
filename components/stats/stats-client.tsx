@@ -162,7 +162,7 @@ function TasteProfileView({
             <div className="st-plot">
               <svg
                 role="img"
-                aria-label={`Taste profile popularity distribution: ${NUM.format(items.length)} artists, median popularity ${mid}`}
+                aria-label={`Taste profile popularity distribution: ${NUM.format(items.length)} ${items.length === 1 ? "artist" : "artists"}, median popularity ${mid}`}
                 aria-describedby={captionId}
               >
                 <g className="st-grid">
