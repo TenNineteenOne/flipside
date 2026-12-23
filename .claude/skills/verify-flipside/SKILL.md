@@ -62,7 +62,7 @@ failure is a finding to report; do not edit the migration.
 
 **Last.fm.** There is no `LASTFM_API_KEY` on this machine, so the engine cannot generate a feed,
 Last.fm sync cannot run, and onboarding search only finds artists already in the `artists` table.
-`fv launch` passes `LASTFM_API_KEY` (also `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`) through
+`fv launch` passes `LASTFM_API_KEY` (also `SPOTIFY_CLIENT_ID`) through
 if they are exported in the shell that runs it. Never fake Last.fm inside the app. Journeys that
 only need existing rows use `fv seed` (below). iTunes is keyless and is called for real.
 Without a key, `POST /api/recommendations/generate` answers 503; `Run.problems()` leaves out that one
