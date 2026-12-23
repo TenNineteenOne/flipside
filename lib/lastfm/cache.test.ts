@@ -300,6 +300,22 @@ describe("reads asked together", () => {
   })
 })
 
+describe("reads asked together, on a store that fails", () => {
+  /** Settles within 200 ms or says "hung". */
+  const settles = (p: Promise<unknown>) => Promise.race([p.then((v) => ({ v }), (e: Error) => ({ e: e.message })), new Promise((r) => setTimeout(() => r("hung"), 200))])
+  const live = async () => ["live"]
+
+  it("a read or readMany that throws before returning a promise leaves no waiter hanging", async () => {
+    const s: CacheStore = {
+      read: (() => { throw new Error("sync read") }) as unknown as CacheStore["read"],
+      write: async () => {},
+      readMany: (() => { throw new Error("sync many") }) as unknown as NonNullable<CacheStore["readMany"]>,
+    }
+    expect(await settles(cached("tag_top", "slone:20", live, s))).not.toBe("hung")
+    expect(await Promise.all([settles(cached("tag_top", "sx:20", live, s)), settles(cached("tag_top", "sy:20", live, s))])).not.toContain("hung")
+  })
+})
+
 describe("prefetchCacheRows on the default store", () => {
   it("keeps the rows of the chunks that answered when one chunk fails; that chunk's keys read one by one", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {})

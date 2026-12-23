@@ -160,7 +160,8 @@ function readRow(store: CacheStore, kind: Kind, key: string): Promise<CacheRow |
 }
 
 // Reads of one kind asked in the same turn (a Promise.all over tags or names), per store: one readMany for them all.
-const pending = new WeakMap<CacheStore, Map<Kind, Map<string, Array<(row: CacheRow | null) => void>>>>()
+type Waiter = { resolve(row: CacheRow | null): void; reject(err: unknown): void }
+const pending = new WeakMap<CacheStore, Map<Kind, Map<string, Waiter[]>>>()
 
 function batchedRead(store: CacheStore, kind: Kind, key: string): Promise<CacheRow | null> {
   let kinds = pending.get(store)
@@ -171,22 +172,25 @@ function batchedRead(store: CacheStore, kind: Kind, key: string): Promise<CacheR
     kinds.set(kind, batch)
     queueMicrotask(() => {
       kinds!.delete(kind)
-      void flushReads(store, kind, batch)
+      // Never left hanging: anything flushReads did not settle is rejected.
+      flushReads(store, kind, batch).catch((err) => { for (const ws of batch.values()) for (const w of ws) w.reject(err) })
     })
   }
   const waiting = keys.get(key) ?? []
   keys.set(key, waiting)
-  return new Promise((resolve) => waiting.push(resolve))
+  return new Promise((resolve, reject) => waiting.push({ resolve, reject }))
 }
 
-/** One key reads on its own, as before; a failed readMany leaves each key it did not answer to its own read. */
-async function flushReads(store: CacheStore, kind: Kind, batch: Map<string, Array<(row: CacheRow | null) => void>>): Promise<void> {
-  const answer = (key: string, row: CacheRow | null) => { for (const r of batch.get(key)!) r(row) }
-  const own = (key: string) => store.read(kind, key).catch(() => null).then((row) => answer(key, row))
+/**
+ * One key reads on its own, as before; a failed readMany leaves each key it did not answer to its own read.
+ */
+async function flushReads(store: CacheStore, kind: Kind, batch: Map<string, Waiter[]>): Promise<void> {
+  const answer = (key: string, row: CacheRow | null) => { for (const w of batch.get(key)!) w.resolve(row) }
+  const own = (key: string) => Promise.resolve().then(() => store.read(kind, key)).catch(() => null).then((row) => answer(key, row))
   if (batch.size === 1) return own([...batch.keys()][0])
   let rows: Map<string, CacheRow>
   try {
-    rows = await store.readMany!(kind, [...batch.keys()])
+    rows = await Promise.resolve().then(() => store.readMany!(kind, [...batch.keys()]))
   } catch (err) {
     const found = err instanceof PartialRead ? err.rows : new Map<string, CacheRow>()
     await Promise.all([...batch.keys()].map((k) => (found.has(k) ? answer(k, found.get(k)!) : own(k))))
