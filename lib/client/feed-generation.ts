@@ -9,6 +9,8 @@
  * reports it; onboarding fires `postGenerate` and ignores the result).
  */
 
+import { settingsSaved } from "@/lib/client/settings-writer"
+
 export const GENERATE_URL = "/api/recommendations/generate"
 
 /** What the Feed says when a generate run found nothing new. */
@@ -168,6 +170,8 @@ const LOST_REPLACE = "Lost the connection. Looking for your new Feed."
 
 export interface FeedGenerationDeps {
   fetchImpl?: typeof fetch
+  /** Resolves once the settings saves on their way have landed: a build must not start on the old genres (#318). */
+  saved?: () => Promise<unknown> | null
   /** Injected for tests. */
   sleep?: (ms: number) => Promise<unknown>
   now?: () => number
@@ -198,6 +202,7 @@ export interface FeedGeneration {
 
 export function createFeedGeneration({
   fetchImpl = fetch,
+  saved = settingsSaved,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   now = Date.now,
   toast,
@@ -229,6 +234,8 @@ export function createFeedGeneration({
       const id = acquire()
       if (id === null) return null
       try {
+        const wait = saved()
+        if (wait) await wait
         const url = replace ? `${GENERATE_URL}?replace=true` : GENERATE_URL
         let r = await postGenerate(fetchImpl, url)
         const deadline = now() + REGEN_RETRY_FOR_MS

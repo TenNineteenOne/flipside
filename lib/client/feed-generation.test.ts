@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
+import { createSettingsWriter } from "./settings-writer"
 import {
   classifyGenerate,
   createFeedGeneration,
@@ -102,6 +103,21 @@ describe("#175 F13 pollRecsUntilReady", () => {
 })
 
 describe("createFeedGeneration.requestMore", () => {
+  it("waits for a settings save on its way before it asks for the build (#318)", async () => {
+    let land!: () => void
+    const landed = new Promise<void>((r) => { land = r })
+    const writer = createSettingsWriter()
+    void writer.set("selectedGenres", ["jazz"], () => landed)
+    await new Promise((r) => setTimeout(r, 0)) // the save is sent a moment after set()
+    const fetchImpl = vi.fn(async () => res(200, { count: 1 }))
+    const run = createFeedGeneration({ fetchImpl, toast: makeToast() }).requestMore({ replace: true })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(fetchImpl).not.toHaveBeenCalled()
+    land()
+    await run
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
   it("guards re-entry synchronously and flips generating", async () => {
     let resolve: (r: Response) => void = () => {}
     const fetchImpl = vi.fn(() => new Promise<Response>((r) => { resolve = r }))

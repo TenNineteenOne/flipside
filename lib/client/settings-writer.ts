@@ -33,6 +33,16 @@ export interface SettingsWriter {
   flushNow(): void
 }
 
+/** Saves on their way to the server, from every writer on the page. */
+const inFlight = new Set<Promise<unknown>>()
+function track<T>(save: Promise<T>): Promise<T> {
+  const done = save.then(() => {}, () => {}).finally(() => inFlight.delete(done))
+  inFlight.add(done)
+  return save
+}
+/** Resolves once every save sent so far has finished (either way); null when none is on its way, so a caller with nothing to wait for stays synchronous. A Feed build that follows a genre pick waits on it (#318). */
+export const settingsSaved = (): Promise<unknown> | null => (inFlight.size ? Promise.all([...inFlight]) : null)
+
 /** `direct`: the save was already sent (the page is closing); the queue waits for its outcome instead of sending it again. */
 type Gate = { send: boolean; keepalive: boolean; direct?: Promise<unknown> }
 
@@ -62,7 +72,7 @@ export function createSettingsWriter(initial: Iterable<[string, unknown]> = []):
       const ok = await store.optimistic(key, value, async () => {
         const g = await gate
         if (!g.send) return REPLACED // replaced while waiting: nothing sent, nothing confirmed or rolled back
-        await (g.direct ?? send(g.keepalive)).catch((e: unknown) => { error = e; throw e })
+        await (g.direct ?? track(send(g.keepalive))).catch((e: unknown) => { error = e; throw e })
       })
       return ok === REPLACED ? undefined : { ok, newest: latest.get(key) === id, ...(ok ? {} : { error }) }
     },
@@ -71,7 +81,7 @@ export function createSettingsWriter(initial: Iterable<[string, unknown]> = []):
       for (const [key, w] of [...waiting]) {
         waiting.delete(key)
         clearTimeout(w.timer)
-        const direct = w.send(true)
+        const direct = track(w.send(true))
         direct.catch(() => {}) // its outcome is read by the queue, which may not have reached it yet
         w.open({ send: true, keepalive: true, direct })
       }
