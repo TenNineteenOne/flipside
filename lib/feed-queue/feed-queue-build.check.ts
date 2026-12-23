@@ -314,7 +314,9 @@ describe("F5: a queue full of cards Underground only hides", () => {
     const loud = Array.from({ length: 60 }, (_, i): Spec => ({ key: `loud${i}`, pop: 70 }))
     await world(0, { old: loud, list: null, fields: { fame_level: 0 } })
     expect((await post()).status).toBe(503) // the fake's cold start is empty, which reads as an outage; the page shows the message
-    expect((await post()).status).toBe(503) // a failed build gives the cooldown back (#256): Try again runs again, and ends the same way
+    expect((await post()).status).toBe(429) // its background part still runs: Try again does not stack a second build on it (#256)
+    await kit.runBackground()
+    expect((await post()).status).toBe(503) // once it ended, the failed build gave the cooldown back: Try again runs, and ends the same way
   })
 })
 

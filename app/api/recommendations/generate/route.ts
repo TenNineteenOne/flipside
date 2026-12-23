@@ -77,8 +77,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
   if (!claim) {
     return apiError("Please wait before generating more recommendations", 429)
   }
-  // A build that failed gives the cooldown back: Try again is not refused over a build that is not running (#256).
-  const failed = (res: Response) => claim.release(new Date(Date.now() - 60_000)).then(() => res)
+  // A build that failed gives the cooldown back once no part of it runs: Try again is not refused over a build that has
+  // stopped, and does not stack a second one on its background part (#256).
+  const giveBack = () => claim.release(new Date(Date.now() - 60_000))
 
   try {
     // Note: For the normal append path, we no longer delete the unseen cache entries.
@@ -93,6 +94,9 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // Replace: the old queue is set aside once the build wrote something, before the background tiers (#285).
     const build = await withCallCounts(calls, () => buildFeed(supabase, user, replace ? "replace now" : "append", clock.by(AFTER_BUILD_MS)))
     const { count: recCount, requeued, pending, sourceDown, softenedFilters, metrics } = build
+    // The build verdict's outage (lib/recommendation/build-verdict.ts). Never once something was written or re-queued:
+    // a Regenerate has then already set the old queue aside, and the cards are there to show.
+    const down = sourceDown && recCount === 0 && !requeued
 
     // Snapshot before logging — after() work runs after this point and is excluded.
     const apiCalls = snapshotCalls(calls)
@@ -130,7 +134,11 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // deterministic name-hash hue.
     after(() => withCallCounts(calls, async () => {
       // The rest of the build, its replacement settling, then colours (the order is buildFeed's).
-      await build.finish(clock.by(AFTER_BUILD_MS))
+      try {
+        await build.finish(clock.by(AFTER_BUILD_MS))
+      } finally {
+        if (down) await giveBack()
+      }
 
       // Full-generation call counts (blocking + background). The [gen-timing]
       // log above snapshots only the blocking window; this exposes the true
@@ -139,17 +147,14 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
       console.log(`[gen-timing-bg] itunesCalls=${bgCalls.itunes} deezerCalls=${bgCalls.deezer} lastfmCalls=${bgCalls.lastfm.total}`)
     }))
 
-    // The build verdict's outage (lib/recommendation/build-verdict.ts). Never once something was written or re-queued:
-    // a Regenerate has then already set the old queue aside, and the cards are there to show.
-    if (sourceDown && recCount === 0 && !requeued) {
-      return failed(apiError("Our music source isn't answering right now. Try again in a few minutes.", 503))
-    }
+    if (down) return apiError("Our music source isn't answering right now. Try again in a few minutes.", 503)
     // X-Feed-Replaced: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of
     // re-picked waiting rows). A header, not a body field: the feed-queue checks record the bodies.
     // X-Feed-Kept: some lookups failed, so the queue stayed as it was (the build verdict's "keep"): not "nothing fits".
     return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(build.replaced), ...(build.kept && { "X-Feed-Kept": "true" }) } })
   } catch (err) {
     console.error(`[generate] fail err=${err instanceof Error ? err.message : err}`)
-    return failed(apiError("Recommendation generation failed", 500))
+    // The blocking part threw, so after() was never given the background part: nothing of this build runs on.
+    return giveBack().then(() => apiError("Recommendation generation failed", 500))
   }
 })

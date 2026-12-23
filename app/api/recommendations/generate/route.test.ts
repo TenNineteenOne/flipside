@@ -9,7 +9,8 @@ vi.mock("@/lib/feed-queue", () => ({ FeedQueue: class { isFull = async () => ({ 
 const release = vi.fn(async () => {})
 const buildFeed = vi.fn()
 vi.mock("@/lib/recommendation/refresh-feed", () => ({ buildFeed: (...a: unknown[]) => buildFeed(...a) }))
-vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: () => {} }))
+const background: (() => Promise<unknown>)[] = []
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => Promise<unknown>) => void background.push(fn) }))
 
 import { POST } from "./route"
 
@@ -26,6 +27,7 @@ const built = (over: Record<string, unknown>) => ({
 beforeEach(() => {
   buildFeed.mockReset()
   release.mockClear()
+  background.length = 0
   vi.spyOn(console, "log").mockImplementation(() => {})
   vi.spyOn(console, "error").mockImplementation(() => {})
 })
@@ -37,8 +39,11 @@ describe("POST /api/recommendations/generate", () => {
   })
 
   it("gives the 30 s cooldown back after a failed build, and keeps it after a good one (#256)", async () => {
-    buildFeed.mockResolvedValue(built({ sourceDown: true, metrics: {} }))
+    // A 503's background part still runs: the cooldown comes back once it ends (it can throw), not with the answer.
+    buildFeed.mockResolvedValue(built({ sourceDown: true, metrics: {}, finish: async () => { throw new Error("late") } }))
     expect((await call()).status).toBe(503)
+    expect(release).not.toHaveBeenCalled()
+    await expect(background.shift()!()).rejects.toThrow("late")
     expect(release).toHaveBeenCalledTimes(1)
     buildFeed.mockRejectedValue(new Error("boom"))
     expect((await call()).status).toBe(500)
