@@ -12,6 +12,7 @@ vi.mock("@/lib/lastfm", () => ({
 }))
 
 import { resolveUnresolvedArtistIds } from "./id-resolver"
+import { parsePostgrestList } from "@/lib/recommendation/__fixtures__/fake-supabase"
 
 // ── In-memory listened_artists + artists fake ────────────────────────────────
 
@@ -92,10 +93,9 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
               }))
             return { data, error: null }
           },
-          // The same read for names, as `inChunks` (lib/supabase/list-read.ts) writes the list (quotes and backslashes escaped).
+          // The same read for names, as `inChunks` (lib/supabase/list-read.ts) writes the list, parsed the way PostgREST does.
           filter(column: string, _op: "in", list: string) {
-            const values = (list.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((v) => v.slice(1, -1).replace(/\\(.)/g, "$1"))
-            return this.in(column, values)
+            return this.in(column, parsePostgrestList(list) ?? [])
           },
           // by-name read: .eq("name_lower", v).order("id").limit(20)
           eq(column: string, value: string) {
