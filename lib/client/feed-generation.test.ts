@@ -119,6 +119,26 @@ describe("createFeedGeneration.requestMore", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
+  it("waits for a genre save queued behind one in flight, not only the one sent (#318)", async () => {
+    const lands: (() => void)[] = []
+    const send = () => new Promise<void>((r) => lands.push(r))
+    const writer = createSettingsWriter()
+    void writer.set("selectedGenres", ["a"], send)
+    void writer.set("selectedGenres", ["b"], send) // waits its turn behind "a"
+    await new Promise((r) => setTimeout(r, 0))
+    const fetchImpl = vi.fn(async () => res(200, { count: 1 }))
+    const run = createFeedGeneration({ fetchImpl, toast: makeToast() }).requestMore({ replace: true })
+    try {
+      lands.shift()!() // "a" lands; "b" is sent now
+      await new Promise((r) => setTimeout(r, 10))
+      expect(fetchImpl).not.toHaveBeenCalled()
+    } finally {
+      lands.splice(0).forEach((land) => land()) // the saves are tracked page-wide: none left on its way
+    }
+    await run
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
   it("waits only for saves a build reads, and at most SAVED_WAIT_MS (#318)", async () => {
     vi.useFakeTimers()
     let land!: () => void
