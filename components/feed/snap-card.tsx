@@ -122,6 +122,7 @@ export const SnapCard = memo(function SnapCard({ a, triage, eager = false, enter
       data-enter={enter || undefined}
       style={artistVar(a)}
       onPointerDown={sw.onPointerDown}
+      onDragStart={(e) => e.preventDefault()}
       onPointerCancel={sw.onCancel}
       onTouchCancel={sw.onCancel}
       aria-label={`${a.name}. Swipe right for more like this, left for less.`}
