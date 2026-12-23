@@ -1,4 +1,4 @@
-/** FeedQueue.hasLive on real rows (#349): is there a Feed that load() would show? An outage must never swap that for strangers. */
+/** FeedQueue.queueState on real rows (#349): is there a Feed that load() would show? An outage must never swap that for strangers. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { admin, cleanup, countingClient, kit, newUser, seedRows, type U } from "./check-kit"
 import { FeedQueue } from "@/lib/feed-queue"
@@ -8,10 +8,10 @@ afterEach(async () => {
   await cleanup()
 })
 
-const has = (u: U) => new FeedQueue(countingClient(), u.id).hasLive()
+const has = async (u: U) => (await new FeedQueue(countingClient(), u.id).queueState()).live
 const list = (u: U, keys: string[]) => admin.from("users").update({ feed_artist_ids: keys.map((k) => u.ids[k]) }).eq("id", u.id)
 
-describe("FeedQueue.hasLive", () => {
+describe("FeedQueue.queueState live", () => {
   it("nothing queued, nothing listed: no", async () => {
     expect(await has(await newUser())).toBe(false)
   })
@@ -51,9 +51,9 @@ describe("FeedQueue.hasLive", () => {
   })
 })
 
-const waiting = (u: U) => new FeedQueue(countingClient(), u.id).hasWaiting()
+const waiting = async (u: U) => (await new FeedQueue(countingClient(), u.id).queueState()).waiting
 
-describe("FeedQueue.hasWaiting: an unrated card the Feed shows (a kept queue is worth keeping unchanged)", () => {
+describe("FeedQueue.queueState waiting: an unrated card the Feed shows (a kept queue is worth keeping unchanged)", () => {
   it("nothing queued: no; a live waiting row: yes; one rated or dismissed: no", async () => {
     expect(await waiting(await newUser())).toBe(false)
     const u = await newUser()
@@ -66,7 +66,7 @@ describe("FeedQueue.hasWaiting: an unrated card the Feed shows (a kept queue is 
     expect(await waiting(r)).toBe(false)
   })
 
-  it("a list of only rated cards: no (hasLive says yes); a listed unrated card, expired or not: yes", async () => {
+  it("a list of only rated cards: no (live says yes); a listed unrated card, expired or not: yes", async () => {
     const u = await newUser()
     await seedRows(u, [{ key: "a", created: -2, seen: -1 }, { key: "b", created: -2, seen: -1 }])
     await list(u, ["a", "b"])
@@ -84,5 +84,19 @@ describe("FeedQueue.hasWaiting: an unrated card the Feed shows (a kept queue is 
     kit.reset()
     kit.failing({ table: "recommendation_cache", method: "GET" })
     expect(await waiting(u)).toBe(true)
+  })
+})
+
+describe("FeedQueue.queueState: one read of the saved list answers both", () => {
+  it("reads users once; a saved list skips the live-row probe", async () => {
+    const u = await newUser()
+    await seedRows(u, [{ key: "l", expires: 5 }])
+    kit.clearCounts()
+    expect(await new FeedQueue(countingClient(), u.id).queueState()).toEqual({ live: true, waiting: true })
+    expect(kit.counts("users", "recommendation_cache")).toEqual({ "recommendation_cache GET": 2, "users GET": 1 })
+    await list(u, ["l"])
+    kit.clearCounts()
+    expect(await new FeedQueue(countingClient(), u.id).queueState()).toEqual({ live: true, waiting: true })
+    expect(kit.counts("users", "recommendation_cache")).toEqual({ "recommendation_cache GET": 1, "users GET": 1 })
   })
 })

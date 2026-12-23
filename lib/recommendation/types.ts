@@ -6,7 +6,7 @@ export interface RecommendationInput {
   popularityCurve: number // from users.fame_level via fameToEngine — base `k` of k^popularity scoring
   /** The build replaces a queue the user has: during an outage it must not swap it for a cold-start Feed (#349). */
   keepQueue?: boolean
-  /** Unrated cards are waiting in that queue (`FeedQueue.hasWaiting`): only then does a lesser failure keep it unchanged. */
+  /** Unrated cards are waiting in that queue (`FeedQueue.queueState`): only then does a lesser failure keep it unchanged. */
   cardsWaiting?: boolean
   undergroundMode?: boolean // fame_level 0: hard pop<=50 cap + discoveryScore penalty
 }
