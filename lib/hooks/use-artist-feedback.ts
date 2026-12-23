@@ -23,6 +23,8 @@ export interface UseArtistFeedbackResult {
   setSignal: ArtistFeedback["setSignal"]
   removeSignal: ArtistFeedback["removeSignal"]
   dismiss: ArtistFeedback["dismiss"]
+  /** History's Return to feed (not optimistic); "unrated" when only the verdict went. */
+  returnToFeed: ArtistFeedback["returnToFeed"]
   /** Put an artist back to an earlier verdict (the feed's Undo). Optimistic. */
   restore: ArtistFeedback["restore"]
   /** A save of this artist (its outcome): seen_at it stamped stays through `restore`. */
@@ -34,5 +36,5 @@ export function useArtistFeedback(opts?: UseArtistFeedbackOptions): UseArtistFee
   const [api] = useState(() => createArtistFeedback({ toast, messages: opts?.errorMessages }))
 
   const signals = useSyncExternalStore(api.store.subscribe, api.store.snapshot, api.store.snapshot)
-  return { signals, setSignal: api.setSignal, removeSignal: api.removeSignal, dismiss: api.dismiss, restore: api.restore, markSeen: api.markSeen }
+  return { signals, setSignal: api.setSignal, removeSignal: api.removeSignal, dismiss: api.dismiss, returnToFeed: api.returnToFeed, restore: api.restore, markSeen: api.markSeen }
 }

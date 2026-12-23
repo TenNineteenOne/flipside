@@ -1,5 +1,5 @@
 import { createKeyedSerializer } from "@/lib/keyed-serializer"
-import type { Signal } from "@/lib/signal"
+import type { HistorySignal, Signal } from "@/lib/signal"
 
 /**
  * Framework-free artist-signal controllers (feedback thumbs/skip, saves) under
@@ -191,6 +191,13 @@ export interface ArtistFeedback {
    */
   dismiss(artistId: string): Promise<boolean>
   /**
+   * History's "Return to feed" for a row showing `row`: DELETE the feedback when the row has one (`removeSignal`),
+   * then DELETE dismiss (`dismiss`). Not optimistic. "returned": the artist is a Feed card again. "unrated": the
+   * verdict went but the dismiss failed, so the server holds an Unrated row (seen, no verdict); a retry as "skip"
+   * sends only the dismiss. "failed": nothing changed. Failures toast undoFailed.
+   */
+  returnToFeed(artistId: string, row: HistorySignal): Promise<"returned" | "unrated" | "failed">
+  /**
    * The feed's Undo: put the artist back to `previous` (a signal, or undefined
    * = undecided). Optimistic and serialized like `setSignal`, so a later tap
    * wins over an in-flight undo; a failure with nothing queued after it falls
@@ -377,6 +384,24 @@ export function createArtistFeedback({
     }
   }
 
+  async function removeSignal(artistId: string) {
+    const ok = await store.confirmedOp(artistId, undefined, async () => {
+      await del(buildFeedbackDeleteUrl(artistId))
+      heldFor(artistId).row = undefined
+    })
+    if (!ok) toast.error(undoFailed)
+    return ok
+  }
+
+  async function dismiss(artistId: string) {
+    const ok = await store.confirmedOp(artistId, undefined, async () => {
+      await undismiss(artistId)
+      steps.undismiss(artistId, undefined).then(heldFor(artistId))
+    })
+    if (!ok) toast.error(undoFailed)
+    return ok
+  }
+
   return {
     store,
     markSeen(artistId, save) {
@@ -402,24 +427,21 @@ export function createArtistFeedback({
       })
     },
 
-    async removeSignal(artistId) {
-      const ok = await store.confirmedOp(artistId, undefined, async () => {
-        await del(buildFeedbackDeleteUrl(artistId))
-        heldFor(artistId).row = undefined
-      })
-      if (!ok) toast.error(undoFailed)
-      return ok
-    },
+    removeSignal,
+    dismiss,
 
-    async dismiss(artistId) {
-      const ok = await store.confirmedOp(artistId, undefined, async () => {
-        await undismiss(artistId)
-        steps.undismiss(artistId, undefined).then(heldFor(artistId))
-      })
-      if (!ok) toast.error(undoFailed)
-      return ok
+    async returnToFeed(artistId, row) {
+      const rated = hasFeedbackRow(row)
+      if (rated && !(await removeSignal(artistId))) return "failed"
+      if (await dismiss(artistId)) return "returned"
+      return rated ? "unrated" : "failed"
     },
   }
+}
+
+/** Liked/Less rows have a feedback row to remove; Unrated/Dismissed only have cache stamps. */
+export function hasFeedbackRow(signal: HistorySignal): boolean {
+  return signal === "thumbs_up" || signal === "thumbs_down"
 }
 
 // ─── Saves ───────────────────────────────────────────────────────────────────

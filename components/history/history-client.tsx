@@ -55,11 +55,6 @@ function timeAgo(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 
-/** Liked/Less rows have a feedback row to remove; Unrated/Dismissed only have cache stamps. */
-export function hasFeedbackRow(signal: string): boolean {
-  return signal === "thumbs_up" || signal === "thumbs_down"
-}
-
 const noopSubscribe = () => () => {}
 
 /**
@@ -129,7 +124,7 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
   // the controller's (optimistic, rolled-back-on-failure) signal when it has
   // one, else the signal the row was loaded with. Undo/unblock are confirmed
   // ops: the row stays until the server confirms, then drops out.
-  const { signals, setSignal, removeSignal, dismiss } = useArtistFeedback({
+  const { signals, setSignal, returnToFeed } = useArtistFeedback({
     errorMessages: {
       // undoFailed default ("Couldn't undo — try again") already matches
       // this page's copy for both undo paths below.
@@ -178,16 +173,18 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
   const changed = useRef(false)
   useEffect(() => () => { if (changed.current) router.refresh() }, [router])
 
-  async function handleUndo(artistId: string, signal: string) {
+  async function handleUndo(artistId: string, signal: HistorySignal) {
     setUndoingIds((prev) => new Set(prev).add(artistId))
     try {
-      // DELETE feedback only soft-deletes the feedback row; DELETE dismiss is
-      // what clears skip_at + seen_at so the artist is eligible again.
-      const ok = (!hasFeedbackRow(signal) || (await removeSignal(artistId))) && (await dismiss(artistId))
-      if (ok) {
+      const outcome = await returnToFeed(artistId, signal)
+      if (outcome === "returned") {
         changed.current = true
         fetchedCountRef.current = Math.max(0, fetchedCountRef.current - 1)
         setHistory((prev) => prev.filter((h) => h.artist_id !== artistId))
+      } else if (outcome === "unrated") {
+        // The verdict went, the dismiss didn't: the row is Unrated now (as a reload shows it), and a retry sends only the dismiss.
+        changed.current = true
+        setHistory((prev) => prev.map((h) => (h.artist_id === artistId ? { ...h, signal: "skip" } : h)))
       }
     } finally {
       setUndoingIds((prev) => {

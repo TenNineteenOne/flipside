@@ -30,6 +30,7 @@ Preconditions:
 - **Return a liked row.** `row.get_by_role("button", name="Return to feed").click()`, then `p.get_by_text("Joy Division", exact=True).wait_for(state="detached")`. In the database `recommendation_cache.seen_at` and `skip_at` are null and the `feedback` row has `deleted_at` set.
 - **Return an unrated row.** Same on Stereolab. `seen_at` is null; there was and is no feedback row.
 - **Allow a dismissed row.** On Mogwai the button is named `Allow in feed again`. `skip_at` and `seen_at` are null afterwards.
+- **Partial return.** `p.route("**/api/dismiss/**", ...)` answering 500, then `Return to feed` on Pixies (Less): the row now says `Unrated` (the verdict is soft-deleted, `seen_at` still set). `p.unroute(...)` and click again: the row leaves.
 - **Reload.** `p.reload()`: none of the three is listed; New Order (untouched) still is.
 - **Back in the Feed.** Open `/feed`: `p.get_by_role("list", name="Artist queue").get_by_role("button", name="Select Joy Division")` exists, and selecting it shows `More like this` with `aria-pressed="false"`.
 - **Load more.** With the `All` chip: `p.get_by_role("button", name="Load more").click()`, wait for `Verify Filler 55`. 63 rows, and the `Load more` button is gone.

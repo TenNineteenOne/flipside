@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { createArtistFeedback, createArtistSaves, createOptimisticStore } from "./artist-signals"
+import { createArtistFeedback, createArtistSaves, createOptimisticStore, hasFeedbackRow } from "./artist-signals"
 import type { Signal } from "@/lib/signal"
 
 /** A fetch whose calls resolve only when the test says so, in any order. */
@@ -123,6 +123,40 @@ describe("feedback: confirmed ops (History undo/unblock)", () => {
     calls[2].resolve(true)
     expect(await undo2).toBe(true)
     expect(sig()).toBeUndefined()
+  })
+
+  it("Return to feed removes feedback only for rated rows; skipped and dismissed rows go straight to the un-seen call", () => {
+    expect((["thumbs_up", "thumbs_down", "skip", "dismissed"] as const).map(hasFeedbackRow)).toEqual([true, true, false, false])
+  })
+
+  it("Return to feed: the verdict went but the dismiss failed → Unrated (what the server holds); a retry as Unrated sends only the dismiss", async () => {
+    const { c, calls, toast } = feedback()
+    const first = c.returnToFeed("a", "thumbs_up")
+    await flush()
+    calls[0].resolve(true) // DELETE /api/feedback/a
+    await flush()
+    calls[1].resolve(false) // DELETE /api/dismiss/a
+    expect(await first).toBe("unrated")
+    expect(toast.error).toHaveBeenCalledWith("Couldn't undo. Try again.")
+    const retry = c.returnToFeed("a", "skip")
+    await flush()
+    calls[2].resolve(true)
+    expect(await retry).toBe("returned")
+    expect(calls.map((x) => `${x.init?.method} ${x.url}`)).toEqual(["DELETE /api/feedback/a", "DELETE /api/dismiss/a", "DELETE /api/dismiss/a"])
+  })
+
+  it("Return to feed: a failed feedback DELETE changes nothing and sends no dismiss", async () => {
+    const { c, calls } = feedback()
+    const p = c.returnToFeed("a", "thumbs_down")
+    await flush()
+    calls[0].resolve(false)
+    expect(await p).toBe("failed")
+    await flush()
+    expect(calls).toHaveLength(1)
+    const q = c.returnToFeed("b", "dismissed")
+    await flush()
+    calls[1].resolve(false)
+    expect(await q).toBe("failed")
   })
 
   it("dismiss hits /api/dismiss and resolves success", async () => {
