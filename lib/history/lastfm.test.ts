@@ -124,5 +124,9 @@ describe("fetchLastfmPlays: six months, hidden and unknown users (#242)", () => 
     const { fn } = fakeFetch(json({ error, message: "x" }, status), json({}), json({}))
     await expect(plays(fn)).rejects.toMatchObject({ code })
   })
+  it("a 404 without an error code is an unknown user too", async () => {
+    const { fn } = fakeFetch(new Response("<html>gone</html>", { status: 404 }), json({}), json({}))
+    await expect(plays(fn)).rejects.toMatchObject({ code: "not_found" })
+  })
 })
 

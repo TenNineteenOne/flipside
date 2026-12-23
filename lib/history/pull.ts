@@ -16,7 +16,7 @@ type SupabaseClient = ReturnType<typeof createServiceClient>
 /** The seam: one adapter per source, each answering the user's artists with their plays. */
 const READERS: Record<ListenSource, (username: string) => Promise<SourcePlays[]>> = {
   lastfm: (username) => fetchLastfmPlays(username),
-  statsfm: fetchStatsFmPlays,
+  statsfm: (username) => fetchStatsFmPlays(username),
 }
 
 /** Shortest wait between two pulls of one source. */
@@ -182,7 +182,7 @@ async function finishPull(
     if (missing.length > 0) {
       let failed = 0
       await Promise.all(missing.map(async (a) => {
-        const info = await lastfm.artistInfo(a.name, { throwOnFailure: true }).catch(() => { failed++; return null })
+        const info = await lastfm.artistInfo(a.name).catch(() => { failed++; return null })
         a.genres = pickerTags(info?.genres ?? [])
       }))
       // They are saved without genres until the next pull looks them up again (#284).

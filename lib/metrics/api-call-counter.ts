@@ -1,5 +1,5 @@
 /**
- * API call instrumentation for iTunes, Deezer, and Last.fm.
+ * API call instrumentation for iTunes, Deezer, Last.fm and stats.fm.
  *
  * Counts are per build: the generate route runs each build inside
  * `withCallCounts(counts, fn)`, and every call made in that build (and in the
@@ -15,11 +15,11 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks"
 
-type Key = "itunes" | "deezer" | "similar" | "getInfo" | "tag" | "search" | "user"
+type Key = "itunes" | "deezer" | "statsfm" | "similar" | "getInfo" | "tag" | "search" | "user"
 export type CallCounts = Record<Key, number>
 
 export function newCallCounts(): CallCounts {
-  return { itunes: 0, deezer: 0, similar: 0, getInfo: 0, tag: 0, search: 0, user: 0 }
+  return { itunes: 0, deezer: 0, statsfm: 0, similar: 0, getInfo: 0, tag: 0, search: 0, user: 0 }
 }
 
 const build = new AsyncLocalStorage<CallCounts>()
@@ -33,6 +33,8 @@ export function withCallCounts<T>(counts: CallCounts, fn: () => T): T {
 
 export const incItunes = (): void => bump("itunes")
 export const incDeezer = (): void => bump("deezer")
+/** stats.fm top-artist pages (history sync). */
+export const incStatsfm = (): void => bump("statsfm")
 export const incLastfmSimilar = (): void => bump("similar")
 export const incLastfmGetInfo = (): void => bump("getInfo")
 export const incLastfmTag = (): void => bump("tag")
@@ -43,6 +45,7 @@ export const incLastfmUser = (): void => bump("user")
 export interface CallSnapshot {
   itunes: number
   deezer: number
+  statsfm: number
   lastfm: {
     similar: number
     getInfo: number
@@ -58,6 +61,7 @@ export function snapshotCalls(c: CallCounts = build.getStore() ?? outside): Call
   return {
     itunes: c.itunes,
     deezer: c.deezer,
+    statsfm: c.statsfm,
     lastfm: {
       similar: c.similar,
       getInfo: c.getInfo,

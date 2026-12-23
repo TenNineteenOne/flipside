@@ -23,7 +23,7 @@ const FEED_SIZE = 20
 /**
  * Resolver workers for the blocking resolves (primary, bleed, far). Every
  * lookup is a Last.fm getInfo behind the shared Last.fm gate (12 in flight,
- * 20/s, 200 burst — lib/lastfm/limit.ts), the one pacing control. A Last.fm
+ * 20/s, 200 burst — lib/lastfm/live.ts), the one pacing control. A Last.fm
  * throttle surfaces as a getInfo failure (uncached, name dropped).
  */
 const RESOLVE_CONCURRENCY = 6

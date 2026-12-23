@@ -11,7 +11,7 @@ are in [[music-providers]]; the replaceability analysis is in [[spotify-dependen
 
 ## Last.fm — the recommendation brain
 Auth: `LASTFM_API_KEY` (public read-only, no OAuth). Every call goes through the one
-adapter, `lib/lastfm` (`lastfm.*`): key, timeouts, the `runLastfm` gate (12 concurrent,
+adapter, `lib/lastfm` (`lastfm.*`): timeouts, the one live call (`lib/lastfm/live.ts`: key, gate, error codes) and its gate (12 concurrent,
 ~20 req/s, 200 burst), the Supabase `lastfm_cache` read-through (with a batched prefetch; an expired row is served when the live call fails) and per-endpoint counters. See
 [[music-providers]].
 
@@ -81,7 +81,7 @@ checked live 2026-12-20 on one public Plus profile, so not known for free accoun
 `artist.genres` and `artist.externalIds.spotify`. The lifetime list is read
 page by page (`offset`) until plays drop to 5, the Feed's limit for a known artist (`lib/history/pages.ts`, the same for Last.fm). **The Spotify ids are deliberately not used:** our
 artists are keyed by name, and an id would mint a second row for each (#168). 404 = no such user.
-8s timeout, no breaker. `lib/history/statsfm.ts` → `lib/history/pull.ts`.
+8s timeout, no breaker; its own outbound gate (18 concurrent, 5/s, 80 burst: three pulls at once never wait) and a `statsfm` call count. `lib/history/statsfm.ts` → `lib/history/pull.ts`.
 
 ## Researched but NOT integrated (candidates)
 See `docs/_sweeps/research-*.md` and [[spotify-dependency]]:

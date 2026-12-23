@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, expect, it } from "vitest"
 import { admin, kit } from "@/lib/feed-queue/check-kit"
-import { cachedArtistEnrichment, prefetchCacheRows } from "./cache"
+import { cached, prefetchCacheRows } from "./cache"
 
 const prefix = `chk352-${randomUUID().slice(0, 8)}`
 afterEach(async () => {
@@ -18,7 +18,7 @@ it("a prefetch of names holding , ( ) quotes and backslashes is one read, and ea
   kit.clearCounts()
   await prefetchCacheRows("getInfo", names.map((n) => n.toUpperCase().replace(prefix.toUpperCase(), prefix)))
   const live = async () => { throw new Error("live call") }
-  for (const n of names) expect(await cachedArtistEnrichment(n, live)).toEqual(payload)
+  for (const n of names) expect(await cached("getInfo", n, live)).toEqual(payload)
   // One batch read, no per-name read.
   expect(kit.counts("lastfm_cache")).toEqual({ "lastfm_cache GET": 1 })
 })
