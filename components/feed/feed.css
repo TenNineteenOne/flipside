@@ -448,13 +448,13 @@ html:has(.ev-snap), html:has(.ev-snap) body { overflow: hidden; }
    the card is back, so a card at rest has no transform. Tilt: 7deg at 240px. data-snap: framer-motion's drag
    spring (stiffness 200, damping 40, overdamped) sampled into linear(). */
 @property --ev-x { syntax: "<number>"; inherits: true; initial-value: 0; }
-.ev-feed .ev-m-card[data-drag] { transform: translateX(calc(var(--ev-x) * 1px)) rotate(calc(clamp(-240, var(--ev-x), 240) * 7deg / 240)); }
+.ev-feed .ev-m-card[data-drag] { transform: translateX(calc(var(--ev-x, 0) * 1px)) rotate(calc(clamp(-240, var(--ev-x, 0), 240) * 7deg / 240)); }
 .ev-feed .ev-m-card[data-snap] { transition: --ev-x 900ms linear(0, 0.031 2%, 0.137 6%, 0.258 9%, 0.406 13%, 0.528 18%, 0.626 22%, 0.721 28%, 0.792 33%, 0.884 44%, 0.935 56%, 0.964 67%, 0.980 78%, 0.989 89%, 1); }
 /* Tablet: a new card arrives with a small scale-up (never from transparent). */
 .ev-feed .ev-m-card[data-enter] { animation: ev-m-enter 240ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes ev-m-enter { from { scale: 0.96; } }
 @media (prefers-reduced-motion: reduce) {
-  .ev-feed .ev-m-card[data-drag] { transform: translateX(calc(var(--ev-x) * 1px)); }
+  .ev-feed .ev-m-card[data-drag] { transform: translateX(calc(var(--ev-x, 0) * 1px)); }
   .ev-feed .ev-m-card[data-snap], .ev-feed .ev-m-card[data-enter] { transition: none; animation: none; }
 }
 .ev-feed .ev-m-card:active { cursor: grabbing; }
@@ -472,8 +472,8 @@ html:has(.ev-snap), html:has(.ev-snap) body { overflow: hidden; }
 .ev-feed .ev-m-genres { margin-top: 3px; font-size: 13px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* swipe overlays: opacity follows the drag offset, from 24px to the 96px threshold (lib/feed/swipe.ts); transparent at rest */
 .ev-feed .ev-m-verdict { position: absolute; inset: 0; display: flex; align-items: flex-start; padding: 14px; pointer-events: none; }
-.ev-feed .ev-m-verdict-more { opacity: clamp(0, (var(--ev-x) - 24) / 72, 1); }
-.ev-feed .ev-m-verdict-less { opacity: clamp(0, (-1 * var(--ev-x) - 24) / 72, 1); }
+.ev-feed .ev-m-verdict-more { opacity: clamp(0, (var(--ev-x, 0) - 24) / 72, 1); }
+.ev-feed .ev-m-verdict-less { opacity: clamp(0, (-1 * var(--ev-x, 0) - 24) / 72, 1); }
 .ev-feed .ev-m-verdict span { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 10px; font-size: 16px; font-weight: 650; }
 .ev-feed .ev-m-verdict-more { background: color-mix(in oklch, var(--violet) 42%, transparent); }
 .ev-feed .ev-m-verdict-more span { background: var(--violet-fill); color: #fff; }

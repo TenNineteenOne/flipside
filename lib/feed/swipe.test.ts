@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest"
+import fs from "node:fs"
+import path from "node:path"
 import { release, swipeDirection, velocity } from "./swipe"
 
 describe("swipeDirection", () => {
@@ -56,5 +58,12 @@ describe("release", () => {
   it("a flick released at once commits; a long drag commits whatever the speed", () => {
     expect(release(at([0, 0], [30, 5], [60, 10]), { x: 62, t: 12 })).toBe(1)
     expect(release(at([0, 0], [-120, 400]), { x: -120, t: 2000 })).toBe(-1)
+  })
+})
+
+describe("feed.css's swipe rules", () => {
+  it("read --ev-x with a 0 fallback: without @property (Safari < 16.4, Firefox < 128) it is unset at rest, and the overlays' opacity would fall back to 1", () => {
+    const css = fs.readFileSync(path.join(__dirname, "../../components/feed/feed.css"), "utf8")
+    expect(css.match(/var\(--ev-x[^)]*\)/g)?.filter((v) => v !== "var(--ev-x, 0)")).toEqual([])
   })
 })
