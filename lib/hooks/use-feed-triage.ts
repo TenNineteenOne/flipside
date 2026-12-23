@@ -1,6 +1,6 @@
 "use client"
 
-import { createElement, Fragment, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { createElement, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { Undo2 } from "lucide-react"
 import { useAudio } from "@/lib/audio-context"
@@ -85,12 +85,16 @@ export function useFeedTriage(artists: CardArtist[], musicPlatform: MusicPlatfor
   /** The loaded track on this artist's card (progress ring, current chip / row); by artist, as tracks can be shared. */
   const isCurrentTrack = useCallback((a: CardArtist, t: Track) => nowPlayingId === a.id && trackId === t.id, [nowPlayingId, trackId])
   const isPlaying = useCallback((a: CardArtist) => a.id === playingArtistId, [playingArtistId])
-  const togglePlay = useCallback((a: CardArtist) => c.togglePlay(input, a), [c, input])
-  const playTrack = useCallback((a: CardArtist, index: number) => c.playTrack(input, a, index), [c, input])
-  const judge = useCallback((artistId: string, signal: Signal, opts: JudgeOptions) => c.judge(input, artistId, signal, opts), [c, input])
-  const save = useCallback((a: CardArtist) => c.save(input, a), [c, input])
-  const move = useCallback((dir: 1 | -1) => c.move(input, dir), [c, input])
-  const becomeCurrent = useCallback((id: string | null) => c.becomeCurrent(input, id), [c, input])
+  // The actions read the last committed input, so they are stable: a memoized card (SnapCard) that skipped a render
+  // still acts on what is on screen now, not on the render it last drew.
+  const inputRef = useRef(input)
+  useLayoutEffect(() => { inputRef.current = input })
+  const togglePlay = useCallback((a: CardArtist) => c.togglePlay(inputRef.current, a), [c])
+  const playTrack = useCallback((a: CardArtist, index: number) => c.playTrack(inputRef.current, a, index), [c])
+  const judge = useCallback((artistId: string, signal: Signal, opts: JudgeOptions) => c.judge(inputRef.current, artistId, signal, opts), [c])
+  const save = useCallback((a: CardArtist) => c.save(inputRef.current, a), [c])
+  const move = useCallback((dir: 1 | -1) => c.move(inputRef.current, dir), [c])
+  const becomeCurrent = useCallback((id: string | null) => c.becomeCurrent(inputRef.current, id), [c])
   const notify = c.notify
 
   /** The artist on the user's preferred platform. */
