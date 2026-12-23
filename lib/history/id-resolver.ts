@@ -143,7 +143,8 @@ async function resolveOrMergeRow(params: {
     writes.push(() => table().update({ last_seen_at: orphan.last_seen_at }).eq("id", target.id).lt("last_seen_at", orphan.last_seen_at))
   }
   // A survivor with no name (an old stats.fm id row) is named now, or every pull would re-make the orphan and repeat this (#352).
-  if (!target.lastfm_artist_name) writes.push(() => table().update({ lastfm_artist_name: name }).eq("id", target.id))
+  // Only while it has none: two orphan spellings merging at once keep the first name, not the last.
+  if (!target.lastfm_artist_name) writes.push(() => table().update({ lastfm_artist_name: name }).eq("id", target.id).is("lastfm_artist_name", null))
   let mergeErr: { message: string } | null = null
   for (const write of writes) {
     mergeErr = (await write()).error

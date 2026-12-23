@@ -199,7 +199,11 @@ function makeSupabase(listened: ListenedRow[], artists: ArtistRow[]) {
             const run = (when: (r: ListenedRow) => boolean) => ({
               then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve().then(() => apply(when)).then(res, rej),
             })
-            return { ...run(() => true), lt: (col: "play_count" | "last_seen_at", v: number | string) => run((r) => r[col] < v) }
+            return {
+              ...run(() => true),
+              lt: (col: "play_count" | "last_seen_at", v: number | string) => run((r) => r[col] < v),
+              is: (col: "lastfm_artist_name", v: null) => run((r) => r[col] === v),
+            }
           },
         }
       },
@@ -497,7 +501,7 @@ describe("resolveUnresolvedArtistIds — #175 F5/F23 failure paths", () => {
         const origUpdate = t.update.bind(t)
         t.update = (patch: Partial<ListenedRow>) =>
           patch.artist_id == null // a merge write, not the resolve's own update
-            ? { eq: () => Promise.resolve({ error: { code: "XX000", message: "merge failed" } }) }
+            ? { eq: () => { const failed = Promise.resolve({ error: { code: "XX000", message: "merge failed" } }); return Object.assign(failed, { lt: () => failed, is: () => failed }) } }
             : origUpdate(patch)
       }
       return t

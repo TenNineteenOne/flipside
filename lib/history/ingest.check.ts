@@ -171,6 +171,21 @@ describe("the resolve pass merging into a row that holds no name (#352)", () => 
     expect(shape(row)).toEqual(["Radiohead", "statsfm", 40, id])
     expect(Date.parse(row.last_seen_at as string)).toBe(Date.parse(later))
   })
+
+  it("a name another merge gave the survivor first is kept, not written over", async () => {
+    const id = crypto.randomUUID()
+    await admin.from("artists").insert({ id, name: n("Radiohead"), name_lower: n("radiohead"), genres: ["indie"], popularity: 30 })
+    // Higher count and newer: the merge's only write is the name.
+    await seed("Survivor", "statsfm", 100, { artist_id: id, lastfm_artist_name: null, last_seen_at: new Date(Date.now() + 3_600_000).toISOString() })
+    const target = (await admin.from("listened_artists").select("id").eq("user_id", u.id).eq("artist_id", id).single()).data!.id as string
+    // The other source's merge names the survivor after this one read it nameless, before this one writes.
+    kit.before({ table: "listened_artists", method: "PATCH", has: `id=eq.${target}` }, async () => {
+      const { error } = await admin.from("listened_artists").update({ lastfm_artist_name: n("The Radiohead") }).eq("id", target)
+      if (error) throw new Error(error.message)
+    })
+    await ingest("lastfm", [listen("Radiohead", 40)])
+    expect((await rows()).map(shape)).toEqual([["The Radiohead", "statsfm", 100, id]])
+  })
 })
 
 describe("real play counts (#215)", () => {
