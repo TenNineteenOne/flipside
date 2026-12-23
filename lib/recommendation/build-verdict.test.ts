@@ -40,7 +40,7 @@ describe("nextStep: the soften cascade", () => {
   it("seeds whose lookups all failed are not run again: straight on to the cold start", () => {
     expect(step([seedsDown()])).toBe("cold start")
     // Names came back, but not one could be looked up and lookups threw: the same.
-    expect(step([empty({ found: 0, lookupsFailed: 4, picked: 0, previews: 0 })])).toBe("cold start")
+    expect(step([empty({ found: 0, lookupsFailed: 15, picked: 0, previews: 0 })])).toBe("cold start")
     // All misses is not a failure: it softens. Nor are some lookups failing while others found artists.
     expect(step([empty({ found: 0, picked: 0, previews: 0 })])).toBe("soften")
     expect(step([empty({ lookupsFailed: 4 })])).toBe("soften")
@@ -59,7 +59,10 @@ describe("nextStep: the soften cascade", () => {
   it("the cold start getting no similar artists, or not one name looked up, is an outage; the user's own run is not", () => {
     expect(step([cold({ names: 0, lookups: 0, found: 0, picked: 0, previews: 0 })])).toBe("outage")
     expect(step([seedsDown(), cold({ seedsFailed: 3, names: 0, lookups: 0, found: 0, picked: 0, previews: 0 })])).toBe("outage")
-    expect(step([seedsDown(), cold({ found: 0, lookupsFailed: 2, picked: 0, previews: 0 })])).toBe("outage")
+    expect(step([seedsDown(), cold({ found: 0, lookupsFailed: 15, picked: 0, previews: 0 })])).toBe("outage")
+    expect(step([cold({ found: 0, lookupsFailed: 15, picked: 0, previews: 0 })])).toBe("outage")
+    // One throw among misses is not Last.fm down, for the cold start either.
+    expect(step([cold({ found: 0, lookupsFailed: 1, picked: 0, previews: 0 })])).toBe("done")
     expect(step([empty({ names: 0, lookups: 0, found: 0, picked: 0, previews: 0 })])).toBe("soften")
   })
 
@@ -90,6 +93,12 @@ describe("nextStep: a queue to keep (#349)", () => {
     expect(step([partly(), partly()], true)).toBe("withhold")
     expect(step([empty(), keptOut({ found: 0, lookupsFailed: 15, lookups: 30 })], true)).toBe("withhold")
     expect(step([partly(), partly()], false)).toBe("cold start")
+  })
+
+  it("one throw among misses is not 'every lookup failed': the run softens, and a queue to keep is not withheld over it", () => {
+    const misses = empty({ lookups: 10, found: 0, lookupsFailed: 1, picked: 0, previews: 0 })
+    expect(step([misses], true)).toBe("soften")
+    expect(step([misses, misses], true)).not.toBe("withhold")
   })
 
   it("one failed lookup is not an outage when names were found, or when misses, not failures, explain the empty run (#349)", () => {

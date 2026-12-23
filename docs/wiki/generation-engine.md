@@ -84,7 +84,9 @@ far pool (step 10; always on).
    outage and the cold start runs. It answers
    `sourceDown` and the old queue stays (the route answers 503, the weekly job answers "down" and releases its claim).
    Someone with nothing queued, and every "append" build, still gets the cold-start Feed. Only a lookup that threw
-   (`ResolveResult.lookupFail`) can say "Last.fm is down": a list that was all misses is not an outage, and a
+   (`ResolveResult.lookupFail`) can say "Last.fm is down", and only when nothing was found and at least half the
+   lookups threw: a list that was all misses, or one throw among misses, is not an outage, and a run whose top-up
+   reached the pick never is; nor is any run that wrote or re-queued, and a
    failed artist-row write (`mintFail`) is a database failure that fails the build. A cold start that found names but
    kept none of them is "nothing fits", not an outage.
    2nd hop (`runDeepHop`) always: Wander farther is always on, with no flag (the

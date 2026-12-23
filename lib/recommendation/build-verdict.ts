@@ -100,10 +100,10 @@ function sourceDown(r: RunTallies): boolean {
 }
 
 /**
- * Names came back, but not one could be looked up and at least one lookup threw, and nothing reached the pick (the
- * top-up's own lookups can still rescue a run whose first names all failed). All misses is not an outage.
+ * Names came back, not one could be looked up, and at least half the lookups threw; nothing reached the pick (the
+ * top-up's own lookups can still rescue a run whose first names all failed). Misses, or one throw among them, are not.
  */
-const lookupsDown = (r: RunTallies) => r.picked === 0 && r.found === 0 && r.lookupsFailed > 0
+const lookupsDown = (r: RunTallies) => r.picked === 0 && r.found === 0 && r.lookupsFailed > 0 && r.lookupsFailed * 2 >= r.lookups
 
 /** Every starting artist's similar-artists lookup failed, or not one of their names could be looked up. */
 const allFailed = (r: RunTallies) => (r.seeds > 0 && r.seedsFailed === r.seeds) || lookupsDown(r)
@@ -117,8 +117,6 @@ const keptOut = (r: RunTallies) => r.found > 0 && r.picked === 0
  * those). One failed lookup among names that were found, or among misses, is not an outage (#349).
  */
 function failuresExplain(r: RunTallies): boolean {
-  // A run that picked artists (its top-up's included) is not explained by failures.
-  if (r.picked > 0) return false
   if (r.lookups === 0) return r.names === 0 && r.seedsFailed > 0 && r.seedsFailed * 2 >= r.seeds
-  return r.found === 0 && r.lookupsFailed > 0 && r.lookupsFailed * 2 >= r.lookups
+  return lookupsDown(r)
 }
