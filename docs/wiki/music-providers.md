@@ -54,7 +54,7 @@ kinds, each kind supplying only how a stored payload reads back and what empty m
 (getSimilar stores no empties; a legacy empty getSimilar row expires on 12 h, not 7 d: harmless), in-process in-flight dedup per kind and key, an expired answer stands in for a
 failed call except an expired not-found, and a failure with nothing to answer from throws; `prefetchCacheRows` / `lastfm.prefetch(kind, names)` reads many
 getInfo or getSimilar rows in one SELECT, each consumed by that key's next read within 60 s (a partly failed read keeps the rows it found; the other keys read one by one) —
-the Feed uses it for every resolve batch's misses and for the seeds' / 2nd-hop similars, and a pull for its genre lookups),
+the Feed uses it for every resolve batch's misses and for the seeds' / 2nd-hop similars, and a pull for its genre lookups; reads of one kind asked in the same turn, e.g. a build's tag lookups, also go in one SELECT, and a lone read is the plain one),
 `live.ts` (`createLive`: the one live call both adapters use — key, base URL, the gate, the counter tick, timeout, the once-per-process 403 warning, and the answer rule: it resolves only with a readable 2xx body without a Last.fm error code, else throws `LastfmCallError` with the status and code, which a caller reads when a code is an answer, e.g. 6), `types.ts` (`SimilarArtistRef`,
 `ArtistEnrichment`, `LastfmArtistCandidate`).
 

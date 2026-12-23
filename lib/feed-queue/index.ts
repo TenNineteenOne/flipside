@@ -186,18 +186,18 @@ export class FeedQueue {
    * yes for each: it is never a reason to swap it.
    */
   async queueState(): Promise<{ live: boolean; waiting: boolean }> {
-    const { data: user, error: userErr } = await this.supabase.from("users").select("feed_artist_ids").eq("id", this.userId).maybeSingle()
-    if (userErr) return { live: true, waiting: true }
-    const listed = (user?.feed_artist_ids as string[] | null) ?? []
     const now = new Date().toISOString()
     const unseen = () => this.supabase.from("recommendation_cache").select("id").eq("user_id", this.userId).is("seen_at", null)
     const found = ({ data, error }: { data: unknown[] | null; error: unknown }) => !!error || (data?.length ?? 0) > 0
-    const unexpired = `expires_at.gt."${now}"`
-    const [liveRow, waiting] = await Promise.all([
-      listed.length ? true : unseen().gt("expires_at", now).limit(1).then(found),
-      unseen().is("skip_at", null).or(listed.length ? `${unexpired},artist_id.in.(${listed.join(",")})` : unexpired).limit(1).then(found),
+    // A live waiting row answers yes to both, so it is asked alongside the saved list: most builds need one round trip.
+    const [{ data: user, error: userErr }, liveWaiting] = await Promise.all([
+      this.supabase.from("users").select("feed_artist_ids").eq("id", this.userId).maybeSingle(),
+      unseen().is("skip_at", null).gt("expires_at", now).limit(1).then(found),
     ])
-    return { live: liveRow, waiting }
+    if (userErr || liveWaiting) return { live: true, waiting: true }
+    const listed = (user?.feed_artist_ids as string[] | null) ?? []
+    if (listed.length) return { live: true, waiting: await unseen().is("skip_at", null).in("artist_id", listed).limit(1).then(found) }
+    return { live: await unseen().gt("expires_at", now).limit(1).then(found), waiting: false }
   }
 
   /** Every artist the person rated, saved or dismissed, since `since` when given. */
