@@ -672,6 +672,9 @@ def feed_keys():
         for k in "lxdbzj":
             p.keyboard.press(k)
         r.expect(len(r.sent()) == n and p.locator("dialog").count() == 0, f"on History the Feed's keys do nothing: {r.sent()[n:]}")
+        # The top-up must find nothing, so the Feed keeps its two: a fresh build stamp refuses it (429). Onboarding's build
+        # failed with Last.fm down and gave its stamp back (#256), and a warm lastfm_cache would let the top-up add cards.
+        sql(f"update users set last_generated_at = now() where id = '{r.uid}'")
         back = time.monotonic()
         nav.get_by_role("link", name=re.compile("^Feed")).first.click()
         p.wait_for_url(at("/feed"))
