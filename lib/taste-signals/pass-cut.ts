@@ -8,7 +8,9 @@ import { artistNameKey } from "@/lib/artist-identity/name-key"
 import { lastfm } from "@/lib/lastfm"
 import { withinBudget } from "@/lib/within-budget"
 import { FeedQueue } from "@/lib/feed-queue"
+import { readIn } from "@/lib/supabase/list-read"
 import type { PreloadedRows } from "./gate"
+import { isPassed } from "./start"
 
 /** Artist name → the share of its score to take off, 0 to 0.65. */
 export type PassCut = (name: string) => number
@@ -67,12 +69,17 @@ export async function loadPassCut(
     const passed = passes.map((r) => r.artist_id).filter((id) => ageDays(id) <= FADE_DAYS).sort(newestFirst).slice(0, MAX_PASSED)
     if (passed.length === 0) return () => 0
     // A saved artist passed on later is a pass, not a like (as in the start): it must not halve its own cut.
-    const liked = [...new Set([...likes, ...saves].map((r) => r.artist_id))].filter((id) => !passedAny.has(id)).sort(newestFirst).slice(0, MAX_LIKED)
+    const likedAny = [...new Set([...likes, ...saves].map((r) => r.artist_id))].filter((id) => !passedAny.has(id))
 
-    const { data: artists, error } = await supabase.from("artists").select("id, name").in("id", [...passed, ...liked])
+    const { data: artists, error } = await readIn<{ id: string; name: string | null }>(
+      () => supabase.from("artists").select("id, name"), "id", [...passedAny, ...likedAny],
+    )
     if (error) throw new Error(error.message)
-    const names = new Map((artists ?? []).map((a) => [a.id as string, a.name as string]))
-    await lastfm.prefetch("similar", [...names.values()])
+    const names = new Map(artists.filter((a) => a.name).map((a) => [a.id, a.name as string]))
+    // By name too, as in the start (T17, #313): another spelling of a passed artist, or a credit one leads, is no like.
+    const passedKeys = new Set([...passedAny].flatMap((id) => (names.has(id) ? [artistNameKey(names.get(id)!)] : [])))
+    const liked = likedAny.filter((id) => !isPassed(passedKeys, names.get(id) ?? "")).sort(newestFirst).slice(0, MAX_LIKED)
+    await lastfm.prefetch("similar", [...passed, ...liked].flatMap((id) => names.get(id) ?? []))
     const similarKeys = async (id: string) => {
       const name = names.get(id)
       // A failed list is left out like a slow one, instead of failing the whole cut (#349).

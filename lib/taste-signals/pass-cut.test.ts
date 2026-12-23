@@ -65,6 +65,17 @@ describe("loadPassCut", () => {
     expect(cut("Near")).toBe(0.3)
   })
 
+  it("does not let a saved credit a passed artist leads, or another spelling of one, halve the cut (T17, #313)", async () => {
+    const cut = await load([
+      ["Pa Ss", "thumbs_down", 1, ["Near", "Close", "Other"]],
+      ["Pa Ss & Guest", "saved", 1, ["Near"]],
+      ["PA SS!", "thumbs_up", 1, ["Close"]],
+      ["Pa Ssx & Guest", "saved", 1, ["Other"]],
+    ])
+    expect([cut("Near"), cut("Close")]).toEqual([0.3, 0.3])
+    expect(cut("Other")).toBe(0.15) // "Pa Ssx" is someone else: that save still halves it
+  })
+
   it("looks a liked and saved artist up once, and reads the 10 newest likes and saves together", async () => {
     const likes: [string, "thumbs_up" | "saved", number, string[]][] = Array.from({ length: 12 }, (_, i) => [`L${i}`, i % 2 ? "saved" : "thumbs_up", i + 1, [`N${i}`]])
     const cut = await load([["A", "thumbs_down", 1, [...likes.map((l) => `N${l[0].slice(1)}`), "Other"]], ...likes, ["L0", "saved", 1, ["N0"]]])

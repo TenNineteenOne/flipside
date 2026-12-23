@@ -37,7 +37,7 @@ export interface Start {
 }
 
 /** A credit a passed artist leads ("A B & C" for a passed "A B") is passed too, as in the gate (#290, T4 #313). */
-const isPassed = (passed: ReadonlySet<string>, name: string) => {
+export const isPassed = (passed: ReadonlySet<string>, name: string) => {
   const lead = leadArtistName(name)
   return passed.has(artistNameKey(name)) || (lead !== null && passed.has(artistNameKey(lead)))
 }
