@@ -34,9 +34,10 @@ describe("velocity", () => {
   const at = (...p: [number, number][]) => p.map(([x, t]) => ({ x, t }))
   it("is px/s from the newest point more than 100ms older than the last", () => {
     expect(velocity(at([0, 0], [10, 50], [50, 150], [100, 200]))).toBe(600)
+    expect(velocity(at([0, 0], [60, 100], [100, 200]))).toBe(500)   // exactly 100ms older is still too new
   })
   it("uses the pointer-down point when the whole drag is under 100ms", () => {
-    expect(velocity(at([0, 0], [80, 40], [160, 80]))).toBe(2000)
+    expect(velocity(at([0, 0], [100, 40], [160, 80]))).toBe(2000)
   })
   it("skips a pointer-down held long before a flick", () => {
     expect(velocity(at([0, 0], [10, 500], [100, 550]))).toBe(1800)

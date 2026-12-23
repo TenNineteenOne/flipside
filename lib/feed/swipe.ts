@@ -17,7 +17,6 @@ export function swipeDirection(offsetX: number, velocityX: number): 1 | -1 | 0 {
 
 /** px/s over the last 100ms of the drag (framer-motion's PanSession rule, which swipeDirection was tuned on). */
 export function velocity(trail: { x: number; t: number }[]) {
-  if (trail.length < 2) return 0
   const last = trail[trail.length - 1]
   let i = trail.length - 1
   while (i > 0 && last.t - trail[i].t <= 100) i--
