@@ -70,4 +70,28 @@ describe("the stats.fm gate", () => {
     await gate.run(async () => {}) // the 81st: the burst is spent
     expect(sleep).toHaveBeenCalled()
   })
+
+  it("time queued in the gate counts against a pull's read: four pulls on a spent burst answer within 6 s, with fewer pages", async () => {
+    vi.useFakeTimers()
+    try {
+      const gate = createOutbound(STATSFM_GATE)
+      await Promise.all(Array.from({ length: 80 }, () => gate.run(async () => {}))) // earlier pulls spent the burst
+      // Every lifetime page is full and well played: a pull wants all 21.
+      const full = Array.from({ length: 500 }, (_, i) => item(`A${i}`, 1000))
+      const pulls = Array.from({ length: 4 }, () => {
+        const { fn, urls } = fakeFetch({ "range=lifetime": full, "after=": [item("A0", 20)], "range=months": [] })
+        let doneAt = Infinity
+        const read = fetchStatsFmPlays("me", { fetch: fn, limiter: gate }).then(() => (doneAt = Date.now()))
+        return { urls, read, done: () => doneAt }
+      })
+      const start = Date.now()
+      await vi.advanceTimersByTimeAsync(6_000)
+      for (const p of pulls) expect(p.done() - start).toBeLessThanOrEqual(6_000)
+      expect(pulls.every((p) => p.urls.length >= 3 && p.urls.length < 23)).toBe(true)
+      await Promise.all(pulls.map((p) => p.read))
+    } finally {
+      await vi.runAllTimersAsync()
+      vi.useRealTimers()
+    }
+  })
 })
