@@ -2,9 +2,8 @@ import { createKeyedSerializer } from "@/lib/keyed-serializer"
 import type { HistorySignal, Signal } from "@/lib/signal"
 
 /**
- * Framework-free artist-signal controllers (feedback thumbs/skip, saves) under
- * `useArtistFeedback` / `useArtistSaves`. Both share one optimistic keyed
- * store:
+ * The framework-free per-artist signal controller (verdicts and saves) under
+ * `useArtistSignals`. Each half keeps one optimistic keyed store:
  *
  *  - Optimistic: a tap updates the visible state immediately — even while an
  *    earlier request for the same artist is still in flight — and is
@@ -159,14 +158,20 @@ export function classifyFeedbackOp(
   return "post"
 }
 
-export interface ArtistFeedbackDeps {
+export interface ArtistSignalsDeps {
   fetchImpl?: typeof fetch
   toast: ToastErrorLike
-  messages?: { undoFailed?: string; saveFailed?: string; changedElsewhere?: string }
+  initialSavedIds?: Iterable<string>
+  messages?: {
+    feedback?: { undoFailed?: string; saveFailed?: string; changedElsewhere?: string }
+    saves?: { saveFailed?: string; unsaveFailed?: string }
+  }
 }
 
-export interface ArtistFeedback {
-  store: OptimisticStore<Signal>
+/** One artist's verdict and save, for every artist: the Feed, History and Saved all go through it. */
+export interface ArtistSignals {
+  verdicts: OptimisticStore<Signal>
+  saved: OptimisticStore<true>
   /**
    * Set a signal (optimistic, serialized per artist). thumbs_up on an already
    * thumbs_up artist → un-like: DELETE /api/feedback/{id} (seen_at stays set, so
@@ -174,25 +179,16 @@ export interface ArtistFeedback {
    */
   setSignal(artistId: string, signal: Signal): Promise<boolean>
   /**
-   * A save of the artist (POST /api/saves) stamps seen_at outside this controller. `save` sends it once `after`
-   * resolves (every feedback job queued so far has run: an Undo's DELETE dismiss can't clear the save's seen_at), and
-   * resolves to its outcome. An Undo then leaves seen_at stamped; it waits for the save's answer before it decides,
-   * so a failed save marks nothing. Resolves to the save's outcome.
+   * Optimistically flip the saved state, then POST/DELETE /api/saves (serialized per artist); rolled back and toasted
+   * on failure. A save stamps seen_at: it is sent once this artist's verdict requests already queued have run (an
+   * Undo's DELETE dismiss can't clear it), and an Undo tapped after it waits for its answer and then leaves seen_at
+   * stamped (a failed save marks nothing). Resolves to its success.
    */
-  markSeen(artistId: string, save: (after: Promise<void>) => Promise<boolean>): Promise<boolean>
+  toggleSave(artistId: string): Promise<boolean>
   /**
-   * Unconditionally DELETE the artist's feedback. Not optimistic: the signal
-   * clears only once the server confirms (History keeps the row until then).
-   */
-  removeSignal(artistId: string): Promise<boolean>
-  /**
-   * DELETE /api/dismiss/{id} — clears skip_at + seen_at for a dismissed
-   * artist (no feedback row exists). Not optimistic. Failures toast undoFailed.
-   */
-  dismiss(artistId: string): Promise<boolean>
-  /**
-   * History's "Return to feed" for a row showing `row`: DELETE the feedback when the row has one (`removeSignal`),
-   * then DELETE dismiss (`dismiss`). Not optimistic. "returned": the artist is a Feed card again. "unrated": the
+   * History's "Return to feed" for a row showing `row`: DELETE the feedback when the row has one (unconditional:
+   * whatever verdict is there goes), then DELETE dismiss (clears skip_at + seen_at). Not optimistic: the verdict
+   * clears only once the server confirms (History keeps the row until then). "returned": the artist is a Feed card again. "unrated": the
    * verdict went but the dismiss failed, so the server holds an Unrated row (seen, no verdict); a retry as "skip"
    * sends only the dismiss. "failed": nothing changed. Failures toast undoFailed.
    */
@@ -254,18 +250,19 @@ class Refused extends Error {
   }
 }
 
-export function createArtistFeedback({
+export function createArtistSignals({
   fetchImpl = fetch,
   toast,
+  initialSavedIds = [],
   messages,
-}: ArtistFeedbackDeps): ArtistFeedback {
+}: ArtistSignalsDeps): ArtistSignals {
   const store = createOptimisticStore<Signal>()
+  const saved = createOptimisticStore<true>(Array.from(initialSavedIds, (id) => [id, true] as [string, true]))
   const held = new Map<string, Held>()
   // Saves not answered yet, per artist: an Undo waits for them (their outcome decides `kept`).
   const saving = new Map<string, Promise<void>>()
-  const undoFailed = messages?.undoFailed ?? DEFAULT_FEEDBACK_MESSAGES.undoFailed
-  const saveFailed = messages?.saveFailed ?? DEFAULT_FEEDBACK_MESSAGES.saveFailed
-  const changedElsewhere = messages?.changedElsewhere ?? DEFAULT_FEEDBACK_MESSAGES.changedElsewhere
+  const { undoFailed, saveFailed, changedElsewhere } = { ...DEFAULT_FEEDBACK_MESSAGES, ...messages?.feedback }
+  const savesText = { ...DEFAULT_SAVES_MESSAGES, ...messages?.saves }
 
   /** `job` through `store.optimistic`; a failure toasts `failed`, or `changedElsewhere` when a 409 ended it. */
   async function optimistic(artistId: string, v: Signal | undefined, failed: string, job: () => Promise<void>) {
@@ -403,12 +400,25 @@ export function createArtistFeedback({
   }
 
   return {
-    store,
-    markSeen(artistId, save) {
-      const saved = save(store.after(artistId))
-      const answered = saved.then((ok) => { if (ok) heldFor(artistId).kept = true }, () => {})
-      saving.set(artistId, Promise.all([saving.get(artistId), answered]).then(() => {}))
-      return saved
+    verdicts: store,
+    saved,
+
+    async toggleSave(artistId) {
+      const willUnsave = saved.get(artistId) === true
+      // A save goes after the verdict jobs queued so far; an unsave stamps nothing, so it needn't wait.
+      const after = willUnsave ? undefined : store.after(artistId)
+      const sent = saved.optimistic(artistId, willUnsave ? undefined : true, async () => {
+        await after
+        const res = await fetchImpl("/api/saves", buildSaveFetchInit(artistId, willUnsave))
+        if (!res.ok) throw new Error("Server error")
+      })
+      if (!willUnsave) {
+        const answered = sent.then((ok) => { if (ok) heldFor(artistId).kept = true })
+        saving.set(artistId, Promise.all([saving.get(artistId), answered]).then(() => {}))
+      }
+      const ok = await sent
+      if (!ok) toast.error(willUnsave ? savesText.unsaveFailed : savesText.saveFailed)
+      return ok
     },
 
     async setSignal(artistId, signal) {
@@ -419,16 +429,13 @@ export function createArtistFeedback({
     },
 
     async restore(artistId, previous) {
-      // Only saves tapped before: a later one waits for this job (`markSeen`).
-      const saved = saving.get(artistId)
+      // Only saves tapped before: a later one waits for this job (`toggleSave`).
+      const savesBefore = saving.get(artistId)
       return optimistic(artistId, previous, undoFailed, async () => {
-        await saved
+        await savesBefore
         await run(artistId, previous, plan(artistId, previous, false))
       })
     },
-
-    removeSignal,
-    dismiss,
 
     async returnToFeed(artistId, row) {
       const rated = hasFeedbackRow(row)
@@ -457,38 +464,5 @@ export function buildSaveFetchInit(artistId: string, willUnsave: boolean): Reque
     method: willUnsave ? "DELETE" : "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ artistId }),
-  }
-}
-
-export interface ArtistSavesDeps {
-  fetchImpl?: typeof fetch
-  toast: ToastErrorLike
-  initialSavedIds?: Iterable<string>
-  messages?: { saveFailed?: string; unsaveFailed?: string }
-}
-
-export interface ArtistSaves {
-  store: OptimisticStore<true>
-  /** Optimistically flip saved state, then POST/DELETE /api/saves (serialized per artist), once `after` resolves. */
-  toggleSave(artistId: string, after?: Promise<unknown>): Promise<boolean>
-}
-
-export function createArtistSaves({ fetchImpl = fetch, toast, initialSavedIds = [], messages }: ArtistSavesDeps): ArtistSaves {
-  const store = createOptimisticStore<true>(Array.from(initialSavedIds, (id) => [id, true] as [string, true]))
-  const saveFailed = messages?.saveFailed ?? DEFAULT_SAVES_MESSAGES.saveFailed
-  const unsaveFailed = messages?.unsaveFailed ?? DEFAULT_SAVES_MESSAGES.unsaveFailed
-
-  return {
-    store,
-    async toggleSave(artistId, after) {
-      const willUnsave = store.get(artistId) === true
-      const ok = await store.optimistic(artistId, willUnsave ? undefined : true, async () => {
-        await after
-        const res = await fetchImpl("/api/saves", buildSaveFetchInit(artistId, willUnsave))
-        if (!res.ok) throw new Error("Server error")
-      })
-      if (!ok) toast.error(willUnsave ? unsaveFailed : saveFailed)
-      return ok
-    },
   }
 }

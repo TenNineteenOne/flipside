@@ -8,7 +8,7 @@ import { ThumbsUp, ThumbsDown, X, Minus, Clock, Bookmark, Undo2 } from "lucide-r
 import { hexToRgba, resolveArtistColor } from "@/lib/color-utils"
 import { artworkAt } from "@/lib/feed/artwork"
 import { isRepeatActivation } from "@/lib/feed/double-activation"
-import { useArtistFeedback } from "@/lib/hooks/use-artist-feedback"
+import { useArtistSignals } from "@/lib/hooks/use-artist-signals"
 import type { HistorySignal, Signal } from "@/lib/signal"
 
 interface HistoryEntry {
@@ -124,11 +124,11 @@ export function HistoryClient({ history: initialHistory, hasMore: initialHasMore
   // the controller's (optimistic, rolled-back-on-failure) signal when it has
   // one, else the signal the row was loaded with. Undo/unblock are confirmed
   // ops: the row stays until the server confirms, then drops out.
-  const { signals, setSignal, returnToFeed } = useArtistFeedback({
+  const { signals, setSignal, returnToFeed } = useArtistSignals({
     errorMessages: {
-      // undoFailed default ("Couldn't undo — try again") already matches
-      // this page's copy for both undo paths below.
-      saveFailed: "Couldn't update signal. Try again",
+      // undoFailed default ("Couldn't undo. Try again.") already matches
+      // this page's copy for Return to feed.
+      feedback: { saveFailed: "Couldn't update signal. Try again" },
     },
   })
 

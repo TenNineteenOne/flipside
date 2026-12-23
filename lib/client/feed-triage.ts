@@ -2,8 +2,9 @@
  * Framework-free Feed triage controller (PRD #182 Modules 6, architecture review 2 candidate 2):
  * what every decision does. It owns the selection, verdict execution (the pure `decide` plan,
  * then send, select, play or pause, toast), the undo and its toast's lifetime, the double-activation
- * guards and the Snap playback hand-over. Feedback, saves, audio, toast and the clock are adapters;
- * `useFeedTriage` is the thin React adapter, and each call gets the adapter's latest render as `input`.
+ * guards and the Snap playback hand-over. The signal controller (verdicts and saves), audio, toast and the
+ * clock are adapters; `useFeedTriage` is the thin React adapter, and each call gets the adapter's latest
+ * render as `input`.
  */
 import type { PlayingArtist } from "@/lib/audio-context"
 import type { CardArtist } from "@/lib/cards/card-artist"
@@ -42,14 +43,14 @@ export interface TriageToast {
 }
 
 export interface FeedTriageDeps {
-  feedback: {
+  /** The per-artist signal controller (verdicts and saves, `createArtistSignals`). */
+  signals: {
     /** Optimistic; resolves false when the request failed and the verdict rolled back. */
     setSignal(artistId: string, signal: Signal): Promise<boolean>
     restore(artistId: string, previous: Signal | undefined): Promise<boolean>
-    /** A save of the artist, sent by `save` once the feedback requests queued before it ran: seen_at stamped by it stays through an Undo. */
-    markSeen(artistId: string, save: (after: Promise<void>) => Promise<boolean>): Promise<boolean>
+    /** Optimistic; resolves false when it failed and rolled back. Orders itself against the artist's verdict requests. */
+    toggleSave(artistId: string): Promise<boolean>
   }
-  saves: { toggleSave(artistId: string, after?: Promise<unknown>): Promise<boolean> }
   audio: { play(track: Track, artist: PlayingArtist): void; pause(): void; resume(): void }
   toast: TriageToast
   /** Milliseconds, monotonic (performance.now). */
@@ -95,7 +96,7 @@ export interface FeedTriageController {
 type Undo = NonNullable<Plan["undo"]>
 const playable = (a: CardArtist) => a.topTracks.filter((t) => t.previewUrl)
 
-export function createFeedTriage({ feedback, saves, audio, toast, now, initial }: FeedTriageDeps): FeedTriageController {
+export function createFeedTriage({ signals, audio, toast, now, initial }: FeedTriageDeps): FeedTriageController {
   let chosen: string | null = firstUndecided(initial.ids, initial.signals)
   const listeners = new Set<() => void>()
   const set = (id: string | null) => {
@@ -146,7 +147,7 @@ export function createFeedTriage({ feedback, saves, audio, toast, now, initial }
     if (!u) return
     pending = null
     dismissToast()
-    void feedback.restore(u.artistId, u.restore)
+    void signals.restore(u.artistId, u.restore)
     set(u.artistId)
   }
 
@@ -196,14 +197,14 @@ export function createFeedTriage({ feedback, saves, audio, toast, now, initial }
       const plan = decide({ ids: input.ids, signals: input.signals, selectedId: before, playingArtistId }, { artistId, name: a.name, signal, ...opts })
       // A new window only when the selection moved: an un-like, which leaves it in place, starts none.
       if (opts.advance && plan.selectId !== before) lastAdvance = { artistId, at }
-      const sent = plan.send.kind === "set" ? feedback.setSignal(artistId, plan.send.signal) : null
+      const sent = plan.send.kind === "set" ? signals.setSignal(artistId, plan.send.signal) : null
       set(plan.selectId)
       if (plan.audio.kind === "play") {
         const next = input.byId.get(plan.audio.artistId)
         if (next) playArtist(next)
       } else if (plan.audio.kind === "pause") audio.pause()
       const shown = plan.message ? notify(plan.message, plan.undo) : null
-      // The request failed and the verdict rolled back (the feedback adapter toasts the error): this
+      // The request failed and the verdict rolled back (the signal adapter toasts the error): this
       // decision's "… Undo" toast would describe something that did not happen, so it goes, with its undo.
       void sent?.then((ok) => {
         if (ok || !shown || toastId !== shown) return
@@ -219,11 +220,8 @@ export function createFeedTriage({ feedback, saves, audio, toast, now, initial }
       if (repeated(`save:${a.id}`)) return
       const was = input.savedIds.has(a.id)
       const shown = notify(was ? `Removed ${a.name} from Saved` : `Saved ${a.name}`)
-      // A save stamps seen_at: it goes after this artist's feedback requests already queued, and an Undo of a
-      // Like/Pass on this card leaves it stamped (the feedback controller waits for this answer before it decides,
-      // so a failed save marks nothing).
-      const saved = was ? saves.toggleSave(a.id) : feedback.markSeen(a.id, (after) => saves.toggleSave(a.id, after))
-      // Failed and rolled back (the saves adapter toasts the error): the "Saved …" toast goes, as judge's does.
+      const saved = signals.toggleSave(a.id)
+      // Failed and rolled back (the signal adapter toasts the error): the "Saved …" toast goes, as judge's does.
       void saved.then((ok) => {
         if (!ok && toastId === shown) dismissToast()
       })

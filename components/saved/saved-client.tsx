@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import { hexToRgba } from "@/lib/color-utils"
 import { artworkAt } from "@/lib/feed/artwork"
 import { resolveArtistColor } from "@/lib/color-utils"
-import { useArtistSaves } from "@/lib/hooks/use-artist-saves"
+import { useArtistSignals } from "@/lib/hooks/use-artist-signals"
 import { useRefreshOnLeave } from "@/lib/hooks/use-refresh-on-leave"
 import {
   PLATFORM_META,
@@ -36,7 +36,7 @@ interface SavedClientProps {
 export function SavedClient({ artists, musicPlatform }: SavedClientProps) {
   // Everything rendered on this page starts saved — the hook's optimistic
   // toggle + rollback + per-artist queue replaces the old removedIds state.
-  const { savedIds, toggleSave } = useArtistSaves({
+  const { savedIds, toggleSave } = useArtistSignals({
     initialSavedIds: artists.map((a) => a.artistId),
   })
 
