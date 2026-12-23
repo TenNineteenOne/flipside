@@ -3,12 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@/lib/cooldown", () => ({ claimCooldown: async () => "claimed" }))
 const stamps: Array<string | null> = []
-const db = { from: () => ({ update: (p: { playlist_requested_at: string | null }) => ({ eq: async () => (stamps.push(p.playlist_requested_at), { error: null }) }) }) } as never
+/** How long a restamp takes to land (a release lands at once). */
+let restampMs = 0
+const db = { from: () => ({ update: (p: { playlist_requested_at: string | null }) => ({ eq: async () => {
+  if (p.playlist_requested_at && restampMs) await new Promise((r) => setTimeout(r, restampMs))
+  stamps.push(p.playlist_requested_at)
+  return { error: null }
+} }) }) } as never
 
 import { claimTurn } from "./lock"
 
 beforeEach(() => {
   stamps.length = 0
+  restampMs = 0
   vi.useFakeTimers()
 })
 afterEach(() => vi.useRealTimers())
@@ -36,6 +43,16 @@ describe("a turn that stays alive", () => {
     await turn.release("done")
     await vi.advanceTimersByTimeAsync(400_000)
     expect(stamps).toEqual([null])
+  })
+
+  it("a restamp already sent when the turn is released lands before the release, so the lock is left free", async () => {
+    restampMs = 1000
+    const turn = await claim(true)
+    await vi.advanceTimersByTimeAsync(90_000) // the heartbeat fires; its restamp is on the wire
+    const released = turn.release("done")
+    await vi.advanceTimersByTimeAsync(2000)
+    await released
+    expect(stamps.at(-1)).toBeNull()
   })
 
   it("a turn without it is never stamped behind the caller's back", async () => {

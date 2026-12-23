@@ -37,6 +37,7 @@ const STAMP: Record<TurnOutcome, () => string | null> = {
 
 function turn(supabase: ServiceClient, userId: string, stayAlive: boolean): PlaylistTurn {
   const stamp = async (at: string | null) => (await supabase.from("users").update({ playlist_requested_at: at }).eq("id", userId)).error
+  let beat: Promise<unknown> | undefined
   const self: PlaylistTurn = {
     async keepAlive() {
       const error = await stamp(new Date().toISOString())
@@ -45,12 +46,13 @@ function turn(supabase: ServiceClient, userId: string, stayAlive: boolean): Play
     },
     async release(outcome) {
       clearInterval(heartbeat)
+      await beat?.catch(() => {}) // a restamp already sent must land first, or it would leave the lock looking held
       const error = await stamp(STAMP[outcome]())
       if (error) console.error(`[playlist-lock] release failed outcome="${outcome}" err="${error.message}"`)
     },
   }
   // shortcut: a turn that throws before its release keeps beating until the invocation ends (the lock is held then anyway).
-  const heartbeat = stayAlive ? setInterval(() => void self.keepAlive(), HEARTBEAT_MS) : undefined
+  const heartbeat = stayAlive ? setInterval(() => (beat = self.keepAlive()), HEARTBEAT_MS) : undefined
   heartbeat?.unref?.()
   return self
 }
