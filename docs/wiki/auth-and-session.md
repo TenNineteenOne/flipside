@@ -69,8 +69,7 @@ no server-side Spotify calls since 2026-11-23 (#217). The
 
 `lastfm_username` and `statsfm_username` columns are encrypted with **AES-256-GCM**
 (12-byte IV, 16-byte tag, base64, prefix `enc:v1:`), key from `USERNAME_ENCRYPTION_KEY`.
-Idempotent (already-encrypted passes through). One-time backfill:
-`scripts/encrypt-existing-usernames.ts`.
+Idempotent (already-encrypted passes through). The one-time backfill of old rows has run (7 of 7, #231) and its script is gone.
 
 ## Route protection
 

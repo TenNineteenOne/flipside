@@ -59,7 +59,6 @@ export function makeScorer({ popularityCurve, undergroundMode, passCut, played }
       why: {
         sourceArtists,
         genres: artist.genres.slice(0, 2),
-        friendBoost: [],
         ...(sourceArtists.length > 0 && sourceArtists.every((n) => played.has(n.toLowerCase())) ? { played: true as const } : {}),
       },
       source: src,

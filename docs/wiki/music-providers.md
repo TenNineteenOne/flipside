@@ -86,7 +86,7 @@ match is the normal answer for an artist iTunes lacks.
 
 ### Key types (`lib/music-provider/types.ts`)
 - `Artist.id` is the internal **uuid** (`artists.id`); `spotifyId` is an optional attribute.
-- `Track.source` is `'itunes' | 'spotify' | 'deezer'`. `deezer` tracks come from the #280 fallback.
+- `Track.source` is `'itunes' | 'deezer'`. `deezer` tracks come from the #280 fallback.
 - `Artist.topTracks`: `undefined` = unconfirmed, `[]` = negative cache, `[…]` = confirmed.
 
 ## Circuit breakers & limiters

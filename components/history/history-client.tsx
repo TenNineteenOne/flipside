@@ -9,29 +9,11 @@ import { hexToRgba, resolveArtistColor } from "@/lib/color-utils"
 import { artworkAt } from "@/lib/feed/artwork"
 import { isRepeatActivation } from "@/lib/feed/double-activation"
 import { useArtistSignals } from "@/lib/hooks/use-artist-signals"
+import type { HistoryEntry } from "@/lib/history/query"
 import type { HistorySignal, Signal } from "@/lib/signal"
 
-interface HistoryEntry {
-  artist_id: string
-  artist_data: {
-    id: string
-    name: string
-    genres: string[]
-    imageUrl: string | null
-    popularity: number
-  }
-  score: number
-  why: { sourceArtists: string[]; genres: string[]; friendBoost: string[] }
-  artist_color?: string | null
-  seen_at: string
-  signal: HistorySignal
-  /** skip_at is set, also under a Like/Pass (lib/history/query.ts). */
-  dismissed?: boolean
-  bookmarked: boolean
-}
-
 /** A row whose verdict went but whose dismiss didn't: what the server holds now (as a reload shows it). */
-export const withoutVerdict = <E extends Pick<HistoryEntry, "signal" | "dismissed">>(h: E): E => ({
+export const withoutVerdict = <E extends Pick<HistoryEntry, "signal"> & { dismissed?: boolean }>(h: E): E => ({
   ...h,
   signal: h.dismissed ? "dismissed" : "skip",
 })

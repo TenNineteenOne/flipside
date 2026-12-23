@@ -18,7 +18,7 @@ Spotify" — flipside does NOT). Key entry points:
 - `docs/wiki/architecture-overview.md` — the big picture + generation flow
 - `docs/wiki/generation-engine.md` — recommendations (Feed, incl. the Wander farther far pool)
 - `docs/wiki/music-providers.md` / `external-apis.md` — Spotify / Last.fm / iTunes / stats.fm
-- `docs/wiki/spotify-dependency.md` — what Spotify is (and isn't) load-bearing for
+- `docs/wiki/spotify-dependency.md` — what Spotify is still used for (the playlist, the open link)
 - `docs/wiki/data-model.md` — Supabase schema
 
 If you change behavior, update the relevant wiki page and its `updated:` date.

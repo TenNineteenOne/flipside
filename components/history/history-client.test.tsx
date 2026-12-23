@@ -11,8 +11,10 @@ function entry(id: string, seenAt: string) {
     artist_id: id,
     artist_data: { id, name: `Artist ${id}`, genres: [], imageUrl: null, popularity: 0 },
     score: 0,
-    why: { sourceArtists: [], genres: [], friendBoost: [] },
+    why: { sourceArtists: [], genres: [] },
+    artist_color: null,
     seen_at: seenAt,
+    dismissed: false,
     signal: "thumbs_up" as const,
     bookmarked: false,
   }

@@ -135,7 +135,7 @@ EOF
 
   # --- 5. the app: production build, then next start (see SKILL.md for why not next dev)
   set -a; . "$RUN/env"; set +a
-  # LASTFM_API_KEY / SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET pass through if the caller exported them.
+  # LASTFM_API_KEY / SPOTIFY_CLIENT_ID pass through if the caller exported them.
   git -C "$REPO" rev-parse HEAD > "$RUN/build-commit" 2>/dev/null || echo unknown > "$RUN/build-commit"
   echo "building (about a minute)..."
   (cd "$REPO" && node node_modules/next/dist/bin/next build) > "$RUN/build.log" 2>&1 \

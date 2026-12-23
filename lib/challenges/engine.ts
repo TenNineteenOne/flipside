@@ -20,7 +20,6 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 export interface ChallengeTemplate {
   key: string
-  title: string
   description: string
   target: number
 }
@@ -28,29 +27,26 @@ export interface ChallengeTemplate {
 export const CHALLENGE_TEMPLATES: ChallengeTemplate[] = [
   {
     key: 'thumbs_up_any',
-    title: 'Five in a week',
     description: 'Like 5 artists',
     target: 5,
   },
   {
     key: 'thumbs_up_deep',
-    title: 'Deep dive',
     description: 'Like 7 artists this week',
     target: 7,
   },
   ...[
-    ['thumbs_up_three', 'Warm-up', 'Like 3 artists', 3],
-    ['thumbs_up_four', 'Fab four', 'Like 4 artists', 4],
-    ['thumbs_up_ten', 'Ten out of ten', 'Like 10 artists', 10],
-    ['thumbs_up_twelve', 'Dozen deep', 'Like 12 artists', 12],
-    ['save_two', 'Pocket pair', 'Save 2 different artists', 2],
-    ['save_three', 'Triple stash', 'Save 3 different artists', 3],
-    ['save_four', 'Keepers', 'Save 4 different artists', 4],
-    ['save_five', 'Crate digger', 'Save 5 different artists', 5],
-    ['save_eight', 'Full shelf', 'Save 8 different artists', 8],
-  ].map(([key, title, description, target]) => ({
+    ['thumbs_up_three', 'Like 3 artists', 3],
+    ['thumbs_up_four', 'Like 4 artists', 4],
+    ['thumbs_up_ten', 'Like 10 artists', 10],
+    ['thumbs_up_twelve', 'Like 12 artists', 12],
+    ['save_two', 'Save 2 different artists', 2],
+    ['save_three', 'Save 3 different artists', 3],
+    ['save_four', 'Save 4 different artists', 4],
+    ['save_five', 'Save 5 different artists', 5],
+    ['save_eight', 'Save 8 different artists', 8],
+  ].map(([key, description, target]) => ({
     key: key as string,
-    title: title as string,
     description: description as string,
     target: target as number,
   })),

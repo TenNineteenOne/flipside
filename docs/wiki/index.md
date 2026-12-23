@@ -61,12 +61,12 @@ graph TD
 
   subgraph Providers[music-providers]
     LFMA[lib/lastfm adapter]
-    SPA[spotify.ts · client-creds]
     ITUNES[itunes.ts]
+    DZ[deezer.ts]
   end
 
   subgraph Ext[external-apis]
-    SPOT[(Spotify Web API)]
+    DEEZ[(Deezer)]
     LFM[(Last.fm)]
     APPLE[(iTunes / Apple)]
     SFM[(stats.fm)]
@@ -81,9 +81,9 @@ graph TD
   Engine --> PC --> DOOR --> LFMA
   Engine --> LFMA
   PC --> CONFIRM --> ITUNES
-  CONFIRM --> SPA
+  CONFIRM --> DZ
   LFMA --> LFM
-  SPA --> SPOT
+  DZ --> DEEZ
   ITUNES --> APPLE
   R_HIST --> SFM
   R_HIST --> LFMA
@@ -102,7 +102,7 @@ graph TD
 | [[auth-and-session]] | Username-only NextAuth, HMAC, JWT cookie, CSRF, middleware gate |
 | [[data-model]] | Every Supabase table, columns, RLS, RPCs |
 | [[generation-engine]] | The Feed pipeline: seeds → similarity → score → diversity → confirm → cache |
-| [[music-providers]] | The Last.fm / Spotify / iTunes adapters, module layering, and the breakers/limiters around external calls |
+| [[music-providers]] | The Last.fm / iTunes / Deezer adapters, module layering, and the breakers/limiters around external calls |
 | [[external-apis]] | Catalog of every external service: Spotify, Last.fm, iTunes, stats.fm — what each provides |
 | [[api-routes]] | The HTTP surface: every route, auth, inputs, what it calls |
 | [[pages-and-components]] | Screens, shared components, client hooks, playback + "open in platform" UX |
@@ -110,7 +110,7 @@ graph TD
 | [[settings-and-discovery]] | Discovery settings model (How famous? slider; Wander farther is always on) |
 | [[infra-and-ops]] | next.config/CSP, middleware, cron, color extraction, scripts |
 | [[spotify-playlist]] | The rolling Spotify playlist: flow, triggers, owner account |
-| [[spotify-dependency]] | **The analysis**: exactly what Spotify is used for and how replaceable it is |
+| [[spotify-dependency]] | What Spotify is still used for (the playlist, the open link) and what replaced the rest |
 
 ## Module map (`lib/`)
 

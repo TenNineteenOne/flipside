@@ -180,9 +180,8 @@ export interface FeedGeneration {
   readonly generating: boolean
   /**
    * POST generate under the re-entry guard. Resolves null when a run was
-   * already in flight. Unless `silent`, toasts: the softened-filters note on
-   * 2xx, the server's error text (or "Generation failed") on failure — except
-   * 401, which the caller handles (redirect). `replace` regenerates: the server
+   * already in flight. Unless `silent`, toasts the server's error text (or "Generation failed") on
+   * failure, except 401, which the caller handles (redirect). `replace` regenerates: the server
    * swaps the unseen queue for a fresh batch (no queue cap), and a cooldown 429
    * is retried quietly for up to REGEN_RETRY_FOR_MS. A network failure (status 0) toasts `lost`
    * (default: plain words for the mode), not the browser's own message.

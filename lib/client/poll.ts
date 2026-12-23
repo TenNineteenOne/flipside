@@ -1,6 +1,6 @@
 /**
- * Shared interval-poller mechanics for the client pollers (feed fill, Explore
- * rails): fixed-rate ticks, one tick in flight at a time, a deadline with one
+ * Shared interval-poller mechanics for the client pollers (feed fill):
+ * fixed-rate ticks, one tick in flight at a time, a deadline with one
  * final check after it, a single retry of a thrown final check, and run-id
  * guarding so a superseded or stopped run never acts. The caller owns the
  * stop condition and side effects (`check`) and what a stop means (`onStop`).

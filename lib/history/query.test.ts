@@ -121,7 +121,7 @@ function row(over: Partial<CacheRow>): CacheRow {
     artist_id: "artist-1",
     artist_data: { id: "artist-1", name: "Radiohead" },
     score: 0.5,
-    why: { sourceArtists: [], genres: [], friendBoost: [] },
+    why: { sourceArtists: [], genres: [] },
     seen_at: "2026-01-01T00:00:00.000Z",
     skip_at: null,
     user_id: "user-1",

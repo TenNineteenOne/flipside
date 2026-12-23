@@ -205,7 +205,7 @@ far pool (step 10; always on).
     `confirm-previews.ts`) — the first 5 artists (one round of the 5-wide iTunes gate), returning as soon as
     **3** are playable. Lookups still running are picked up by Tier 2 (confirms are memoised per
     build). Each: rehydrated cache → **iTunes**
-    `search?entity=song` (iTunes only; the Spotify fallback was removed 2026-11-23). Artists with no
+    `search?entity=song` (Deezer when iTunes has nothing; no Spotify, removed 2026-11-23). Artists with no
     playable preview are **dropped**. Every live outcome is collected for persistence.
 13. **Write Tier 1** (`QueueWriter.write`, `lib/feed-queue/writer.ts`) — write ≤5 rows to `recommendation_cache` (re-checks
     cooldown fresh from the DB as a safety net; a failed read writes nothing). New artists:
@@ -285,7 +285,7 @@ between the set-aside and its settle would leave the old queue set aside with no
 
 Outside this folder: Last.fm calls go through `lib/lastfm` (one adapter), name → uuid
 through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
-`mergeEnrichment`), previews through `lib/music-provider/{itunes,spotify}.ts`. See
+`mergeEnrichment`), previews through `lib/music-provider/{itunes,deezer}.ts`. See
 [[music-providers]].
 
 ## Important truths
@@ -295,12 +295,9 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
   the top-2 listened anchors. It is the "outside your usual" half of the batch.
 - **Last.fm is the graph engine.** Similarity, tags, getInfo and search all go through the
   one adapter `lib/lastfm` ([[music-providers]]).
-- **Genres + popularity come from Last.fm enrichment**, because Spotify's search response
-  returns empty genres / zero popularity (and as of Feb 2026 Spotify *removed* popularity
-  and deprecated genres — [[spotify-dependency]]). The getInfo lookup (`lastfmResolve`)
-  already carries both, so there is no separate enrichment call; scoring depends on it.
-- **iTunes is the primary preview source.** The Spotify top-tracks fallback may already be
-  dead for client-credentials (Feb 2026 removal) — verify in logs.
+- **Genres + popularity come from Last.fm.** The getInfo lookup (`lastfmResolve`) carries both,
+  so there is no separate enrichment call; scoring depends on it ([[spotify-dependency]]).
+- **iTunes is the primary preview source**, Deezer the fallback ([[music-providers]]). There is no Spotify preview.
 - **Preview cache tri-state** (`artist_tracks_cache`, owned by `PreviewStore`): no row =
   unknown; `[]` = confirmed-empty negative (honored 24h by confirm reads); `[..]` =
   playable (no TTL: nothing refreshes a stored playable row. The tracks route could, but no

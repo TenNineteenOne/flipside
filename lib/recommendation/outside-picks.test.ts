@@ -18,7 +18,7 @@ function scored(
   return {
     artist: artist(id, id, popularity, genre),
     score,
-    why: { sourceArtists, genres: [genre], friendBoost: [] },
+    why: { sourceArtists, genres: [genre] },
     source: "test",
   }
 }
