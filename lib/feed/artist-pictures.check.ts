@@ -83,6 +83,24 @@ it("#349: a failed colour extraction is not stored, so a later pass or night ret
   expect(got.get(ids.broken) ?? null).toBeNull()
 })
 
+it("a colour pass on a clock starts no batch after its deadline: one batch of 5 runs, the rest is left for the nightly job", async () => {
+  const u = await newUser()
+  const keys = Array.from({ length: 7 }, (_, i) => `a${i}`)
+  const ids = await artists(u, Object.fromEntries(keys.map((k) => [k, { artist_color: null }])))
+  const deadline = Date.now() + 60_000
+  extract.mockClear()
+  vi.useFakeTimers({ toFake: ["Date"] })
+  // Each extraction takes the clock past the deadline, as a slow download would.
+  extract.mockImplementation(async () => (vi.setSystemTime(deadline + 1), "#abcdef"))
+  try {
+    await fillArtistColours(admin, keys.map((k) => ({ artist_id: ids[k], artist_data: { imageUrl: `https://i.scdn.co/${u.tag}/${k}` } })), new Map(), deadline)
+  } finally {
+    vi.useRealTimers()
+    extract.mockImplementation(async (url: string) => (url.includes("broken") ? "#8b5cf6" : "#abcdef"))
+  }
+  expect(extract).toHaveBeenCalledTimes(5)
+})
+
 it("#349: the nightly retries a fallback stored before the fix, and still stores no fallback", async () => {
   expect(NO_COLOUR).toBe("#8b5cf6")
   const u = await newUser()

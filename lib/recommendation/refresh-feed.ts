@@ -5,11 +5,14 @@ import { buildRecommendations } from "@/lib/recommendation/engine"
 import { FEED_PLAY_THRESHOLD, type BuildResult } from "@/lib/recommendation/types"
 import { fameToEngine } from "@/lib/settings/fame"
 import { withinBudget } from "@/lib/within-budget"
+import { STOP_GRACE_MS } from "@/lib/run-clock"
+import { after } from "next/server"
 
-/** Give the live queue's artists their pictures and cover colours. Never throws. */
-export async function runColorPass(supabase: ServiceClient, userId: string): Promise<void> {
+/** Give the live queue's artists their pictures and cover colours. Never throws. No batch starts after `deadline` (epoch ms). */
+export async function runColorPass(supabase: ServiceClient, userId: string, deadline = Infinity): Promise<void> {
+  if (Date.now() >= deadline) return // the nightly job paints what is left
   const error = await new FeedQueue(supabase, userId).paint(async (rows) =>
-    fillArtistColours(supabase, rows, await fillArtistPictures(supabase, rows.map((r) => r.artist_id))))
+    fillArtistColours(supabase, rows, await fillArtistPictures(supabase, rows.map((r) => r.artist_id), deadline), deadline))
   if (error) console.error(`[generate] colour pass read failed err="${error.message}"`)
 }
 
@@ -26,15 +29,17 @@ export type FeedBuildMode = "append" | "replace now" | "replace if full"
 export interface FeedBuild extends Omit<BuildResult, "finish"> {
   /**
    * The rest, in the one order: the background tiers (aborted `STOP_GRACE_MS` before the absolute deadline `by`, if given, and waited for), then the replacement
-   * settles, then the colour pass. `opts.colours: false` skips the colour pass (a caller on a clock; the nightly job paints). A throw from the background tiers is caught and answers `failed`; the replacement
+   * settles, then the colour pass (no batch of it starts after `by`: one ends at most 13 s later). `opts.colours: false` skips the colour pass (a caller on a clock; the nightly job paints). A throw from the background tiers is caught and answers `failed`; the replacement
    * settling, "replace if full" and the colour pass can still throw. `failed`: the background tiers threw ("replace if full" then stops
    * there: no replacement, no colour pass). `fresh`: "replace if full" replaced the queue. `cut`: the deadline stopped the background tiers.
    */
   finish(by?: number, opts?: { colours?: boolean }): Promise<{ failed: boolean; fresh: boolean; cut: boolean }>
+  /**
+   * For an "append" or "replace if full" build given up on: its background tiers are aborted at once and its confirms
+   * flushed; no replacement, no colour pass. Never throws.
+   */
+  stop(): Promise<void>
 }
-
-/** How long an aborted build gets to stop its lookups and writes before the replacement settles. */
-const STOP_GRACE_MS = 10_000
 
 /** One Feed build for one person, in `mode`. Rejects if the build fails before it wrote anything. */
 export async function buildFeed(supabase: ServiceClient, user: { id: string; fame_level: unknown }, mode: FeedBuildMode): Promise<FeedBuild> {
@@ -79,22 +84,49 @@ export async function buildFeed(supabase: ServiceClient, user: { id: string; fam
       if (mode === "replace now" && !replaced) await queue.replaceLate(genStart)
       const fresh = mode === "replace if full" ? await queue.replaceIfFull(genStart) : false
       // `colours: false` for a caller on a clock (the weekly playlist): the nightly job paints what is left.
-      if (colours) await runColorPass(supabase, user.id)
+      if (colours) await runColorPass(supabase, user.id, by)
       return { failed, fresh, cut }
+    },
+    async stop() {
+      const halt = new AbortController()
+      halt.abort()
+      await build.finish(halt.signal).catch((err) => console.error(`[feed-build] stop-fail userId=${user.id} err="${err instanceof Error ? err.message : err}"`))
     },
   }
 }
 
 /**
+ * A build given up on: stopped (`FeedBuild.stop`) once it returns. In a request, inside `after()`, so the invocation
+ * waits for it (up to maxDuration) instead of freezing it or letting it resume later, after the claim was released.
+ * Outside one (scripts, unit tests) it just runs.
+ */
+export function stopWhenBack(pending: Promise<FeedBuild>): void {
+  const task = () => pending.then((late) => late.stop(), () => {})
+  try {
+    after(task)
+  } catch {
+    void task() // `after` was called outside a request scope
+  }
+}
+
+/**
  * What the Feed's Regenerate does, start to finish, for a scheduled job. "thin": too little came back, and the old
- * queue stays. "down": the same, because the build failed or a music service did not answer.
+ * queue stays. "down": the same, because the build failed, a music service did not answer, or the blocking part
+ * ran past `by` (it counts against the same deadline; the build is then stopped when it returns).
  */
 export async function regenerateFeed(supabase: ServiceClient, userId: string, fameLevel: number, by?: number): Promise<"fresh" | "thin" | "down"> {
-  let build: FeedBuild
+  let build: FeedBuild | undefined
+  const pending = buildFeed(supabase, { id: userId, fame_level: fameLevel }, "replace if full")
   try {
-    build = await buildFeed(supabase, { id: userId, fame_level: fameLevel }, "replace if full")
+    build = by === undefined ? await pending : await withinBudget(pending, Math.max(0, by - Date.now()))
   } catch (err) {
     console.error(`[weekly-feed] build failed err="${err instanceof Error ? err.message : err}"`)
+    return "down"
+  }
+  if (!build) {
+    // shortcut: tier 1 has no abort, so it runs on until it returns (then stopped); an abort for it would go through the engine.
+    console.error(`[weekly-feed] blocking-cut userId=${userId} by=${by}`)
+    stopWhenBack(pending)
     return "down"
   }
   const { failed, fresh, cut } = await build.finish(by)

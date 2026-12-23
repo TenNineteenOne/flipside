@@ -44,7 +44,7 @@ the playlist all read it through `FeedQueue.load`, so they can't disagree. The r
   the strip is hidden. Any link to the playlist in the app counts as opening it. The link is also on the Feed's last page. Making it from the Feed turns the Thursday update on.
 - **Regenerate** asks first when there is a playlist: **Regenerate and update playlist** or **Regenerate only**.
   Nothing updates a playlist without one of these presses or the Thursday switch.
-- All call `POST /api/playlist/send`. `playlist_requested_at` is the per-user lock, released when the run ends
+- All call `POST /api/playlist/send`. `playlist_requested_at` is the per-user lock, written only by `lib/playlist/lock.ts` (`claimTurn(…, { wait })` gives a `PlaylistTurn`: `keepAlive`, `release("done" | "failed" | "back off")`; the outcome's stamp is also the Thursday job's queue order), released when the run ends
   (kept for the rest of its 10 minutes if Spotify asked us to back off; the Thursday job frees it after any other failure, so the button still works). Account deletion takes the same lock before it empties the playlist. A second press during a run, after a reload or on another
   device, waits up to 60 seconds for it and answers with the finished playlist. If the Feed was generated in the last 40 seconds and is not
   full, the route waits for it (`FeedQueue.loadWhole`). With nothing new it answers without calling Spotify.

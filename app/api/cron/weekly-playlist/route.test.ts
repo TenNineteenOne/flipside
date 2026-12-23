@@ -24,20 +24,26 @@ const playlistMs = { value: 0 }
 vi.mock("@/lib/playlist/assemble", () => ({ assemblePlaylist: async () => (order.push("assemble"), vi.setSystemTime(Date.now() + playlistMs.value), { ok: true }) }))
 /** How long the faked top-up takes. */
 const topUpMs = { value: 0 }
-/** The blocking part of the build, and whether it ever ends. */
-const blocking = { ms: 0, hangs: false }
+/** The blocking part of the build, whether it ever ends, and a wait on the fake timers (so a cap can pass meanwhile). */
+const blocking = { ms: 0, hangs: false, waitMs: 0 }
 /** `until`: a background part that uses every ms it is given (the worst case), up to its deadline. */
+/** A top-up that waits on the fake timers (so the lock's heartbeat can fire meanwhile). */
+const topUpWait = { ms: 0 }
 const finish = vi.fn(async (by?: number, _opts?: { colours?: boolean }) => {
   order.push("topup")
+  if (topUpWait.ms) await new Promise((r) => setTimeout(r, topUpWait.ms))
   vi.setSystemTime(Math.max(Date.now() + topUpMs.value, topUpMs.value === 0 && by ? by : 0))
   return { failed: false, fresh: false, cut: false }
 })
+const stop = vi.fn(async () => void order.push("stop"))
 vi.mock("@/lib/recommendation/refresh-feed", () => ({
   buildFeed: async () => {
     if (blocking.hangs) return new Promise(() => {})
+    if (blocking.waitMs) await new Promise((r) => setTimeout(r, blocking.waitMs))
     vi.setSystemTime(Date.now() + blocking.ms)
-    return { finish }
+    return { finish, stop }
   },
+  stopWhenBack: (p: Promise<{ stop(): Promise<void> }>) => void p.then((late) => late.stop()), // the real one: refresh-feed.test.ts
 }))
 const feed = { filling: true, cards: Array.from({ length: 20 }), ids: [], unrated: [] }
 vi.mock("@/lib/feed-queue", () => ({
@@ -57,6 +63,9 @@ beforeEach(() => {
   process.env.CRON_SECRET = "s3cret"
   vi.spyOn(console, "log").mockImplementation(() => {})
   finish.mockClear()
+  stop.mockClear()
+  topUpWait.ms = 0
+  blocking.waitMs = 0
   stamps.length = 0
   order.length = 0
   topUpMs.value = 0
@@ -88,6 +97,17 @@ describe("GET /api/cron/weekly-playlist", () => {
     const stamp = stamps.find((s) => s.order === "topup")
     expect(stamp, "a restamp between the top-up and assemble").toBeDefined()
     expect(Date.parse(stamp!.at!)).toBeGreaterThanOrEqual(t0 + 200_000)
+  })
+
+  it("keeps the lock alive during a long top-up, so it never ages past lib/playlist/lock RUN_MS (180 s) before the restamp (#349)", async () => {
+    vi.useFakeTimers()
+    topUpWait.ms = 200_000
+    const t0 = Date.now()
+    const done = call()
+    await vi.advanceTimersByTimeAsync(200_000)
+    await done
+    const during = stamps.filter((s) => s.at && Date.parse(s.at) > t0 && Date.parse(s.at) < t0 + 180_000)
+    expect(during.length).toBeGreaterThan(0)
   })
 
   /** The worst case of one user's path, on a faked clock: nothing but the clock is real. */
@@ -130,6 +150,18 @@ describe("GET /api/cron/weekly-playlist", () => {
       await vi.advanceTimersByTimeAsync(90_000)
       await done
       expect(order).toEqual(["assemble"])
+    })
+
+    it("a build given up on is stopped when it returns (aborted, its confirms flushed), not left running unawaited", async () => {
+      vi.useFakeTimers()
+      blocking.waitMs = 120_000
+      const done = call()
+      await vi.advanceTimersByTimeAsync(90_000)
+      await done
+      expect(stop).not.toHaveBeenCalled() // it has not returned yet
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(order).toEqual(["assemble", "stop"])
+      expect(finish).not.toHaveBeenCalled()
     })
   })
 })
