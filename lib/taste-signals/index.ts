@@ -41,7 +41,7 @@ export function readTasteSignals(supabase: ReturnType<typeof createServiceClient
       const { picks, favourites, passedFavourites } = await start()
       return loadGate(supabase, userId, { ...run, picks, favourites, passedFavourites }, undefined, rows)
     },
-    passCut: () => (cut ??= loadPassCut(supabase, userId, rows)),
+    passCut: () => (cut ??= loadPassCut(supabase, userId, rows, undefined, start().then((s) => s.passed))),
     touchedGenres: () => readTouchedGenres(supabase, userId),
   }
 }
