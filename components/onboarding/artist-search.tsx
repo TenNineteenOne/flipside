@@ -25,6 +25,9 @@ function errorMessage(kind: SearchError): string {
   }
 }
 
+/** What a refused resolve shows: a 503 is passing, so not the row's "couldn't add" (#291). */
+export const resolveFailure = (status: number): "unavailable" | "row" => (status === 503 ? "unavailable" : "row")
+
 export interface SpotifyArtist {
   id: string
   name: string
@@ -65,6 +68,7 @@ export function ArtistSearch({ selected, onAdd, onRemove, cap, minForHint = 3 }:
   // that fails — a seed can't persist without a valid id until the Stage-2 cut.
   async function handleSelect(suggestion: SearchSuggestion) {
     setResolveFailedId(null)
+    setError(null)
     if (!suggestion.needsResolve) {
       onAdd({
         id: suggestion.id,
@@ -91,6 +95,8 @@ export function ArtistSearch({ selected, onAdd, onRemove, cap, minForHint = 3 }:
           imageUrl: data.imageUrl ?? suggestion.imageUrl,
           popularity: 0,
         })
+      } else if (resolveFailure(res.status) === "unavailable") {
+        setError("unavailable")
       } else {
         setResolveFailedId(suggestion.id)
       }
