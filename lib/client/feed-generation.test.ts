@@ -7,6 +7,8 @@ import {
   loaderAction,
   pollRecsUntilReady,
   postGenerate,
+  generateAhead,
+  loadFirstFeed,
   readGenerateResponse,
   type ToastLike,
 } from "./feed-generation"
@@ -283,5 +285,29 @@ describe("createFeedGeneration.requestMore", () => {
     await run
     expect(toast.error).not.toHaveBeenCalled()
     expect(changes).toEqual([true, false])
+  })
+})
+
+describe("loadFirstFeed", () => {
+  const OUTAGE = "Our music source isn't answering right now. Try again in a few minutes."
+  const reply = (status: number, body: object) => new Response(JSON.stringify(body), { status })
+  /** The loader's own POST hits the cooldown of onboarding's build, and no card ever arrives. */
+  const waiting = vi.fn(async (_url: unknown, init?: RequestInit) =>
+    init?.method === "POST" ? reply(429, { error: "Please wait before generating more recommendations" }) : reply(200, { recommendations: [] }))
+  const load = () => loadFirstFeed({ isCancelled: () => false, timeoutMs: 200, intervalMs: 10, fetchImpl: waiting as typeof fetch })
+
+  it("shows the outage as soon as onboarding's build answers it, and only once (#236)", async () => {
+    let answer!: (r: Response) => void
+    generateAhead(() => new Promise<Response>((resolve) => (answer = resolve)))
+    const run = load()
+    setTimeout(() => answer(reply(503, { error: OUTAGE })), 30)
+    expect(await run).toEqual({ action: "error", message: OUTAGE })
+    // Try again does not hear the old failure.
+    expect(await load()).toEqual({ action: "error", message: "Still working on your feed. Refresh in a moment." })
+  })
+
+  it("keeps waiting when onboarding's build ended any other way", async () => {
+    generateAhead(async () => reply(200, { count: 5 }))
+    expect(await load()).toEqual({ action: "error", message: "Still working on your feed. Refresh in a moment." })
   })
 })

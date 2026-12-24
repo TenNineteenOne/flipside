@@ -6,7 +6,7 @@
  *
  * Every caller reads the same `GenerateResult` and decides explicitly what
  * each `kind` means for it (e.g. the feed's top-up is silent, "Load more"
- * reports it; onboarding fires `postGenerate` and ignores the result).
+ * reports it; onboarding fires `generateAhead`, which the Feed loader listens to).
  */
 
 import { settingsSaved } from "@/lib/client/settings-writer"
@@ -154,6 +154,56 @@ export async function pollRecsUntilReady({
     }
   }
   return isCancelled() ? "cancelled" : "timeout"
+}
+
+let ahead: Promise<GenerateResult> | null = null
+
+/** Onboarding's build: posted as it leaves for /feed, where the loader hears if the music source was down (#236). */
+export function generateAhead(fetchImpl?: typeof fetch): void {
+  ahead = postGenerate(fetchImpl)
+}
+
+/**
+ * The Feed loader's run: post, then poll while another run builds. Null when there is no message to show (cards are in,
+ * or cancelled). That other run is usually onboarding's: its outage message shows as soon as it answers, because
+ * polling never learns that it failed (#236).
+ */
+export async function loadFirstFeed({
+  isCancelled,
+  timeoutMs,
+  intervalMs,
+  fetchImpl = fetch,
+}: {
+  isCancelled: () => boolean
+  timeoutMs: number
+  intervalMs: number
+  fetchImpl?: typeof fetch
+}): Promise<{ action: "refresh" } | { action: "error"; message: string } | null> {
+  let outage: string | undefined
+  let heard = () => {}
+  const failed = new Promise<void>((resolve) => (heard = resolve))
+  const other = ahead
+  void other?.then((r) => {
+    if (r.kind !== "unavailable" || isCancelled()) return
+    if (ahead === other) ahead = null // told once: Try again starts clean
+    outage = r.error ?? "Generation failed"
+    heard()
+  })
+  const own = async () => {
+    const next = loaderAction(await postGenerate(fetchImpl))
+    if (next.action !== "poll") return next
+    const outcome = await pollRecsUntilReady({
+      deadline: Date.now() + timeoutMs,
+      intervalMs,
+      isCancelled: () => isCancelled() || outage !== undefined,
+      fetchImpl,
+    })
+    if (outcome === "ready") return { action: "refresh" } as const
+    return outcome === "timeout" ? ({ action: "error", message: "Still working on your feed. Refresh in a moment." } as const) : null
+  }
+  const result = await Promise.race([own(), failed])
+  if (isCancelled()) return null
+  return outage !== undefined ? { action: "error", message: outage } : (result ?? null)
 }
 
 export interface ToastLike {

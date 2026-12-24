@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Loader2, RefreshCw } from "lucide-react"
-import { loaderAction, pollRecsUntilReady, postGenerate } from "@/lib/client/feed-generation"
+import { loadFirstFeed } from "@/lib/client/feed-generation"
 
 /** Poll cadence + ceiling while a generation is in flight. */
 const POLL_INTERVAL_MS = 1000
@@ -18,24 +18,9 @@ export function RecommendationsLoader() {
     let cancelled = false
 
     async function generate() {
-      const result = await postGenerate()
-      if (cancelled) return
-      const next = loaderAction(result)
-      if (next.action === "refresh") {
-        router.refresh()
-        return
-      }
-      if (next.action === "poll") {
-        const outcome = await pollRecsUntilReady({
-          deadline: Date.now() + POLL_MAX_MS,
-          intervalMs: POLL_INTERVAL_MS,
-          isCancelled: () => cancelled,
-        })
-        if (outcome === "ready") router.refresh()
-        else if (outcome === "timeout") setError("Still working on your feed. Refresh in a moment.")
-        return
-      }
-      setError(next.message)
+      const next = await loadFirstFeed({ isCancelled: () => cancelled, timeoutMs: POLL_MAX_MS, intervalMs: POLL_INTERVAL_MS })
+      if (next?.action === "refresh") router.refresh()
+      else if (next) setError(next.message)
     }
 
     generate()

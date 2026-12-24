@@ -11,7 +11,7 @@ import type { GenreNode } from "@/lib/types"
 import { ArtistSearch, type SpotifyArtist } from "@/components/onboarding/artist-search"
 import { PlatformPicker } from "@/components/settings/platform-picker"
 import { DEFAULT_MUSIC_PLATFORM, type MusicPlatform } from "@/lib/music-links"
-import { postGenerate } from "@/lib/client/feed-generation"
+import { generateAhead } from "@/lib/client/feed-generation"
 import { MAX_SELECTED_GENRES, patchSettings, SettingsSaveError, type SettingsPatch, LASTFM_USERNAME_RE, STATSFM_USERNAME_RE } from "@/lib/settings/patch-settings"
 import { Wordmark } from "@/components/shell/wordmark"
 import { ToggleSwitch } from "@/components/ui/toggle-switch"
@@ -192,8 +192,8 @@ export function OnboardingForm({ playlists }: { playlists: boolean }) {
       // loaderAction / RecommendationsLoader). If seeds were saved above
       // (non-skip path) the engine sees them on this run; on skip it
       // cold-starts, which is the intended "show something" behavior.
-      // postGenerate never throws; the result is deliberately ignored.
-      void postGenerate()
+      // Not read here; the loader hears from it if the music source was down (#236).
+      generateAhead()
 
       // replace: Back must not reopen onboarding (its layout would bounce it to /feed anyway).
       router.replace("/feed")
