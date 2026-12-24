@@ -494,6 +494,7 @@ describe("runWithSoftening cascade order", () => {
     expect(calls[1].undergroundMode).toBe(true)
     expect(calls[2].undergroundMode).toBe(true)
     expect(calls[2].seedNames).toEqual(["ColdA", "ColdB", "ColdC"])
+    expect(calls[2].playThreshold).toBe(10) // widened like the first soften step
     expect(result.count).toBe(12)
   })
 
