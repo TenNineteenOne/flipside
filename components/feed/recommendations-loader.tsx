@@ -17,13 +17,12 @@ export function RecommendationsLoader() {
   useEffect(() => {
     let cancelled = false
 
-    async function generate() {
-      const next = await loadFirstFeed({ isCancelled: () => cancelled, timeoutMs: POLL_MAX_MS, intervalMs: POLL_INTERVAL_MS })
-      if (next?.action === "refresh") router.refresh()
-      else if (next) setError(next.message)
-    }
-
-    generate()
+    void loadFirstFeed({
+      isCancelled: () => cancelled,
+      show: (next) => (next.action === "refresh" ? router.refresh() : setError(next.message)),
+      timeoutMs: POLL_MAX_MS,
+      intervalMs: POLL_INTERVAL_MS,
+    })
     return () => {
       cancelled = true
     }
