@@ -1,6 +1,6 @@
 ---
 title: Data Model (Supabase)
-updated: 2026-12-22
+updated: 2026-12-24
 related: [[auth-and-session]], [[generation-engine]], [[api-routes]]
 ---
 
@@ -14,6 +14,11 @@ have RLS enabled.** The service-role key bypasses RLS; most privileged writes go
 > cross-user artist table keys on `artist_id` (FK → `artists.id`). The legacy
 > `spotify_artist_id` columns and `artist_search_cache` were dropped in 0039; the Spotify id
 > survives only as the `artists.spotify_id` attribute. See [[spotify-dependency]].
+
+> **`0049` is written but not applied** (the owner runs it). It drops `users.market`, `last_accumulated_at`,
+> `spotify_id`; `artists.apple_id`, `deezer_id`, `updated_at`; `saves.spotify_track_id`; `rpc_bump_listened_play_counts`,
+> `rpc_delete_feedback_v2`; `idx_saves_user_id`, `idx_user_challenges_user_week`; and the `any_%` branch of
+> `rpc_increment_challenge_progress`. Nothing reads or writes any of them.
 
 ## Core tables
 
