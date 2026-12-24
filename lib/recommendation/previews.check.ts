@@ -196,7 +196,7 @@ describe("each answer of the two sources", () => {
     rec("nightly: answers", { first, second: { asked: spelled(u, asked(u)) } })
   })
 
-  it("when every artist gets the same bad answer: a build's reply, and where the nightly job gives up", async () => {
+  it("when every artist gets the same bad answer: a build's reply, and what the nightly job does", async () => {
     const out: Record<string, unknown> = {}
     for (const [what, it, dz] of [["neither has any", [], []], ["Deezer is down, iTunes has none", [], null], ["both are down", null, null]] as const) {
       const u = await newUser()
