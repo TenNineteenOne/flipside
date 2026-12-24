@@ -28,7 +28,7 @@ export function loadTables(): Tables {
     const [, ...row] = JSON.parse(json)
     ;(out[m[1] as keyof Tables] as unknown[]).push(row)
   }
-  const want = { APPLY: 192, READ: 24, JUDGE: 12, RESTORE: 32, RTF: 4 }
+  const want = { APPLY: 240, READ: 24, JUDGE: 12, RESTORE: 32, RTF: 4 }
   for (const [k, n] of Object.entries(want)) {
     const got = out[k as keyof Tables].length
     if (got !== n) throw new Error(`Tables.tla printed ${got} ${k} rows, expected ${n}`)

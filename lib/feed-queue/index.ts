@@ -415,6 +415,16 @@ export class FeedQueue {
     return error && { step: "clear-rpc", error }
   }
 
+  /** Clear skip_at alone: seen_at stays, so a rated card does not return to the Feed. Null when done. */
+  async clearDismissMark(artistId: string): Promise<PostgrestError | null> {
+    const { error } = await this.supabase
+      .from("recommendation_cache")
+      .update({ skip_at: null })
+      .eq("user_id", this.userId)
+      .eq("artist_id", artistId)
+    return error
+  }
+
   // ── Inside ─────────────────────────────────────────────────────────────────
 
   /** Unrated, undismissed, unexpired rows, best first: what the list is filled from. `underground` as in `isFull`. */

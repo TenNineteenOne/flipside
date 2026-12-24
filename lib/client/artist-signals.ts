@@ -101,8 +101,9 @@ export interface ArtistSignals {
    *                 "Unrated" on a failure)
    *   → skip        from a Like/Pass tapped over the Dismiss: the feedback row goes back to what it was before that
    *                 tap (DELETE it, or POST the earlier one; none when it is the same); POST skip if skip_at is unset
-   *   → thumbs      POST thumbs, also over a Dismiss: skip_at stays under the row, which wins (DELETE dismiss would
-   *                 clear seen_at too, and a rated card whose POST then failed would be back in the Feed)
+   *   → thumbs      one POST thumbs; over a Dismiss it also clears skip_at (`clearDismiss`), so everything is as before
+   *                 the Dismiss. Never DELETE dismiss: it would clear seen_at too, and a rated card whose POST then
+   *                 failed would be back in the Feed
    * A conditional DELETE refused with 409 (another device changed the verdict) shows the verdict the server holds:
    * if it is `previous`, the Undo has succeeded; else it fails once, with no retry.
    */
@@ -182,11 +183,11 @@ export function createArtistSignals({
     }
     if (!res.ok && res.status !== 204) throw new Error("Server error")
   }
-  async function post(artistId: string, signal: Signal) {
+  async function post(artistId: string, signal: Signal, clearDismiss = false) {
     const res = await fetchImpl("/api/feedback", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ artistId, signal }),
+      body: JSON.stringify({ artistId, signal, ...(clearDismiss && { clearDismiss }) }),
     })
     if (!res.ok) throw new Error("Server error")
   }
@@ -196,11 +197,13 @@ export function createArtistSignals({
   }
 
   const steps = {
-    post: (artistId: string, signal: Signal, verdict: Signal | undefined = signal): Step => ({
-      send: () => post(artistId, signal),
+    /** `clearDismiss`: the same request also clears skip_at (an Undo of a Dismiss over a rating), not seen_at. */
+    post: (artistId: string, signal: Signal, verdict: Signal | undefined = signal, clearDismiss = false): Step => ({
+      send: () => post(artistId, signal, clearDismiss),
       then: (h) => {
         if (signal === "skip") h.skip = true
         else [h.rowBefore, h.row] = [h.row, signal]
+        if (clearDismiss) h.skip = false
       },
       verdict,
     }),
@@ -244,9 +247,9 @@ export function createArtistSignals({
       if (!h.skip) out.push(steps.post(artistId, "skip"))
       return out
     }
-    // Over a Dismiss too: DELETE dismiss would clear seen_at with skip_at, and a failed POST after it would put a
-    // rated card back in the Feed. skip_at stays under the row, which wins (History; `plan` for undecided clears both).
-    return [steps.post(artistId, target)]
+    // Over a Dismiss: one POST that also clears skip_at. DELETE dismiss would clear seen_at too, and a failed POST
+    // after it would put a rated card back in the Feed.
+    return [steps.post(artistId, target, target, h.skip)]
   }
 
   /** Send `planned` in order; each success updates Held and the confirmed verdict. Throws on the first failure. */

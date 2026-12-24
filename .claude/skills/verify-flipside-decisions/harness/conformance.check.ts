@@ -32,7 +32,11 @@ describe("server steps (Apply)", () => {
         const res = await send(req)
         expect(res.status, `${req} from ${key(from)}`).toBeLessThan(300)
         expect(await readState(), `${req} from ${key(from)} (soft-deleted row: ${shape ?? "none"})`).toEqual(to)
-        expect(writes(), `${req} must stay one atomic step`).toHaveLength(1)
+        // The Clear requests are the RPC then one update of skip_at (#363: no migration). A failure between them leaves
+        // the rating stored and skip_at set, a state the model already has, so the model keeps them as one step.
+        const clear = req.endsWith("Clear")
+        expect(writes(), `${req} must stay one atomic step`).toHaveLength(clear ? 2 : 1)
+        if (clear) expect(writes()[1], `${req} clears skip_at second, after the rating is stored`).toMatch(/^update recommendation_cache set skip_at = /)
       }
   }, 30_000) // many round trips; the 5s default times out on a busy machine
 

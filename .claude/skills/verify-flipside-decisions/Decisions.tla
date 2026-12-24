@@ -61,13 +61,16 @@ Fresh == [fb |-> "none", seen |-> FALSE, skip |-> FALSE, saved |-> FALSE]
 (***************************************************************************)
 (* TABLE: one atomic server step.                                          *)
 (***************************************************************************)
-Requests == {"postUp", "postDown", "postSkip", "delFeedback", "delDismiss",
+Requests == {"postUp", "postDown", "postSkip", "postUpClear", "postDownClear", "delFeedback", "delDismiss",
              "saveUpsert", "saveSeen", "delSave"}
 
 Apply(s, r) ==
   CASE r = "postUp"      -> [s EXCEPT !.fb = "up", !.seen = TRUE]
     [] r = "postDown"    -> [s EXCEPT !.fb = "down", !.seen = TRUE]
     [] r = "postSkip"    -> [s EXCEPT !.seen = TRUE, !.skip = TRUE]
+    \* A thumbs POST with clearDismiss (an Undo over a Dismiss): also clears skip_at, never seen (#363).
+    [] r = "postUpClear"   -> [s EXCEPT !.fb = "up", !.seen = TRUE, !.skip = FALSE]
+    [] r = "postDownClear" -> [s EXCEPT !.fb = "down", !.seen = TRUE, !.skip = FALSE]
     [] r = "delFeedback" -> [s EXCEPT !.fb = "none",
                                       !.saved = IF Variant = "deleteFeedbackDropsSave" THEN FALSE ELSE @]
     [] r = "delDismiss"  -> [s EXCEPT !.seen = FALSE,
@@ -77,6 +80,7 @@ Apply(s, r) ==
     [] r = "delSave"     -> [s EXCEPT !.saved = FALSE]
 
 Post(sig) == CASE sig = "up" -> "postUp" [] sig = "down" -> "postDown" [] sig = "skip" -> "postSkip"
+PostClear(sig) == IF sig = "up" THEN "postUpClear" ELSE IF sig = "down" THEN "postDownClear" ELSE Post(sig)
 
 (***************************************************************************)
 (* TABLE: what the pages read.                                             *)
@@ -101,7 +105,7 @@ RestoreSteps(cur, prev, kept) ==
   ELSE IF prev = "U" THEN (IF cur = "skip" THEN <<"delDismiss">>
                            ELSE IF kept \/ Variant = "undoLeavesSeen" THEN <<"delFeedback">>
                            ELSE <<"delFeedback", "delDismiss">>)
-  ELSE IF cur = "skip" THEN <<Post(prev)>>   \* over a Dismiss: skip stays under the row (artist-signals.ts `plan`, 2026-12)
+  ELSE IF cur = "skip" THEN <<PostClear(prev)>>   \* over a Dismiss: one POST that also clears skip_at (artist-signals.ts `plan`; F12 decided 2026-12-23, #363)
   \* Over-approximation (F10): the code sends nothing when the row on record equals the one before the last Like (`rowBefore`); the model does not track it.
   ELSE IF prev = "skip" /\ cur # "U" THEN <<"delFeedback">>
   ELSE <<Post(prev)>>

@@ -184,7 +184,7 @@ describe("feedback: restore (feed undo)", () => {
       await flush()
       calls.forEach((c) => c.resolve(ok))
     }
-    return calls.map((c) => `${c.init?.method} ${c.url}${c.init?.body && c.url === "/api/feedback" ? ` ${body(c.init).signal}` : ""}`)
+    return calls.map((c) => `${c.init?.method} ${c.url}${c.init?.body && c.url === "/api/feedback" ? ` ${body(c.init).signal}${body(c.init).clearDismiss ? " clearDismiss" : ""}` : ""}`)
   }
 
   it.each([
@@ -193,8 +193,8 @@ describe("feedback: restore (feed undo)", () => {
     ["skip", undefined, ["DELETE /api/dismiss/a"]],
     ["thumbs_down", "thumbs_up", ["POST /api/feedback thumbs_up"]],
     ["thumbs_up", "thumbs_down", ["POST /api/feedback thumbs_down"]],
-    ["skip", "thumbs_up", ["POST /api/feedback thumbs_up"]],
-    ["skip", "thumbs_down", ["POST /api/feedback thumbs_down"]],
+    ["skip", "thumbs_up", ["POST /api/feedback thumbs_up clearDismiss"]],
+    ["skip", "thumbs_down", ["POST /api/feedback thumbs_down clearDismiss"]],
     ["thumbs_up", "skip", ["DELETE /api/feedback/a?signal=thumbs_up"]],
     [undefined, "thumbs_up", ["POST /api/feedback thumbs_up"]],
     [undefined, "skip", ["POST /api/feedback skip"]],
@@ -354,12 +354,13 @@ describe("feedback: restore (feed undo)", () => {
     expect((await drain(calls)).slice(3)).toEqual(["DELETE /api/feedback/a?signal=thumbs_up", "DELETE /api/dismiss/a"])
   })
 
-  it("skip → thumbs with the Like's row still under the Dismiss: one POST, never DELETE dismiss (it would clear seen_at)", async () => {
+  it("skip → thumbs with the Like's row still under the Dismiss: one POST that clears skip_at, never DELETE dismiss (it would clear seen_at)", async () => {
     const { c, calls, sig, toast } = feedback()
     await seed({ c, calls }, "thumbs_up", "skip")
     const p = c.restore("a", "thumbs_up")
     await flush()
     expect(calls.map((x) => `${x.init?.method} ${x.url}`)).toEqual(["POST /api/feedback"])
+    expect(body(calls[0].init!)).toMatchObject({ signal: "thumbs_up", clearDismiss: true })
     calls[0].resolve(true)
     expect(await p).toBe(true)
     expect(sig()).toBe("thumbs_up")

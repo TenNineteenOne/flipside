@@ -3,10 +3,11 @@ import { apiError, dbError } from "@/lib/errors"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import { withAuthedJsonRoute } from "@/lib/api/with-authed-route"
 import { ensureCurrentChallenge } from "@/lib/challenges/engine"
+import { FeedQueue } from "@/lib/feed-queue"
 import { isSignal } from "@/lib/signal"
 
 export const POST = withAuthedJsonRoute(async ({ userId, body }) => {
-  const { artistId, signal } = body as { artistId?: string; signal?: string }
+  const { artistId, signal, clearDismiss } = body as { artistId?: string; signal?: string; clearDismiss?: boolean }
   if (!artistId || !isValidArtistId(artistId))
     return apiError("Valid artistId (uuid) is required", 400)
   if (!isSignal(signal))
@@ -29,6 +30,13 @@ export const POST = withAuthedJsonRoute(async ({ userId, body }) => {
   })
 
   if (rpcError) return dbError(rpcError, "feedback/rpc")
+
+  // An Undo of a Dismiss over a rating: the rating stays (and seen_at with it), only the dismissed mark goes. After the
+  // RPC, so a failure here leaves a rated, still-dismissed card, never one back in the Feed.
+  if (clearDismiss === true && signal !== "skip") {
+    const failed = await new FeedQueue(supabase, userId).clearDismissMark(artistId)
+    if (failed) return dbError(failed, "feedback/clear-dismiss")
+  }
 
   return Response.json({ success: true })
 })
