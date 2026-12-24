@@ -526,7 +526,8 @@ def saved():
         p.wait_for_url(at("/saved"))
         def settled(text):               # the route's loading skeleton has the heading too: wait for the count
             try:
-                p.get_by_text(text, exact=True).wait_for(timeout=10000)
+                # visible: React streams the content into a hidden copy first, and two matches make wait_for throw at once
+                p.get_by_text(text, exact=True).filter(visible=True).wait_for(timeout=10000)
                 return True
             except Exception:
                 return False
