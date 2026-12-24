@@ -72,15 +72,23 @@ backoff loop and its per-worker polite delay went with it (#350): Last.fm pacing
 
 ## iTunes — `lib/music-provider/itunes.ts`
 
-`itunesFetch` owns iTunes HTTP; `searchTracksByArtist(name, market, limit)` returns `null`
-on breaker-open / failure, `[]` on zero matches (callers must distinguish). It asks for
-`entity=song&limit=25` and keeps the tracks by that artist (`sameArtist` in `name-fold.ts`, shared
-with Deezer: an exact spelling, NFC and case-folded, wins; else one differing only by accents; else
-only by punctuation (#164): spaced `&` / `+` as "and", apostrophes, dots, a word-final `!`, hyphens
-and slashes inside a word. "The" and joint credits are not loosened); when that returns results but none by the artist and the name is a single
-word (common-word names such as Low or Cake, where the top 25 are songs titled that), it
-retries once with `limit=200&attribute=artistTerm`. Multi-word names are never retried: no
-match is the normal answer for an artist iTunes lacks.
+`itunesFetch` owns iTunes HTTP; `searchTracksByArtist(name, market, limit)` returns `null` on
+breaker-open / failure, `[]` on zero matches (callers must distinguish). It asks for
+`entity=song&limit=25` and keeps the tracks by that artist (`sameArtist` in `name-fold.ts`,
+shared with Deezer: an exact spelling, NFC and case-folded, wins; else one differing only by
+accents; else only by punctuation, #164; see below). When that returns results but none by the
+artist and the name is a single word (common-word names such as Low or Cake, where the top 25
+are songs titled that), it retries once with `limit=200&attribute=artistTerm`. If that retry
+fails the answer is `null`, even when the first page held a variant. Multi-word names are never
+retried: no match is the normal answer for an artist iTunes lacks.
+
+The punctuation rule: spaced `&` / `+` read as "and", curly quotes as straight, any hyphen as
+another, and `/` as `-` between runs of two or more letters; apostrophes, dots and a word-final
+`!` are deleted only from names of two or more parts (space or hyphen). Accepted misses:
+one-word names that differ by those marks (`fun` / `fun.`), hyphen against space or nothing
+(`Run DMC`, `Tuneyards`), unspaced `&`, commas, a missing "the"; joint credits never match. A
+two-part punctuation variant iTunes can play is returned without asking Deezer, even if Deezer
+has the exact spelling (asking would cost two requests on every variant match).
 
 ## Deezer fallback (#280) — `lib/music-provider/deezer.ts`, `previews.ts`
 

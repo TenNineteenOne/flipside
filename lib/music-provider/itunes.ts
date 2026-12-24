@@ -103,8 +103,9 @@ export async function searchTracksByArtist(
   // Apple rate-limits per IP), so multi-word common-phrase names are not retried; widen if those go missing.
   if (/\s/.test(artistName.trim())) return first.tracks
   const retry = await searchOnce(`${base}&limit=200&attribute=artistTerm`, artistName, limit)
-  // A variant-only match on the first page waits for the retry, which may hold the exact spelling.
-  if (retry?.exact || first.tracks.length === 0) return retry && retry.tracks
+  // A variant-only match on the first page waits for the retry, which may hold the exact spelling. A failed
+  // retry is a failure (null, so Deezer is asked): a variant returned here would be cached for good.
+  if (!retry || retry.exact || first.tracks.length === 0) return retry && retry.tracks
   return first.tracks
 }
 

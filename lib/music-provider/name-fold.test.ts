@@ -13,7 +13,10 @@ describe("sameArtist (#164)", () => {
     ["Run-D.M.C.", "Run-DMC"],
     ["AC-DC", "AC/DC"],
     ["Panic at the Disco", "Panic! At the Disco"],
-    ["fun", "Fun."],
+    ["Guns N‘ Roses", "Guns N' Roses"],
+    ["Guns Nʼ Roses", "Guns N' Roses"],
+    ["O’Connor", "O'Connor"],
+    ["Destinys Child", "Destiny's Child"],
     ["Anderson Paak", "Anderson .Paak"],
   ])("%s is %s", (asked, found) => {
     expect(pick(asked, found)).toEqual({ matches: [found], exact: false })
@@ -39,6 +42,32 @@ describe("sameArtist (#164)", () => {
     ["!!!", "???"],
     ["+/-", "+"],
     ["+/-", "-"],
+    // One-word names that differ by punctuation are different acts.
+    ["William", "will.i.am"],
+    ["Bob", "B.o.B"],
+    ["Mia", "M.I.A."],
+    ["Oar", "O.A.R."],
+    ["Hers", "Her's"],
+    ["Dad", "D.A.D."],
+    ["Neu", "Neu!"],
+    ["Wham", "Wham!"],
+    ["fun", "Fun."],
+    ["Air", "A.I.R."],
+    ["Were", "We're"],
+    ["No-Name", "Noname"],
+    ["A/B", "AB"],
+    ["1/2", "12"],
+    ["A/B", "A-B"],
+    ["1/2", "1-2"],
+    ["A/DC", "A-DC"],
+    ["AC/D", "AC-D"],
+    ["D-A-D", "D.A.D."],
+    // "!" goes only at the end of a word, "&" and "+" mean "and" only with a space on both sides.
+    ["P!nk Floyd", "Pnk Floyd"],
+    ["Simon&Garfunkel", "Simon and Garfunkel"],
+    ["Simon& Garfunkel", "Simon and Garfunkel"],
+    ["Simon &Garfunkel", "Simon and Garfunkel"],
+    ["C+C Music Factory", "C and C Music Factory"],
   ])("%s is not %s", (asked, other) => {
     expect(pick(asked, other).matches).toEqual([])
     expect(pick(other, asked).matches).toEqual([])

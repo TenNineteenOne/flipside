@@ -3,13 +3,19 @@ export const fold = (s: string) => s.normalize("NFC").toLowerCase().trim()
 /** Accents removed too ("Górecki" = "Gorecki"). Letters that don't decompose (ø, ł, ß) stay as they are, so "Bjørk" is not "Bjork". */
 export const foldAccents = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").toLowerCase().trim()
 
-/** Punctuation catalogs disagree on (#164): spaced "&" / "+" read as "and"; apostrophes, dots, a word-final "!",
- * and a hyphen or slash inside a word are dropped. A name with no letter or digit left ("!!!", "+/-") stays exact. */
+/**
+ * Punctuation catalogs disagree on (#164). Characters that stand for each other are always swapped: spaced
+ * "&" / "+" and "and", curly and straight quotes, one hyphen and another, and "/" for "-" between two-letter runs.
+ * Apostrophes, dots and a word-final "!" are deleted only from a name of two or more parts (space or hyphen):
+ * one-word names that differ by them are usually different acts ("will.i.am" / "William", "Wham!" / "Wham").
+ */
 function foldPunctuation(s: string): string {
   const key = foldAccents(s)
     .replace(/\s+[&+]\s+/g, " and ")
-    .replace(/['’‘ʼ.]|!+(?=\s|$)|(?<=[\p{L}\p{N}])[\p{Pd}/](?=[\p{L}\p{N}])/gu, "")
-  return /[\p{L}\p{N}]/u.test(key) ? key : fold(s)
+    .replace(/[’‘ʼ]/g, "'")
+    .replace(/\p{Pd}/gu, "-")
+    .replace(/(?<=\p{L}{2})\/(?=\p{L}{2})/gu, "-")
+  return /[\p{L}\p{N}].*[\s-].*[\p{L}\p{N}]/u.test(key) ? key.replace(/['.]|!+(?=\s|$)/g, "") : key
 }
 
 /**
