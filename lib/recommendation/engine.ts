@@ -524,15 +524,19 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const firstBatchStart = Date.now()
   const orderedPromise = orderPicks()
   void orderedPromise.catch(() => {}) // tier 2 awaits it too, and reports a failure
-  // The outside picks and the 25% cap never move the first three of a pick this long, so those are confirmed (and
-  // shown, when all three play) without waiting for the outside pools (#163).
-  const lead = baseTop.length < LEAD_MIN_PICK
-    ? null
-    : await Promise.race([candidates.confirm(baseTop.slice(0, FIRST_BATCH_ENOUGH), FIRST_BATCH_ENOUGH), orderedPromise.then(() => null)])
-  // Pools that are in by now give the usual batch of up to five.
-  let firstBatch = lead?.kept ?? []
-  const inTime = firstBatch.length === FIRST_BATCH_ENOUGH ? await withinBudget(orderedPromise, 0) : await orderedPromise
-  if (inTime) firstBatch = (await candidates.confirm(inTime, FIRST_BATCH_TARGET, FIRST_BATCH_ENOUGH)).kept
+  let firstBatch: ScoredArtist[] = []
+  let ordered = baseTop.length < LEAD_MIN_PICK ? await orderedPromise : await withinBudget(orderedPromise, 0)
+  if (!ordered) {
+    // An outside pool is late. The outside picks and the 25% cap never move the first three of a pick this long, so
+    // those are confirmed meanwhile, and shown without the pools when all three play (#163).
+    const lead = await Promise.race([
+      candidates.confirm(baseTop.slice(0, FIRST_BATCH_ENOUGH), FIRST_BATCH_ENOUGH),
+      orderedPromise.then(() => null),
+    ])
+    if (lead?.kept.length === FIRST_BATCH_ENOUGH) firstBatch = lead.kept
+    else ordered = await orderedPromise
+  }
+  if (ordered) firstBatch = (await candidates.confirm(ordered, FIRST_BATCH_TARGET, FIRST_BATCH_ENOUGH)).kept
   const firstBatchMs = Date.now() - firstBatchStart
   previewMs = firstBatchMs // time the user waited for first paint, outside pools included
   tallies.previews = candidates.sourceLookups

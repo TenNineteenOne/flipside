@@ -204,11 +204,11 @@ far pool (step 10; always on).
 12. **Confirm previews — Tier 1** (`PlayableCandidates.confirm` → `confirmToTarget` /
     `confirm-previews.ts`) — the first 5 artists (one round of the 5-wide iTunes gate), returning as soon as
     **3** are playable. Lookups still running are picked up by Tier 2 (confirms are memoised per
-    build). A pick of 9 or more does not wait for step 10 to show them (#163): the merge and the 25% cap never move its
+    build). When an outside pool is late, a pick of 9 or more does not wait for step 10 to show its first cards (#163): the merge and the 25% cap never move its
     first three (at 9 cards the cap allows 3 of a genre), so those are confirmed while the outside pools finish. If all
     three play before the pools are in, they are the first batch, and step 10 ends in the background with the same wait
-    budget, so the final 20 and the lookups are the same. If one has no preview, tier 1 waits for step 10 as before. `[gen-timing]` then has no
-    `farWait=`, `farTimeout=` or `bleedTimeout=`: the line is written before the pick ends. Each: rehydrated cache → **iTunes**
+    budget, so the final 20 and the lookups are the same; `[gen-timing]`, written before the pick ends, then has no
+    `farWait=`, `farTimeout=` or `bleedTimeout=`. If one has no preview, tier 1 waits for step 10 as before. Each: rehydrated cache → **iTunes**
     `search?entity=song` (Deezer when iTunes has nothing; no Spotify, removed 2026-11-23). Artists with no
     playable preview are **dropped**. Every live outcome is collected for persistence.
 13. **Write Tier 1** (`QueueWriter.write`, `lib/feed-queue/writer.ts`) — write ≤5 rows to `recommendation_cache` (re-checks

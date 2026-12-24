@@ -843,6 +843,7 @@ describe("buildRecommendations — artists without a preview (#302)", () => {
     const fast = await run(null)
 
     expect(slow.first).toHaveLength(3)
+    expect(fast.first).toHaveLength(5) // pools that are in already: the usual first batch, no head start for three
     expect(slow.sources).toEqual(fast.sources)
     expect(slow.sources.filter(Boolean)).toHaveLength(10)
     expect(slow.sources.slice(0, 3)).toEqual([false, false, false])
