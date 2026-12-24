@@ -163,7 +163,7 @@ async function scenario(label: string, fresh: boolean, tables: Tables = {}) {
   const total = snap()
   const rows = h.fake.tables.recommendation_cache.length
   vi.restoreAllMocks()
-  console.log(JSON.stringify({ label, metrics: r.metrics, count: r.count, softened: r.softenedFilters, tier1Ms, finishMs, atReturn, total, rows, adjacentFiller: h.fake.tables.recommendation_cache.filter((x) => x.source === "adjacent_bleed" || x.source === "far_pool").length }))
+  console.log(JSON.stringify({ label, metrics: r.metrics, count: r.count, tier1Ms, finishMs, atReturn, total, rows, adjacentFiller: h.fake.tables.recommendation_cache.filter((x) => x.source === "adjacent_bleed" || x.source === "far_pool").length }))
 }
 
 describe.skipIf(!process.env.BENCH)("engine cost bench", () => {

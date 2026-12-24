@@ -184,7 +184,7 @@ describe("createFeedGeneration.requestMore", () => {
     const fetchImpl = vi.fn()
     const gen = createFeedGeneration({ fetchImpl, toast })
 
-    fetchImpl.mockResolvedValueOnce(res(200, { count: 4, softenedFilters: { coldStart: true } }))
+    fetchImpl.mockResolvedValueOnce(res(200, { count: 4 }))
     await gen.requestMore()
     expect(toast).not.toHaveBeenCalled()
 
@@ -219,7 +219,7 @@ describe("createFeedGeneration.requestMore", () => {
     const toast = makeToast()
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(res(429, COOLDOWN))
-      .mockResolvedValueOnce(res(200, { count: 2, softenedFilters: { coldStart: true } }))
+      .mockResolvedValueOnce(res(200, { count: 2 }))
     const gen = createFeedGeneration({ fetchImpl, toast })
     expect((await gen.requestMore({ silent: true }))?.ok).toBe(false)
     expect((await gen.requestMore({ silent: true }))?.ok).toBe(true)

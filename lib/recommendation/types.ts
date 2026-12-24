@@ -11,16 +11,6 @@ export interface RecommendationInput {
   undergroundMode?: boolean // fame_level 0: hard pop<=50 cap + discoveryScore penalty
 }
 
-/**
- * Surfaced alongside a BuildResult when we auto-softened filters because the
- * normal pipeline produced an empty pool. The client shows a matching toast
- * so the user knows the feed was widened for this batch.
- */
-export interface SoftenedFilters {
-  playThreshold: boolean
-  coldStart: boolean
-}
-
 export interface ScoredArtist {
   artist: ArtistWithTracks
   score: number
@@ -68,11 +58,6 @@ export interface BuildResult {
    * already sent still lands), and the flush still runs. The promise settles after the writes stop.
    */
   finish: (signal?: AbortSignal) => Promise<void>
-  /**
-   * Set when the pipeline auto-softened filters to avoid an empty pool.
-   * `undefined` on normal (non-softened) runs.
-   */
-  softenedFilters?: SoftenedFilters
   metrics: {
     primaryMs: number
     /** Wall-clock of the tier-1 (first-batch) confirm pass (ms). Equals time user waited for first paint. */

@@ -20,7 +20,7 @@ const call = (query = "") =>
     headers: { origin: "https://flipside.test", host: "flipside.test" },
   }))
 const built = (over: Record<string, unknown>) => ({
-  count: 0, pending: false, finish: async () => {}, softenedFilters: [],
+  count: 0, pending: false, finish: async () => {},
   metrics: { firstBatchMs: 0, primaryMs: 0, previewMs: 0, misses: 0 }, ...over,
 })
 

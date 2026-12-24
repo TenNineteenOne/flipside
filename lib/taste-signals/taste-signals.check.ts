@@ -208,8 +208,8 @@ describe("who a build starts from", () => {
     vi.mocked(kit.lastfm.similarArtists).mockRestore()
     const u = await passing({ picks: ["seed"], plays: { "p eleven": 11 } })
     offerSimilar(u, ["p eleven"])
-    const softened = await build(u)
-    out.softened = { filters: softened.softened, asked: kit.lastfm.calls.similar.map((n) => plain(u, n)) }
+    await build(u)
+    out.softened = { asked: kit.lastfm.calls.similar.map((n) => plain(u, n)) }
     rec("starts: T3 curated", out)
     // The passed one is dropped from the whole draw and the five refilled from its next artist: the other four stay, in order.
     const kept = cold.slice(1)
@@ -439,7 +439,7 @@ describe("edges of the hide rules", () => {
     offerSimilar(u, [...BY, ...offered])
     const got = await verdict(u, offered)
     // T15: "waiting" was already on the Feed when 20 plays came in; it stays, untouched.
-    rec("edges: normal", { softened: got.softened, shown: got.shown, hidden: got.hidden, hiddenButPreviewed: got.hiddenButPreviewed, waiting: (await rowsOf(u)).waiting })
+    rec("edges: normal", { shown: got.shown, hidden: got.hidden, hiddenButPreviewed: got.hiddenButPreviewed, waiting: (await rowsOf(u)).waiting })
     expect(got.others).toEqual([...BY].sort())
   })
 
@@ -716,8 +716,8 @@ describe("reads of taste signals per build", () => {
     for (const [name, offered] of [["normal", STRANGERS], ["softened", ["p six"]], ["cold-start rerun", ["p eleven"]]] as const) {
       const u = await world(everything)
       offerSimilar(u, [...offered])
-      const { reads, softened, cards: got } = await build(u)
-      out[name] = { reads, softened, cards: got.map((c) => c.name) }
+      const { reads, cards: got } = await build(u)
+      out[name] = { reads, cards: got.map((c) => c.name) }
       await cleanup()
     }
     rec("reads: normal and softened", out)

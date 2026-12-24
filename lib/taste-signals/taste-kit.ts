@@ -219,17 +219,16 @@ export async function build(u: U) {
   asked.mockRestore()
   // A build reads taste, it never writes it.
   expect(kit.requests.filter((r) => r.method !== "GET" && !["artists", "artist_tracks_cache", "recommendation_cache"].includes(r.table))).toEqual([])
-  return { softened: result.softenedFilters ?? null, cards: await cards(u), previews, reads: tasteReads() }
+  return { cards: await cards(u), previews, reads: tasteReads() }
 }
 
 /** Which of `offered` the build showed (with the pool each came from), which it hid, and which it dropped before even looking them up. */
 export async function verdict(u: U, offered: string[]) {
-  const { cards: got, previews, softened } = await build(u)
+  const { cards: got, previews } = await build(u)
   const lookups = kit.requests.filter((r) => r.table === "artists" && r.query.includes("name_lower=in.")).map((r) => r.query.replaceAll("+", " ")).join("\n")
   const names = offered.map((k) => plain(u, nameOf(u, k)))
   const shown = new Map(got.map((c) => [c.name, c]))
   return {
-    softened,
     shown: Object.fromEntries(names.filter((n) => shown.has(n)).sort().map((n) => [n, shown.get(n)!.source])),
     hidden: names.filter((n) => !shown.has(n)).sort(),
     neverLookedUp: offered.filter((k) => !["(", ",", '"'].some((a) => [")", ",", '"'].some((z) => lookups.includes(a + nameOf(u, k).toLowerCase() + z)))).map((k) => plain(u, nameOf(u, k))).sort(),

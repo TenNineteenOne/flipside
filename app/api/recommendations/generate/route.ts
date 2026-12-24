@@ -93,7 +93,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     const genStart = Date.now()
     // Replace: the old queue is set aside once the build wrote something, before the background tiers (#285).
     const build = await withCallCounts(calls, () => buildFeed(supabase, user, replace ? "replace now" : "append", clock.by(AFTER_BUILD_MS)))
-    const { count: recCount, requeued, pending, sourceDown, softenedFilters, metrics } = build
+    const { count: recCount, requeued, pending, sourceDown, metrics } = build
     // The build verdict's outage (lib/recommendation/build-verdict.ts). Never once something was written or re-queued:
     // a Regenerate has then already set the old queue aside, and the cards are there to show.
     const down = sourceDown && recCount === 0 && !requeued
@@ -151,7 +151,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
     // X-Feed-Replaced: the old unrated queue was set aside, so the Feed's list is the new one even with count 0 (a build of
     // re-picked waiting rows). A header, not a body field: the feed-queue checks record the bodies.
     // X-Feed-Kept: some lookups failed, so the queue stayed as it was (the build verdict's "keep"): not "nothing fits".
-    return Response.json({ success: true, count: recCount, softenedFilters, pending }, { headers: { "X-Feed-Replaced": String(build.replaced), ...(build.kept && { "X-Feed-Kept": "true" }) } })
+    return Response.json({ success: true, count: recCount, pending }, { headers: { "X-Feed-Replaced": String(build.replaced), ...(build.kept && { "X-Feed-Kept": "true" }) } })
   } catch (err) {
     console.error(`[generate] fail err=${err instanceof Error ? err.message : err}`)
     // The blocking part threw, so after() was never given the background part: nothing of this build runs on.

@@ -7,7 +7,6 @@ import {
   type BuildResult,
   type RecommendationInput,
   type ScoredArtist,
-  type SoftenedFilters,
 } from './types'
 import { PlayableCandidates, livePlayablePorts } from './playable-candidates'
 import type { ResolveResult } from './resolve-candidates'
@@ -680,14 +679,13 @@ export interface SoftenDeps {
  * then EVERY run's flush (each run has its own collector; a softened retry
  * must not discard the earlier runs' confirmed previews — #162, b3e402c).
  */
-function composeResult(final: PipelineRun, runs: PipelineRun[], sourceDown: boolean, softenedFilters?: SoftenedFilters): BuildResult {
+function composeResult(final: PipelineRun, runs: PipelineRun[], sourceDown: boolean): BuildResult {
   return {
     count: final.tallies.written,
     requeued: final.tallies.requeued,
     sourceDown,
     metrics: final.metrics,
     pending: final.runSecondary != null,
-    ...(softenedFilters ? { softenedFilters } : {}),
     finish: async (signal) => {
       try {
         await final.runSecondary?.(signal)
@@ -703,7 +701,6 @@ export async function runWithSoftening(
   deps: SoftenDeps
 ): Promise<BuildResult> {
   const runs: PipelineRun[] = [await deps.run(baseOpts)]
-  const softened: SoftenedFilters = { playThreshold: false, coldStart: false }
   const originalPlayThreshold = baseOpts.playThreshold
 
   for (;;) {
@@ -711,7 +708,7 @@ export async function runWithSoftening(
     const last = runs[runs.length - 1]
     if (step === 'done' || step === 'outage') {
       if (step === 'outage') console.error(`[engine] source_down userId=${baseOpts.userId} runs=${runs.length} tallies=${JSON.stringify(last.tallies)}`)
-      return composeResult(last, runs, isOutage(step), softened.playThreshold || softened.coldStart ? softened : undefined)
+      return composeResult(last, runs, isOutage(step))
     }
     last.discard?.()
     if (step === 'withhold' || step === 'keep') {
@@ -722,11 +719,9 @@ export async function runWithSoftening(
     }
     if (step === 'soften') {
       console.log(`[engine] soften_play_threshold userId=${baseOpts.userId} from=${originalPlayThreshold} to=${originalPlayThreshold + 5}`)
-      softened.playThreshold = true
       runs.push(await deps.run({ ...baseOpts, playThreshold: originalPlayThreshold + 5, source: 'soften_play_threshold' }))
     } else {
       console.log(`[engine] soften_cold_start userId=${baseOpts.userId}`)
-      softened.coldStart = true
       runs.push(await deps.run({
         ...baseOpts,
         seedNames: deps.coldStartSeeds(),
@@ -741,8 +736,7 @@ export async function runWithSoftening(
 /**
  * Runs the recommendation pipeline with auto-soften on empty pool.
  *
- * Returns `softenedFilters` so the UI can show a toast explaining the
- * widening. See `runWithSoftening` for the cascade logic.
+ * See `runWithSoftening` for the cascade logic.
  */
 export async function buildRecommendations(input: RecommendationInput): Promise<BuildResult> {
   const { userId, playThreshold, popularityCurve, undergroundMode } = input

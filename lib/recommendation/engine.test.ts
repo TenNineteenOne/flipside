@@ -423,7 +423,6 @@ describe("runWithSoftening cascade order", () => {
     expect(calls).toHaveLength(1)
     expect(calls[0].source).toBe("multi_source")
     expect(result.count).toBe(7)
-    expect(result.softenedFilters).toBeUndefined()
   })
 
   it("finish persists all runs: the returned run's secondary pass, then EVERY run's flush (#162, b3e402c)", async () => {
@@ -479,7 +478,6 @@ describe("runWithSoftening cascade order", () => {
     expect(calls[1].playThreshold).toBe(10)  // 5 + 5
     expect(calls[1].undergroundMode).toBe(true)  // underground cap is preserved
     expect(result.count).toBe(5)
-    expect(result.softenedFilters).toEqual({ playThreshold: true, coldStart: false })
   })
 
   it("never disables undergroundMode — falls through to cold-start on second miss", async () => {
@@ -497,7 +495,6 @@ describe("runWithSoftening cascade order", () => {
     expect(calls[2].undergroundMode).toBe(true)
     expect(calls[2].seedNames).toEqual(["ColdA", "ColdB", "ColdC"])
     expect(result.count).toBe(12)
-    expect(result.softenedFilters).toEqual({ playThreshold: true, coldStart: true })
   })
 
   it("falls through to cold-start when underground was already off", async () => {
@@ -511,7 +508,6 @@ describe("runWithSoftening cascade order", () => {
       "soften_play_threshold",
       "soften_cold_start",
     ])
-    expect(result.softenedFilters).toEqual({ playThreshold: true, coldStart: true })
   })
 
   it("the verdict's outage reaches the result; a withheld cold start is never run and the first run is returned (#349)", async () => {
@@ -522,12 +518,11 @@ describe("runWithSoftening cascade order", () => {
     const withheld = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds, keepQueue: true })
     expect(sources).toEqual(["multi_source"])
     expect(withheld).toMatchObject({ count: 0, sourceDown: true })
-    expect(withheld.softenedFilters).toBeUndefined()
     sources.length = 0
     // Without a queue to keep the cold start runs; it got nothing either, after the user's own lookups failed: an outage.
     const down = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
     expect(sources).toEqual(["multi_source", "soften_cold_start"])
-    expect(down).toMatchObject({ count: 0, sourceDown: true, softenedFilters: { playThreshold: false, coldStart: true } })
+    expect(down).toMatchObject({ count: 0, sourceDown: true })
   })
 
   it("a queue kept after a soften run is not pending: the first run's background part was discarded with it", async () => {
@@ -545,12 +540,11 @@ describe("runWithSoftening cascade order", () => {
     expect(kept).toMatchObject({ count: 0, sourceDown: false, pending: false, kept: true })
   })
 
-  it("returns zero from cold-start with flags still set when nothing works", async () => {
+  it("returns zero after both soften runs when nothing works", async () => {
     const { run, calls } = makeRunner([0, 0, 0])
     const result = await runWithSoftening(baseOpts, { run, coldStartSeeds: coldSeeds })
 
     expect(calls).toHaveLength(3)
     expect(result.count).toBe(0)
-    expect(result.softenedFilters).toEqual({ playThreshold: true, coldStart: true })
   })
 })
