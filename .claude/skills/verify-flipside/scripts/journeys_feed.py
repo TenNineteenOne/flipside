@@ -137,13 +137,15 @@ class F(P):
     def card(self, artist):
         return self.page.get_by_role("article", name=re.compile(f"^{re.escape(artist)}\\."))
 
-    def touch(self, x, y, dx, dy, lift=True, moves=8):
+    def touch(self, x, y, dx, dy, lift=True, moves=8, pace=0):
         """One finger from (x, y) by (dx, dy) in `moves` steps, as real touch events; `lift=False` leaves it down and returns (session, send).
-        Each event waits for the renderer, so under load 10 of them can outlast Chromium's 500 ms long press: a tap takes few moves."""
+        Each event waits for the renderer, so under load 10 of them can outlast Chromium's 500 ms long press: a tap takes few moves.
+        `pace`: at least this many seconds between moves, each stamped with its own time, so load can slow the finger but never speed it up."""
         cdp = self.ctx.new_cdp_session(self.page)
-        send = lambda kind, *points: cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": a, "y": b} for a, b in points]})
+        send = lambda kind, *points: cdp.send("Input.dispatchTouchEvent", {"type": kind, "timestamp": time.time(), "touchPoints": [{"x": a, "y": b} for a, b in points]})
         send("touchStart", (x, y))
         for i in range(1, moves + 1):
+            time.sleep(pace)
             send("touchMove", (x + dx * i / moves, y + dy * i / moves))
         if lift:
             send("touchEnd")
@@ -240,7 +242,9 @@ def feed_phone():
 
         def flick(way):          # a finger moved up (1) or down (-1); the scroller snaps to the next page
             r.ready()
-            r.touch(195, 420 + 220 * way, 0, -440 * way)
+            # Chromium lets a fling run free for about two frames before it picks the page to stop at. Unpaced moves sometimes let go
+            # at some 7500 px/s, which passes the next page's edge in those frames, so the browser itself went on to the page after (#342).
+            r.touch(195, 420 + 220 * way, 0, -440 * way, pace=0.02)    # at most 2750 px/s
             # Where it comes to rest counts, not a page it passes: no scroll event for 200 ms.
             r.until(lambda: p.evaluate("() => performance.now() - window.__scrolled > 200"), True, "the swipe has come to rest")
 
