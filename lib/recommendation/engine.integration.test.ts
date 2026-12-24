@@ -1332,7 +1332,7 @@ describe("buildRecommendations — liked artists seed the feed", () => {
     })
     lf.similars.set("LikedLongAgo", similarRefs(["FromLike"]))
 
-    const result = await buildRecommendations(baseInput())
+    await buildRecommendations(baseInput())
 
     expect(lf.calls.similar).toContain("LikedLongAgo")
     expect(cacheRows().map((r) => r.artist_data.name)).toEqual(["FromLike"])

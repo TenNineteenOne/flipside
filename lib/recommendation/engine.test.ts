@@ -501,7 +501,7 @@ describe("runWithSoftening cascade order", () => {
   it("falls through to cold-start when underground was already off", async () => {
     const offBase = { ...baseOpts, undergroundMode: false }
     const { run, calls } = makeRunner([0, 0, 8])
-    const result = await runWithSoftening(offBase, { run, coldStartSeeds: coldSeeds })
+    await runWithSoftening(offBase, { run, coldStartSeeds: coldSeeds })
 
     expect(calls).toHaveLength(3)
     expect(calls.map((c) => c.source)).toEqual([
