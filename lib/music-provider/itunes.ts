@@ -1,7 +1,7 @@
 import type { Track } from "./types"
 import { incItunes } from "@/lib/metrics/api-call-counter"
 import { createOutbound } from "@/lib/outbound-call"
-import { fold, foldAccents } from "./name-fold"
+import { sameArtist } from "./name-fold"
 
 const ITUNES_BASE = "https://itunes.apple.com/search"
 
@@ -81,8 +81,8 @@ export async function itunesFetch<T>(
 
 /**
  * Search iTunes for top tracks by an artist name. Free, no auth, no key.
- * Filters results to tracks whose artistName matches case-insensitively (NFC-normalised; an exact
- * spelling wins, else one that differs only by accents, as Deezer does) and
+ * Filters results to tracks by that artist (`sameArtist`: an exact spelling wins, else one that
+ * differs only by accents or punctuation, as Deezer does) and
  * de-dupes by track name (iTunes often returns album + single versions).
  *
  * Returns `null` on network / parse failure or when the circuit breaker is
@@ -103,7 +103,7 @@ export async function searchTracksByArtist(
   // Apple rate-limits per IP), so multi-word common-phrase names are not retried; widen if those go missing.
   if (/\s/.test(artistName.trim())) return first.tracks
   const retry = await searchOnce(`${base}&limit=200&attribute=artistTerm`, artistName, limit)
-  // An accent-only match on the first page waits for the retry, which may hold the exact spelling.
+  // A variant-only match on the first page waits for the retry, which may hold the exact spelling.
   if (retry?.exact || first.tracks.length === 0) return retry && retry.tracks
   return first.tracks
 }
@@ -134,16 +134,10 @@ async function searchOnce(
   const items: ITunesResult[] = r.data.results ?? []
 
   const named = items.filter((it) => it?.trackName && it?.artistName)
-  const target = fold(artistName)
-  const plain = foldAccents(artistName)
-  // An exact (folded) spelling wins; only without one does a spelling that differs by accents count (#325).
-  const exact = named.filter((it) => fold(it.artistName) === target)
-  const accented = named.filter((it) => foldAccents(it.artistName) === plain)
-  // One artist only, as on Deezer: the first accent variant, so "Górecki" and "Gōrecki" don't mix.
-  const byArtist = exact.length > 0 ? exact : accented.filter((it) => fold(it.artistName) === fold(accented[0].artistName))
+  const { matches, exact } = sameArtist(named, (it) => it.artistName, artistName)
   const seen = new Set<string>()
   const out: Track[] = []
-  for (const it of byArtist) {
+  for (const it of matches) {
     const key = it.trackName.toLowerCase().trim()
     if (seen.has(key)) continue
     seen.add(key)
@@ -159,7 +153,7 @@ async function searchOnce(
     })
     if (out.length >= limit) break
   }
-  return { total: items.length, tracks: out, exact: exact.length > 0 }
+  return { total: items.length, tracks: out, exact }
 }
 
 /** iTunes artwork URLs are fixed-size; swap 100x100 → 600x600 for HiDPI. */

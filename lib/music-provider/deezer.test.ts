@@ -71,6 +71,12 @@ describe("searchDeezerTracksByArtist", () => {
     })
   })
 
+  it("takes a punctuation variant (#164)", async () => {
+    const f = stub({ data: [{ id: 7, name: "Florence + The Machine" }] }, { data: [] })
+    await searchDeezerTracksByArtist("Florence and the Machine")
+    expect(f.mock.calls[1][0]).toContain("/artist/7/top")
+  })
+
   it("no exact match is []", async () => {
     const f = stub({ data: [{ id: 1, name: "Boards of Canada" }] })
     expect(await searchDeezerTracksByArtist("Craven Faults")).toEqual([])

@@ -1,6 +1,6 @@
 ---
 title: Music Providers & Resilience
-updated: 2026-12-22
+updated: 2026-12-24
 related: [[external-apis]], [[generation-engine]], [[spotify-dependency]], [[api-routes]]
 ---
 
@@ -74,15 +74,17 @@ backoff loop and its per-worker polite delay went with it (#350): Last.fm pacing
 
 `itunesFetch` owns iTunes HTTP; `searchTracksByArtist(name, market, limit)` returns `null`
 on breaker-open / failure, `[]` on zero matches (callers must distinguish). It asks for
-`entity=song&limit=25` and keeps the tracks by exactly that artist (compared NFC-normalised,
-case-insensitive); when that returns results but none by the artist and the name is a single
+`entity=song&limit=25` and keeps the tracks by that artist (`sameArtist` in `name-fold.ts`, shared
+with Deezer: an exact spelling, NFC and case-folded, wins; else one differing only by accents; else
+only by punctuation (#164): spaced `&` / `+` as "and", apostrophes, dots, a word-final `!`, hyphens
+and slashes inside a word. "The" and joint credits are not loosened); when that returns results but none by the artist and the name is a single
 word (common-word names such as Low or Cake, where the top 25 are songs titled that), it
 retries once with `limit=200&attribute=artistTerm`. Multi-word names are never retried: no
 match is the normal answer for an artist iTunes lacks.
 
 ## Deezer fallback (#280) — `lib/music-provider/deezer.ts`, `previews.ts`
 
-`searchPreviews(name, limit)` is the one preview lookup: iTunes first, Deezer when iTunes returned `null` (failure, breaker open) or `[]`. iTunes tracks without a preview URL do not count as a hit. Playable Deezer tracks win; `[]` needs both sources to have answered. iTunes `null` stays `null` (a failed lookup). iTunes `[]` with Deezer failing is `UNSURE` (#284): no negative row is written, but it is not counted as a failed lookup, so the Feed can still soften instead of reporting an outage. Such a name is not asked again for 10 minutes on that server instance, so a long Deezer outage does not re-query iTunes on every Feed run, and the nightly warm-up stops after five of them in a row. Deezer's code 800 (no data) is a miss, not a breaker failure; only quota (code 4) and HTTP/network/parse failures trip it, and the playback route bypasses the breaker. `searchDeezerTracksByArtist` searches `/search/artist`, takes the artist whose name equals the input (NFC, lowercase, trim; never result[0]), then `/artist/{id}/top`. Deezer reports errors as HTTP 200 plus a JSON `error` object (quota is code 4): all count as `null`. Deezer preview links carry a token that expires after about 15 minutes, so stored tracks hold the stable proxy URL `/api/preview/deezer/<trackId>`; that session-gated route fetches a fresh link and answers 302 (only to `https://*.dzcdn.net`). Deezer's terms limit use to private, non-commercial purposes: revisit before any commercial launch.
+`searchPreviews(name, limit)` is the one preview lookup: iTunes first, Deezer when iTunes returned `null` (failure, breaker open) or `[]`. iTunes tracks without a preview URL do not count as a hit. Playable Deezer tracks win; `[]` needs both sources to have answered. iTunes `null` stays `null` (a failed lookup). iTunes `[]` with Deezer failing is `UNSURE` (#284): no negative row is written, but it is not counted as a failed lookup, so the Feed can still soften instead of reporting an outage. Such a name is not asked again for 10 minutes on that server instance, so a long Deezer outage does not re-query iTunes on every Feed run, and the nightly warm-up stops after five of them in a row. Deezer's code 800 (no data) is a miss, not a breaker failure; only quota (code 4) and HTTP/network/parse failures trip it, and the playback route bypasses the breaker. `searchDeezerTracksByArtist` searches `/search/artist`, takes the artist `sameArtist` picks (never just result[0]), then `/artist/{id}/top`. Deezer reports errors as HTTP 200 plus a JSON `error` object (quota is code 4): all count as `null`. Deezer preview links carry a token that expires after about 15 minutes, so stored tracks hold the stable proxy URL `/api/preview/deezer/<trackId>`; that session-gated route fetches a fresh link and answers 302 (only to `https://*.dzcdn.net`). Deezer's terms limit use to private, non-commercial purposes: revisit before any commercial launch.
 
 ### Key types (`lib/music-provider/types.ts`)
 - `Artist.id` is the internal **uuid** (`artists.id`); `spotifyId` is an optional attribute.

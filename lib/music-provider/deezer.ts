@@ -1,7 +1,7 @@
 import type { Track } from "./types"
 import { incDeezer } from "@/lib/metrics/api-call-counter"
 import { createOutbound } from "@/lib/outbound-call"
-import { fold, foldAccents } from "./name-fold"
+import { sameArtist } from "./name-fold"
 
 const BASE = "https://api.deezer.com"
 
@@ -65,7 +65,7 @@ async function deezerGet<T>(path: string, { gateOnly = false, timeoutMs = 8000 }
 export const deezerProxyUrl = (trackId: string | number) => `/api/preview/deezer/${trackId}`
 
 /**
- * Top tracks with a 30 s preview for an artist, by name: an exact (folded) match wins, else one that differs only by accents.
+ * Top tracks with a 30 s preview for an artist, by name: an exact (folded) match wins, else one that differs only by accents or punctuation.
  * `[]` = definitive none, `null` = failure. Preview URLs are NOT stored: Deezer's
  * carry an expiring token, so each track gets the proxy URL instead.
  */
@@ -75,9 +75,7 @@ export async function searchDeezerTracksByArtist(name: string, limit = 5): Promi
   )
   if (!search.ok) return search.noData ? [] : null
   const named = (search.data.data ?? []).filter((a) => a?.name)
-  const target = fold(name)
-  const plain = foldAccents(name)
-  const artist = named.find((a) => fold(a.name) === target) ?? named.find((a) => foldAccents(a.name) === plain)
+  const artist = sameArtist(named, (a) => a.name, name).matches[0]
   if (!artist) return []
 
   const top = await deezerGet<{ data?: DeezerTrack[] }>(`/artist/${artist.id}/top?limit=${limit}`)
