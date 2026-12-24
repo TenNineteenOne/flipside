@@ -4,7 +4,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({ from: () => ({ delete: () => ({ lt: async () => ({ error: null }) }) }) }) }))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn() }))
 vi.mock("@/lib/feed-queue/nightly", () => ({ expireAndPrune: async () => ({ expired: 0, deleted: 0 }) }))
-vi.mock("@/lib/feed/artist-pictures", () => ({ backfillArtistPictures: async () => {} }))
+const pruneStaleCache = vi.fn(async (..._args: unknown[]) => {})
+vi.mock("@/lib/lastfm/cache", () => ({ pruneStaleCache: (...args: unknown[]) => pruneStaleCache(...args) }))
+const backfillArtistPictures = vi.fn(async (..._args: unknown[]) => {})
+vi.mock("@/lib/feed/artist-pictures", () => ({ backfillArtistPictures: (...args: unknown[]) => backfillArtistPictures(...args) }))
 const refreshStaleHistories = vi.fn(async (..._args: unknown[]) => 0)
 vi.mock("@/lib/history/pull", () => ({ refreshStaleHistories: (...args: unknown[]) => refreshStaleHistories(...args) }))
 
@@ -21,5 +24,13 @@ describe("GET /api/cron/recommendations", () => {
     await GET(new Request("https://flipside.test/api/cron/recommendations", { headers: { authorization: "Bearer s3cret" } }))
     expect(refreshStaleHistories).toHaveBeenCalledOnce()
     expect(refreshStaleHistories.mock.calls[0][1]).toBeGreaterThan(start)
+  })
+
+  it("prunes the Last.fm cache only after the refresh and the pictures, so it can't use up their time (#360)", async () => {
+    vi.clearAllMocks()
+    await GET(new Request("https://flipside.test/api/cron/recommendations", { headers: { authorization: "Bearer s3cret" } }))
+    const order = (f: { mock: { invocationCallOrder: number[] } }) => f.mock.invocationCallOrder[0]
+    expect(order(pruneStaleCache)).toBeGreaterThan(order(refreshStaleHistories))
+    expect(order(pruneStaleCache)).toBeGreaterThan(order(backfillArtistPictures))
   })
 })

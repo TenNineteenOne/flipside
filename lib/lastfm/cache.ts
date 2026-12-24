@@ -12,6 +12,14 @@ const NEG_TTL_MS = 12 * 60 * 60 * 1000
 // rolled-back build reads any truthy payload as a real artist.
 const NOT_FOUND = false
 
+// How long a row is kept. Past TTL_MS it is the fallback for a Last.fm outage, and a use while Last.fm is up
+// rewrites it, except `similar`, which keeps the old row when the fresh answer is empty. So a row this old has
+// not been asked for in months, or is a `similar` list Last.fm now answers with nothing.
+const KEEP_MS = 90 * 24 * 60 * 60 * 1000
+const PRUNE_BATCH = 1000
+// shortcut: at most 50 000 rows a night (a backlog drains over several); raise it if the log shows that every night.
+const PRUNE_BATCHES = 50
+
 type Kind = 'tag_top' | 'similar' | 'getInfo' | 'search'
 
 /** What each kind answers. `null` is getInfo's "not found". */
@@ -261,4 +269,34 @@ export function cached<K extends Kind>(
   inflight.set(slot, promise)
   void promise.finally(() => { if (inflight.get(slot) === promise) inflight.delete(slot) }).catch(() => {})
   return promise
+}
+
+/**
+ * The nightly delete of rows older than KEEP_MS, oldest first, in batches, starting none after `deadline`.
+ * A failure is logged, never thrown. An age limit only: it does not cap the table's size.
+ */
+export async function pruneStaleCache(supabase: ReturnType<typeof createServiceClient>, deadline: number): Promise<void> {
+  const cutoff = new Date(Date.now() - KEEP_MS).toISOString()
+  let removed = 0
+  for (let i = 0; i < PRUNE_BATCHES && Date.now() < deadline; i++) {
+    // The last row of a full batch; none means what is left fits in one delete.
+    const edge = await supabase
+      .from('lastfm_cache')
+      .select('fetched_at')
+      .lt('fetched_at', cutoff)
+      .order('fetched_at')
+      .range(PRUNE_BATCH - 1, PRUNE_BATCH - 1)
+    const last = edge.data?.[0]?.fetched_at as string | undefined
+    const rows = supabase.from('lastfm_cache').delete({ count: 'exact' })
+    const { error, count } = edge.error
+      ? { error: edge.error, count: 0 }
+      : await (last ? rows.lte('fetched_at', last) : rows.lt('fetched_at', cutoff))
+    if (error) {
+      console.error(`[lfm-cache] prune failed: ${error.message}`)
+      break
+    }
+    removed += count ?? 0
+    if (!last) break
+  }
+  console.log(`[lfm-cache] pruned ${removed} rows older than 90 days`)
 }
