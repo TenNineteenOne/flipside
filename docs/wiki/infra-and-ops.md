@@ -1,6 +1,6 @@
 ---
 title: Infra & Ops
-updated: 2026-12-22
+updated: 2026-12-24
 related: [[auth-and-session]], [[api-routes]], [[data-model]]
 ---
 
@@ -37,7 +37,8 @@ Five jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
   keeping `skip_at` permanent dismissals and seen rows whose artist the user liked, passed or
   saved (#219, so History keeps them). On a database without 0045 the RPC call fails and the job
   logs `prune skipped` and deletes no Feed rows. It also deletes `login_attempts` rows older
-  than 24 hours (which is also when a new-account bucket's 24h window ends, #218).
+  than 24 hours (which is also when a new-account bucket's 24h window ends, #218), and `lastfm_cache`
+  rows older than 90 days, 1000 at a time (#360; logs `[lfm-cache] pruned N rows`).
 - `GET /api/cron/weekly-feed`, hourly on Wednesdays 06:00 to 23:00 UTC: regenerates every onboarded user's Feed,
   an even share per run (`shareOf`) so Last.fm and iTunes see no burst. `last_generated_at` (the build stamp, `FeedQueue.claimBuild`) is stamped first,
   so nobody gets two Feeds in a week, and anyone who generated that day is skipped. If the build failed, was cut by its time budget, or a music

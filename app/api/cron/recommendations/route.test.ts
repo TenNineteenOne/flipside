@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({ from: () => ({ delete: () => ({ lt: async () => ({ error: null }) }) }) }) }))
 vi.mock("@/lib/auth", () => ({ safeAuth: vi.fn() }))
 vi.mock("@/lib/feed-queue/nightly", () => ({ expireAndPrune: async () => ({ expired: 0, deleted: 0 }) }))
+vi.mock("@/lib/lastfm/cache", () => ({ pruneStaleCache: async () => {} }))
 vi.mock("@/lib/feed/artist-pictures", () => ({ backfillArtistPictures: async () => {} }))
 const refreshStaleHistories = vi.fn(async (..._args: unknown[]) => 0)
 vi.mock("@/lib/history/pull", () => ({ refreshStaleHistories: (...args: unknown[]) => refreshStaleHistories(...args) }))

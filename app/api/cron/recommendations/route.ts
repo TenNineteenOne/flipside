@@ -3,6 +3,7 @@ import { expireAndPrune } from "@/lib/feed-queue/nightly"
 import { withCronRoute } from "@/lib/api/with-authed-route"
 import { backfillArtistPictures } from "@/lib/feed/artist-pictures"
 import { refreshStaleHistories } from "@/lib/history/pull"
+import { pruneStaleCache } from "@/lib/lastfm/cache"
 import { runClock } from "@/lib/run-clock"
 
 export const maxDuration = 300
@@ -37,11 +38,14 @@ export const GET = withCronRoute("cron", async ({ supabase }) => {
     // Don't fail the whole job — the cache cleanup already ran.
   }
 
-  // Step 4: weekly refresh of connected listening histories (#242).
+  // Step 4: Last.fm cache rows long past use (#360). Never fails the job.
+  await pruneStaleCache(supabase, clock.by(AFTER_REFRESH_MS))
+
+  // Step 5: weekly refresh of connected listening histories (#242).
   const refreshed = await refreshStaleHistories(supabase, clock.by(AFTER_REFRESH_MS))
   console.log(`[cron/recommendations] refreshed ${refreshed} listening histories`)
 
-  // Step 5: pictures for artists stored without one (#167).
+  // Step 6: pictures for artists stored without one (#167).
   await backfillArtistPictures(supabase, clock.by(AFTER_PICTURES_MS))
 
   console.log(
