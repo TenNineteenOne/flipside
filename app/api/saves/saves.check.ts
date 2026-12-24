@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import { afterEach, expect, it, vi } from "vitest"
 import { admin, call, cleanup, kit, newUser, seedRows } from "@/lib/feed-queue/check-kit"
 import { getISOWeekStart } from "@/lib/challenges/engine"
+import { FeedQueue } from "@/lib/feed-queue"
 import { POST as save } from "./route"
 
 afterEach(cleanup)
@@ -96,4 +97,16 @@ it("an rpc failure never fails the save", async () => {
   expect((await saveCard()).status).toBe(200)
   expect(await savesOf(u.id)).toHaveLength(1)
   expect(await progress()).toBe(0)
+})
+
+it("a markSeen that throws still lets the challenge credit finish before the answer", async () => {
+  const { progress, saveCard } = await saveWeek()
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const seen = vi.spyOn(FeedQueue.prototype, "markSeen").mockRejectedValue(new Error("network"))
+  try {
+    await expect(saveCard()).rejects.toThrow("network") // the route still fails, but only after the credit
+    expect(await progress()).toBe(1)
+  } finally {
+    seen.mockRestore()
+  }
 })

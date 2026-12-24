@@ -1,11 +1,14 @@
 // A local stand-in for Last.fm, stats.fm, iTunes and Deezer, for the verify stack only.
-//   node fake-services.mjs <port>
+//   node fake-services.mjs <port>   (0 = any free port; the first line printed names it)
 // iTunes and Deezer answer from real recordings (recorded/*.json, made by record.mjs). Last.fm and stats.fm
 // answer in the real response shapes from the hand-made world in world.mjs. Anything it cannot answer is
 // refused with HTTP 599 and listed at GET /__unknown, so a request outside the recorded world is never
 // quietly answered and never reaches the internet.
 //   GET  /__state              counts per service, current modes, unknown requests
-//   POST /__mode {service:mode}  itunes: ok|429|down   lastfm: ok|down   deezer: ok|down   statsfm: ok|down
+//   POST /__mode {service:mode}  itunes: ok|429|403|down   lastfm: ok|down|error200   deezer: ok|down|code4   statsfm: ok|down
+//                                delay: {service: ms} adds that much to every answer of the service ({} clears it)
+//   Failure shapes (#298): lastfm error200 = HTTP 200 with an error body (error 8); itunes 403 = IP block;
+//   deezer code4 = HTTP 200 with the quota error body, which is how Deezer says "too many requests".
 //   POST /__reset              modes back to ok, counts and the unknown and stand-in lists cleared
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
@@ -23,7 +26,7 @@ const LATENCY = { lastfm: 100, itunes: 250, deezer: 150, statsfm: 100, musicbrai
 
 const HOSTS = { "ws.audioscrobbler.com": "lastfm", "api.stats.fm": "statsfm", "itunes.apple.com": "itunes", "api.deezer.com": "deezer", "musicbrainz.org": "musicbrainz" }
 let modes, counts, unknown, standIns
-const reset = () => { modes = { itunes: "ok", lastfm: "ok", deezer: "ok", statsfm: "ok", musicbrainz: "ok" }; counts = { itunes: 0, lastfm: 0, deezer: 0, statsfm: 0, musicbrainz: 0 }; unknown = []; standIns = [] }
+const reset = () => { modes = { itunes: "ok", lastfm: "ok", deezer: "ok", statsfm: "ok", musicbrainz: "ok", delay: {} }; counts = { itunes: 0, lastfm: 0, deezer: 0, statsfm: 0, musicbrainz: 0 }; unknown = []; standIns = [] }
 reset()
 
 const json = (res, status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)) }
@@ -152,6 +155,9 @@ createServer((req, res) => {
   setTimeout(() => {
     const mode = modes[service]
     if (mode === "429") return json(res, 429, { error: "rate limited (fake)" })
+    if (mode === "403") return json(res, 403, { error: "blocked (fake)" })
+    if (mode === "error200") return json(res, 200, { error: 8, message: "Operation failed - Most likely the backend service failed. Please try again." })
+    if (mode === "code4") return json(res, 200, { error: { type: "Exception", message: "Quota limit exceeded", code: 4 } })
     if (mode === "down") return json(res, 500, { error: "service down (fake)" })
     const target = new URL(rest + url.search, "http://fake")
     if (service === "lastfm") return lastfm(target.searchParams, res)
@@ -159,5 +165,5 @@ createServer((req, res) => {
     if (service === "musicbrainz") return musicbrainz(target, res)
     if (service === "itunes") return itunesAnswer(target, res)
     return deezerAnswer(target, res)
-  }, LATENCY[service])
-}).listen(port, "127.0.0.1", () => console.log(`fake services on ${port}`))
+  }, LATENCY[service] + (modes.delay[service] ?? 0))
+}).listen(port, "127.0.0.1", function () { console.log(`fake services on ${this.address().port}`) }) // port 0: the OS picks one, and this line says which

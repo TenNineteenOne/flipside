@@ -13,7 +13,7 @@ touches the Feed queue or the saved list. Genres (`selectedGenres`) and "How fam
 shape the next build, whichever it is: Regenerate, the automatic top-up or the Wednesday Feed. Each
 reads them from the `users` row when it starts (Flux, 2026-12-21, #294; until then a genre change
 deleted the waiting cards). So cards picked under the old genres stay until they are rated or replaced,
-and the reserve is used up before a top-up runs. The slider saves only when its value differs from the
+and the reserve is used up before a top-up runs. A build the Feed starts (`createFeedGeneration.requestMore`) first waits, at most 5 s, for a save of genres, How famous? or seed artists still on its way (`settingsSaved`, #318), so a pick made just before it counts. The slider saves only when its value differs from the
 last saved one. Opening Settings saves nothing (#285): a chosen genre that a rebuilt genre tree no longer has
 is left out of the picker and its count, and leaves `selected_genres` with the next genre change.
 

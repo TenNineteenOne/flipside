@@ -25,12 +25,12 @@
 (*   ServerSignal                                                          *)
 (*   JudgeSteps     lib/client/artist-signals.ts classifyFeedbackOp,       *)
 (*                  setSignal; lib/feed/decision.ts decide                 *)
-(*   RestoreSteps   lib/client/artist-signals.ts restore, seenBefore       *)
-(*                  (the tab's `kept`), markSeen                           *)
-(*   Step, SaveStep lib/client/artist-signals.ts createOptimisticStore     *)
-(*                  (optimistic, confirmedOp), lib/keyed-serializer.ts     *)
-(*   Undo, Save     lib/client/feed-triage.ts (undoLast, notify, save;     *)
-(*                  save calls markSeen once the save has answered)        *)
+(*   RestoreSteps   lib/client/artist-signals.ts plan, restore (Held.kept,   *)
+(*                  the tab's `kept`)                                      *)
+(*   Step, SaveStep lib/client/artist-signals.ts createArtistSignals,       *)
+(*                  lib/client/optimistic-store.ts                         *)
+(*   Undo, Save     lib/hooks/use-feed-triage.ts (undoLast, judge, save;  *)
+(*                  toggleSave sets `kept` once the save has answered) *)
 (*   ChangeTo,      components/history/history-client.tsx                  *)
 (*   ReturnToFeed   (handleChangeSignal, handleUndo, hasFeedbackRow)       *)
 (*                                                                         *)
@@ -61,13 +61,16 @@ Fresh == [fb |-> "none", seen |-> FALSE, skip |-> FALSE, saved |-> FALSE]
 (***************************************************************************)
 (* TABLE: one atomic server step.                                          *)
 (***************************************************************************)
-Requests == {"postUp", "postDown", "postSkip", "delFeedback", "delDismiss",
+Requests == {"postUp", "postDown", "postSkip", "postUpClear", "postDownClear", "delFeedback", "delDismiss",
              "saveUpsert", "saveSeen", "delSave"}
 
 Apply(s, r) ==
   CASE r = "postUp"      -> [s EXCEPT !.fb = "up", !.seen = TRUE]
     [] r = "postDown"    -> [s EXCEPT !.fb = "down", !.seen = TRUE]
     [] r = "postSkip"    -> [s EXCEPT !.seen = TRUE, !.skip = TRUE]
+    \* A thumbs POST with clearDismiss (an Undo over a Dismiss): also clears skip_at, never seen (#363).
+    [] r = "postUpClear"   -> [s EXCEPT !.fb = "up", !.seen = TRUE, !.skip = FALSE]
+    [] r = "postDownClear" -> [s EXCEPT !.fb = "down", !.seen = TRUE, !.skip = FALSE]
     [] r = "delFeedback" -> [s EXCEPT !.fb = "none",
                                       !.saved = IF Variant = "deleteFeedbackDropsSave" THEN FALSE ELSE @]
     [] r = "delDismiss"  -> [s EXCEPT !.seen = FALSE,
@@ -77,6 +80,7 @@ Apply(s, r) ==
     [] r = "delSave"     -> [s EXCEPT !.saved = FALSE]
 
 Post(sig) == CASE sig = "up" -> "postUp" [] sig = "down" -> "postDown" [] sig = "skip" -> "postSkip"
+PostClear(sig) == IF sig = "up" THEN "postUpClear" ELSE IF sig = "down" THEN "postDownClear" ELSE Post(sig)
 
 (***************************************************************************)
 (* TABLE: what the pages read.                                             *)
@@ -101,13 +105,13 @@ RestoreSteps(cur, prev, kept) ==
   ELSE IF prev = "U" THEN (IF cur = "skip" THEN <<"delDismiss">>
                            ELSE IF kept \/ Variant = "undoLeavesSeen" THEN <<"delFeedback">>
                            ELSE <<"delFeedback", "delDismiss">>)
-  ELSE IF cur = "skip" THEN <<"delDismiss", Post(prev)>>
+  ELSE IF cur = "skip" THEN <<PostClear(prev)>>   \* over a Dismiss: one POST that also clears skip_at (artist-signals.ts `plan`; F12 decided 2026-12-23, #363)
+  \* Over-approximation (F10): the code sends nothing when the row on record equals the one before the last Like (`rowBefore`); the model does not track it.
   ELSE IF prev = "skip" /\ cur # "U" THEN <<"delFeedback">>
   ELSE <<Post(prev)>>
-\* The second request of skip -> thumbs, and of thumbs -> no verdict, is
-\* best-effort: its failure is swallowed.
+\* The second request of thumbs -> no verdict is best-effort: its failure is swallowed.
 RestoreSoft(cur, prev, kept) ==
-  cur # prev /\ (IF prev = "U" THEN Len(RestoreSteps(cur, prev, kept)) = 2 ELSE cur = "skip")
+  cur # prev /\ prev = "U" /\ Len(RestoreSteps(cur, prev, kept)) = 2
 
 \* History's "Return to feed": first request, by the label the row shows.
 RtfFirst(shown) == IF shown \in {"up", "down"} THEN "delFeedback" ELSE "delDismiss"
@@ -296,7 +300,7 @@ RequestFails(t) == Step(t, "fail")
 
 \* The same for the save queue. POST /api/saves is two statements: the saves
 \* upsert, then a seen_at stamp whose failure is only logged. A save that
-\* answered OK marks the card `kept` (feed-triage.ts save -> markSeen).
+\* answered OK marks the card `kept` (artist-signals.ts toggleSave).
 SaveStep(t, outcome) ==
   LET tb == tab[t]
       o == Head(tb.sq)

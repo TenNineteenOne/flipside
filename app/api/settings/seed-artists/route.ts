@@ -2,14 +2,8 @@ import { apiError, dbError } from "@/lib/errors"
 import { createServiceClient } from "@/lib/supabase/server"
 import { isValidArtistId } from "@/lib/spotify-ids"
 import { validateSeedArtists } from "@/lib/seed-artist-validation"
-import { withAuthedRoute, withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
+import { withAuthedCsrfRoute } from "@/lib/api/with-authed-route"
 import { MAX_SEED_ARTISTS, SeedPicks } from "@/lib/seed-picks"
-
-export const GET = withAuthedRoute(async ({ userId }) => {
-  const { data, error } = await new SeedPicks(createServiceClient(), userId).list()
-  if (error) return dbError(error, "settings/seed-artists/list")
-  return Response.json({ artists: data })
-})
 
 // POST keeps body-parsing local (not withAuthedJsonRoute) so the invalid-body
 // error message stays "Invalid JSON body", matching this route's prior

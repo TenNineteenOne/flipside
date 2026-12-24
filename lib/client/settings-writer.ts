@@ -33,6 +33,19 @@ export interface SettingsWriter {
   flushNow(): void
 }
 
+/** The settings a Feed build reads (genres, How famous?, seed artists). Not the platform, the Thursday switch or a username. */
+const forBuild = (key: string) => key === "selectedGenres" || key === "fameLevel" || key.startsWith(SEED_KEY)
+/** Saves of `forBuild` settings on their way to the server, from every writer on the page. */
+const inFlight = new Set<Promise<unknown>>()
+function track<T>(key: string, save: Promise<T>): Promise<T> {
+  if (!forBuild(key)) return save
+  const done = save.then(() => {}, () => {}).finally(() => inFlight.delete(done))
+  inFlight.add(done)
+  return save
+}
+/** Resolves once every build-setting save set so far (sent, queued or waiting out its debounce) has finished (either way); null when none is on its way, so a caller with nothing to wait for stays synchronous. A Feed build that follows a genre pick waits on it (#318). */
+export const settingsSaved = (): Promise<unknown> | null => (inFlight.size ? Promise.all([...inFlight]) : null)
+
 /** `direct`: the save was already sent (the page is closing); the queue waits for its outcome instead of sending it again. */
 type Gate = { send: boolean; keepalive: boolean; direct?: Promise<unknown> }
 
@@ -59,11 +72,12 @@ export function createSettingsWriter(initial: Iterable<[string, unknown]> = []):
         ? new Promise<Gate>((open) => waiting.set(key, { open, send, timer: setTimeout(() => release(key, true), debounceMs) }))
         : { send: true, keepalive: false }
       let error: unknown
-      const ok = await store.optimistic(key, value, async () => {
+      // Tracked whole: a save queued behind one of its key, or waiting out its debounce, counts too; a replaced one ends at once.
+      const ok = await track(key, store.optimistic(key, value, async () => {
         const g = await gate
         if (!g.send) return REPLACED // replaced while waiting: nothing sent, nothing confirmed or rolled back
         await (g.direct ?? send(g.keepalive)).catch((e: unknown) => { error = e; throw e })
-      })
+      }))
       return ok === REPLACED ? undefined : { ok, newest: latest.get(key) === id, ...(ok ? {} : { error }) }
     },
     flushNow() {

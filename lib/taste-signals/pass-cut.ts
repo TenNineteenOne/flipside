@@ -9,6 +9,7 @@ import { lastfm } from "@/lib/lastfm"
 import { withinBudget } from "@/lib/within-budget"
 import { FeedQueue } from "@/lib/feed-queue"
 import type { PreloadedRows } from "./gate"
+import { isPassed } from "./start"
 
 /** Artist name → the share of its score to take off, 0 to 0.65. */
 export type PassCut = (name: string) => number
@@ -19,6 +20,8 @@ const FADE_DAYS = 90
 /** Newest passes, and likes and saves together, looked up: bounds the Last.fm calls. */
 const MAX_PASSED = 20
 const MAX_LIKED = 10
+/** Newest likes and saves whose names are read, so a few that name a passed artist can be dropped without a second read. */
+const LIKED_READ = 3 * MAX_LIKED
 /** Lists that take longer are left out of this build. */
 const LOOKUP_BUDGET_MS = 1500
 /** Cut for resembling 0, 1, 2, and 3 or more passed artists. */
@@ -43,6 +46,8 @@ export async function loadPassCut(
   userId: string,
   rows: Pick<PreloadedRows, "thumbsDown" | "thumbsUp" | "saved">,
   now: Date = new Date(),
+  /** Name keys of every passed artist (`Start.passed`), for T17. Those looked up below count too. */
+  startPassed: PromiseLike<ReadonlySet<string>> = Promise.resolve(new Set<string>()),
 ): Promise<PassCut> {
   try {
     const passes = (await rows.thumbsDown)?.data ?? []
@@ -67,12 +72,16 @@ export async function loadPassCut(
     const passed = passes.map((r) => r.artist_id).filter((id) => ageDays(id) <= FADE_DAYS).sort(newestFirst).slice(0, MAX_PASSED)
     if (passed.length === 0) return () => 0
     // A saved artist passed on later is a pass, not a like (as in the start): it must not halve its own cut.
-    const liked = [...new Set([...likes, ...saves].map((r) => r.artist_id))].filter((id) => !passedAny.has(id)).sort(newestFirst).slice(0, MAX_LIKED)
+    const likedAny = [...new Set([...likes, ...saves].map((r) => r.artist_id))].filter((id) => !passedAny.has(id)).sort(newestFirst)
 
-    const { data: artists, error } = await supabase.from("artists").select("id, name").in("id", [...passed, ...liked])
+    // shortcut: past LIKED_READ newest likes nothing is read, so if most of them name a passed artist fewer than 10 are looked up; read on if that shows up.
+    const { data: artists, error } = await supabase.from("artists").select("id, name").in("id", [...passed, ...likedAny.slice(0, LIKED_READ)])
     if (error) throw new Error(error.message)
-    const names = new Map((artists ?? []).map((a) => [a.id as string, a.name as string]))
-    await lastfm.prefetch("similar", [...names.values()])
+    const names = new Map((artists ?? []).filter((a) => a.name).map((a) => [a.id as string, a.name as string]))
+    // By name too, as in the start (T17, #313): another spelling of a passed artist, or a credit one leads, is no like.
+    const passedKeys = new Set([...(await startPassed), ...passed.flatMap((id) => (names.has(id) ? [artistNameKey(names.get(id)!)] : []))])
+    const liked = likedAny.filter((id) => names.has(id) && !isPassed(passedKeys, names.get(id)!)).slice(0, MAX_LIKED)
+    await lastfm.prefetch("similar", [...passed, ...liked].flatMap((id) => names.get(id) ?? []))
     const similarKeys = async (id: string) => {
       const name = names.get(id)
       // A failed list is left out like a slow one, instead of failing the whole cut (#349).

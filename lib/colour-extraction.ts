@@ -109,7 +109,6 @@ function lightenToContrast(hex: string): string {
  */
 const ALLOWED_IMAGE_HOSTS = new Set([
   "i.scdn.co",
-  "mosaic.scdn.co",
   "is1-ssl.mzstatic.com",
   "is2-ssl.mzstatic.com",
   "is3-ssl.mzstatic.com",

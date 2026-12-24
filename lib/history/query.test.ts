@@ -20,12 +20,21 @@ function makeSupabase(opts: {
 }) {
   const feedback = opts.feedback ?? []
   const saves = opts.saves ?? []
+  const selects: string[] = []
 
   return {
+    /** What each recommendation_cache read selected. */
+    selects,
     from(table: string) {
       if (table === "recommendation_cache") {
+        // JSON-path columns (`alias:artist_data->key`) read as PostgREST does: a missing key is null.
+        const project = (cols: string) => (r: CacheRow) => ({
+          ...r,
+          ...Object.fromEntries([...cols.matchAll(/(\w+):artist_data->(\w+)/g)].map(([, alias, key]) => [alias, r.artist_data[key] ?? null])),
+        })
         return {
-          select() {
+          select(cols: string) {
+            selects.push(cols)
             return {
               eq(_col: string, userId: string) {
                 return {
@@ -38,6 +47,7 @@ function makeSupabase(opts: {
                               .filter((r) => r.user_id === userId && r.seen_at != null)
                               .sort((a, b) => (a.seen_at < b.seen_at ? 1 : -1))
                               .slice(from, to + 1)
+                              .map(project(cols))
                             return { data: rows, error: null }
                           },
                         }
@@ -111,7 +121,7 @@ function row(over: Partial<CacheRow>): CacheRow {
     artist_id: "artist-1",
     artist_data: { id: "artist-1", name: "Radiohead" },
     score: 0.5,
-    why: { sourceArtists: [], genres: [], friendBoost: [] },
+    why: { sourceArtists: [], genres: [] },
     seen_at: "2026-01-01T00:00:00.000Z",
     skip_at: null,
     user_id: "user-1",
@@ -235,7 +245,11 @@ describe("getHistoryPage — artist_data payload", () => {
         },
       }),
     ]
-    const { history } = await getHistoryPage(makeSupabase({ cache }), "user-1", { offset: 0, limit: 5 })
+    const supabase = makeSupabase({ cache })
+    const { history } = await getHistoryPage(supabase, "user-1", { offset: 0, limit: 5 })
+    // The baked previews never leave the database: only the keys History shows are read.
+    expect(supabase.selects).toHaveLength(1)
+    expect(supabase.selects[0]).not.toMatch(/artist_data(,|$)/)
     expect(history[0].artist_data).toEqual({
       id: "artist-1",
       name: "Radiohead",

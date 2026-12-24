@@ -62,9 +62,9 @@ failure is a finding to report; do not edit the migration.
 
 **Last.fm.** There is no `LASTFM_API_KEY` on this machine, so the engine cannot generate a feed,
 Last.fm sync cannot run, and onboarding search only finds artists already in the `artists` table.
-`fv launch` passes `LASTFM_API_KEY` (also `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`) through
+`fv launch` passes `LASTFM_API_KEY` (also `SPOTIFY_CLIENT_ID`) through
 if they are exported in the shell that runs it. Never fake Last.fm inside the app. Journeys that
-only need existing rows use `fv seed` (below). iTunes is keyless and is called for real.
+only need existing rows use `fv seed` (below), which takes its previews from the fake iTunes (needs a `FV_FAKES=1` stack).
 Without a key, `POST /api/recommendations/generate` answers 503; `Run.problems()` leaves out that one
 console line, and only while the running app has no key. Every other failure still counts, including Regenerate's
 `?replace=true` 503.
@@ -86,6 +86,7 @@ is not empty. The app gets `LASTFM_API_KEY=fixture-key` (a made-up string the fa
 | artwork hosts (`*.mzstatic.com`, `*.dzcdn.net`) | a blank 1x1 PNG |
 
 Control door: `POST /__mode {"itunes":"429"}` (also `lastfm`/`deezer`/`statsfm`: `down`; `"tag:bebop":"JZ"` makes that Last.fm tag list a cluster of the world), `POST /__reset`.
+Failure shapes (#298): `itunes: "403"` (IP block), `lastfm: "error200"` (HTTP 200 carrying Last.fm error 8), `deezer: "code4"` (HTTP 200 carrying the quota error), and `{"delay":{"lastfm":3000}}` (adds that many ms to every answer of a service; `{}` clears it). `fakes/failure-shapes.test.ts` (part of `npm run check`'s unit tests) starts the fake and shows the app's adapters turn each shape into an honest failure and open their breaker, with no journey needed. The Last.fm ceiling in `promise-first-feed` and the iTunes-down top-up decision stay open on #298.
 In the browser `P` (in `journeys_promises.py`) serves a local clip for audio hosts and a blank image for
 artwork, and refuses everything else. Edit `world.mjs` or the fake, then restart only the fake; a new
 `preload.mjs` needs a relaunch. Re-run `record.mjs` after adding artists to the world.
@@ -207,7 +208,7 @@ every failed attempt too. `.next/` stays (see "Cost" above).
 | `scripts/journeys.py` | `python3 journeys.py list \| <name>... \| all` | scripted journeys with DB checks |
 | `scripts/feed_shots.py` | `python3 feed_shots.py take`, then `compare <commit> <commit>` | screenshots and timings of the Feed on two commits, outside the repo |
 | `scripts/fvdrive.py` | `from fvdrive import Run, PHONE, DESKTOP` | Playwright helper (see its docstring) |
-| `scripts/seed.cjs` | via `fv seed <username> [feed\|history\|saved\|all]` | seeds a user's queue, history, saves; real iTunes previews, cached |
+| `scripts/seed.cjs` | via `fv seed <username> [feed\|history\|saved\|all]` | seeds a user's queue, history, saves; previews from the fake iTunes (always asked; itunes-cache.json is output only) |
 | `scripts/pg.cjs` | via `fv sql -c "..."` / `fv sql -f file.sql` | SQL client (there is no psql) |
 | `scripts/bootstrap.sql` | applied by launch | Supabase stand-ins: roles, `auth.uid()`, default grants |
 | `scripts/rest-proxy.mjs`, `scripts/tls-proxy.mjs` | started by launch | the `/rest/v1` and HTTPS proxies |

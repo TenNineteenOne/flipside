@@ -13,9 +13,9 @@ auto-deploys `main`).
 ## `next.config.ts`
 - **CSP** (static, no nonce): locks `frame-ancestors`, `form-action`, `base-uri`,
   `object-src`; allows `'unsafe-inline'` for scripts/styles (App Router hydration +
-  framer-motion); `'unsafe-eval'` dev-only.
-- **Image `remotePatterns`**: `i.scdn.co`, `mosaic.scdn.co`, `*.mzstatic.com`.
-- **`optimizePackageImports`**: `lucide-react`, `framer-motion`, `sonner`.
+  React inline style attributes); `'unsafe-eval'` dev-only.
+- **Image `remotePatterns`**: `i.scdn.co`, `*.mzstatic.com`.
+- **`optimizePackageImports`**: `lucide-react`, `sonner`.
 - **Security headers** everywhere: `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY`, strict `Referrer-Policy`, HSTS (prod).
 
@@ -68,7 +68,7 @@ card's older copy; Saved and artist search read it directly.
 
 ## Color extraction — `lib/colour-extraction.ts`
 Server-only. Fetches artist image from an allowlisted CDN set (`i.scdn.co`,
-`mosaic.scdn.co`, `is[1-5]-ssl.mzstatic.com`), 8s fetch timeout, 5MB cap, `node-vibrant`
+`is[1-5]-ssl.mzstatic.com`), 8s fetch timeout, 5MB cap, `node-vibrant`
 (5s parse timeout). Enforces WCAG AA contrast vs black (lightens in HSL until ≥4.5:1 or
 falls back to `NO_COLOUR`, `#8b5cf6`, in `lib/color-utils.ts`). Runs in `after()` during generation, through
 `fillArtistColours` in `lib/feed/artist-pictures.ts` (the one writer of `artists.image_url` and `artists.artist_color`);

@@ -138,7 +138,9 @@ far pool (step 10; always on).
    lead artist (`leadArtistName`, #290; a one-word lead before "&" / "," is not read as a
    credit, so "Earth, Wind & Fire" survives). One rule differs by pool (#313, T16): a joint
    credit led by a starting artist passes among similar artists only. A pick is known by its name
-   key (other spelling, joint credit) in every pool. Cards already queued are not re-checked.
+   key (other spelling, joint credit) in every pool. A favourite left out because a passed artist leads it
+   ("Pa Ss, Guest" for a passed "Pa Ss") is hidden as passed under any spelling, also at few plays (#313, T18).
+   Cards already queued are not re-checked.
    Exclusions start loading before the seed gather: every exclusion read (listened,
    thumbs-down, cooldown seen/skipped, thumbs-up, saves) runs once per build
    (`readTasteSignals`) and is shared by every soften run; the gather reuses the same
@@ -156,7 +158,8 @@ far pool (step 10; always on).
    day 90, then not at all; its date is `recommendation_cache.seen_at` (`feedback.created_at` keeps the
    first verdict's date, so it is only used when there is no such row). The cut is halved for an artist also similar to a liked or saved one (#313, T2; a save is dated by
    `seen_at` like a like, else by its own `created_at`; an artist both liked and saved takes the newer
-   date; a saved artist passed on later is a pass). Only the 20 newest
+   date; a saved artist passed on later is a pass, and so is a liked or saved one that is another spelling of a
+   passed artist or a credit one leads, T17: names of the 30 newest likes and saves are read, passed ones known from the start). Only the 20 newest
    passes and the 10 newest likes and saves together are looked up, through the 7-day `lastfm_cache`; without passes nothing is
    read. The lookups start after the similarity hops; a list slower than 1.5 s is left out of that build. Undoing a pass takes effect in the next build;
    queued cards keep their score. Dismiss (`skip`) has no such effect.
@@ -202,7 +205,7 @@ far pool (step 10; always on).
     `confirm-previews.ts`) — the first 5 artists (one round of the 5-wide iTunes gate), returning as soon as
     **3** are playable. Lookups still running are picked up by Tier 2 (confirms are memoised per
     build). Each: rehydrated cache → **iTunes**
-    `search?entity=song` (iTunes only; the Spotify fallback was removed 2026-11-23). Artists with no
+    `search?entity=song` (Deezer when iTunes has nothing; no Spotify, removed 2026-11-23). Artists with no
     playable preview are **dropped**. Every live outcome is collected for persistence.
 13. **Write Tier 1** (`QueueWriter.write`, `lib/feed-queue/writer.ts`) — write ≤5 rows to `recommendation_cache` (re-checks
     cooldown fresh from the DB as a safety net; a failed read writes nothing). New artists:
@@ -282,7 +285,7 @@ between the set-aside and its settle would leave the old queue set aside with no
 
 Outside this folder: Last.fm calls go through `lib/lastfm` (one adapter), name → uuid
 through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
-`mergeEnrichment`), previews through `lib/music-provider/{itunes,spotify}.ts`. See
+`mergeEnrichment`), previews through `lib/music-provider/{itunes,deezer}.ts`. See
 [[music-providers]].
 
 ## Important truths
@@ -292,12 +295,9 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
   the top-2 listened anchors. It is the "outside your usual" half of the batch.
 - **Last.fm is the graph engine.** Similarity, tags, getInfo and search all go through the
   one adapter `lib/lastfm` ([[music-providers]]).
-- **Genres + popularity come from Last.fm enrichment**, because Spotify's search response
-  returns empty genres / zero popularity (and as of Feb 2026 Spotify *removed* popularity
-  and deprecated genres — [[spotify-dependency]]). The getInfo lookup (`lastfmResolve`)
-  already carries both, so there is no separate enrichment call; scoring depends on it.
-- **iTunes is the primary preview source.** The Spotify top-tracks fallback may already be
-  dead for client-credentials (Feb 2026 removal) — verify in logs.
+- **Genres + popularity come from Last.fm.** The getInfo lookup (`lastfmResolve`) carries both,
+  so there is no separate enrichment call; scoring depends on it ([[spotify-dependency]]).
+- **iTunes is the primary preview source**, Deezer the fallback ([[music-providers]]). There is no Spotify preview.
 - **Preview cache tri-state** (`artist_tracks_cache`, owned by `PreviewStore`): no row =
   unknown; `[]` = confirmed-empty negative (honored 24h by confirm reads); `[..]` =
   playable (no TTL: nothing refreshes a stored playable row. The tracks route could, but no
@@ -316,6 +316,9 @@ through `lib/artist-identity` (with `lastfm-lookup.ts` = `lastfmResolve`,
   (Last.fm 160 ms, iTunes 600 ms, 30 ms per DB query), and prints live calls / DB round trips / tier-1 wall-clock per scenario. Most
   remaining DB round trips on a cold build are the doorway's per-miss by-name SELECT +
   INSERT; batching them needs a unique index on name-only `artists` rows (D2, #168).
+  The same file's "request guard" test always runs (npm run check): one cold build on a virtual clock, with ceilings on
+  request counts per outside service and on when each kind first starts (hide-list reads before Last.fm, far pool not awaited), so a
+  change that adds a call or a serial await fails. Lower a ceiling when a build gets cheaper on purpose.
 
 - `FIRST_BATCH_TARGET = 5` and `FIRST_BATCH_ENOUGH = 3` are hardcoded; not per-user settable.
 - **Last.fm outage:** expired `lastfm_cache` rows are used while its calls fail. If even the curated

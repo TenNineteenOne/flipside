@@ -178,9 +178,10 @@ describe("the 60-card cap on a normal build", () => {
     expect(await feedKeys(u)).toEqual(["quiet"])
   })
 
-  it("a second build inside 30 seconds is stopped by the cooldown", async () => {
+  it("a second build right after a failed one runs: the cooldown is given back (#256); after a good one it is kept (claimBuild check)", async () => {
     const u = await newUser()
     const first = await call(generate, "POST", "/api/recommendations/generate")
+    await kit.runBackground() // the cooldown comes back once the failed build's background part ended
     const second = await call(generate, "POST", "/api/recommendations/generate")
     rec("cap: cooldown", { first, second, lastGeneratedAt: await lastGenerated(u) })
   })

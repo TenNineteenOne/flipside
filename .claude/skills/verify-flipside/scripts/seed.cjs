@@ -8,9 +8,10 @@
 // plus its topTracks (`artistData` below; seed.test.ts checks it against ArtistIdentity's), and why.{sourceArtists,genres};
 // feedback / seen_at / skip_at mirror rpc_record_feedback_v2 (migration 0036).
 //
-// Previews and artwork are real: fetched once from the keyless iTunes Search API and cached in
-// ~/.cache/flipside-verify/itunes-cache.json. An artist iTunes cannot answer for is seeded without
-// tracks and reported; the Feed drops cards without a playable preview, exactly as in production.
+// Previews and artwork come from the fake iTunes (FV_FAKE_URL; the real answers recorded in fakes/recorded/itunes.json
+// by fakes/record.mjs, which records every name below) and are written to ~/.cache/flipside-verify/itunes-cache.json for the journeys to read. An older entry there is never used as an answer, so every machine seeds the same.
+// An artist the fake cannot answer for is seeded without tracks and reported; the Feed drops cards without a
+// playable preview, exactly as in production. Nothing here reaches the internet.
 const crypto = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
@@ -36,10 +37,12 @@ const HISTORY_FILLER = 55 // seen-only rows named "Verify Filler NN", older than
 const SAVED = ["Low", "Radiohead", "Slowdive"] // Radiohead + Slowdive are also unrated Feed cards
 
 async function itunes(name, cache) {
-  if (cache[name]) return cache[name]
+  const fake = process.env.FV_FAKE_URL
+  if (!fake) throw new Error("FV_FAKE_URL is not set: seed answers previews from the fake iTunes (fv seed sets it)")
   try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=song&attribute=artistTerm&limit=5`
+    const url = `${fake}/host/itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=song&attribute=artistTerm&limit=5`
     const res = await fetch(url, { signal: AbortSignal.timeout(10000) })
+    if (!res.ok) throw new Error(`fake iTunes answered ${res.status}`)
     const json = await res.json()
     const tracks = (json.results || [])
       .filter((t) => t.previewUrl && (t.artistName || "").toLowerCase() === name.toLowerCase())
@@ -93,7 +96,7 @@ async function main() {
       await db.query(
         `insert into recommendation_cache (user_id, artist_id, artist_data, score, why, source, seen_at, skip_at, expires_at)
          values ($1, $2, $3, $4, $5, 'verify-seed', $6, $7, now() + interval '7 days')`,
-        [userId, a.id, JSON.stringify(a), score, JSON.stringify({ sourceArtists: ["Verify Seed"], genres: a.genres, friendBoost: [] }), seenAt, skipAt])
+        [userId, a.id, JSON.stringify(a), score, JSON.stringify({ sourceArtists: ["Verify Seed"], genres: a.genres }), seenAt, skipAt])
     }
     const report = []
 
@@ -141,4 +144,4 @@ async function main() {
   }
 }
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1) })
-module.exports = { artistData }
+module.exports = { artistData, withPreviews: [...FEED.map((f) => f[0]), ...HISTORY.map((h) => h[0])] }

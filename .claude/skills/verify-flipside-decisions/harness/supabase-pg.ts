@@ -57,7 +57,8 @@ class Query implements PromiseLike<Result> {
     if (this.op === "select") {
       // An embed, like `artists(name)` in the listened read, is left out: that read never finds a row here, because no
       // scenario stores listened artists. One that does needs the join built, or its name match goes unchecked.
-      this.cols = cols.replace(/,\s*\w+\([^)]*\)/g, "")
+      // `alias:col->key` (a JSON key, as PostgREST reads it) becomes `col->'key' as alias`.
+      this.cols = cols.replace(/,\s*\w+\([^)]*\)/g, "").replace(/(\w+):(\w+)->(\w+)/g, "$2->'$3' as \"$1\"")
       this.head = !!opts?.head
     } else this.returning = true
     return this
@@ -74,6 +75,7 @@ class Query implements PromiseLike<Result> {
   eq(c: string, v: unknown) { this.where.push(`${c} = ${this.p(v)}`); return this }
   gt(c: string, v: unknown) { this.where.push(`${c} > ${this.p(v)}`); return this }
   gte(c: string, v: unknown) { this.where.push(`${c} >= ${this.p(v)}`); return this }
+  lte(c: string, v: unknown) { this.where.push(`${c} <= ${this.p(v)}`); return this }
   lt(c: string, v: unknown) { this.where.push(`${c} < ${this.p(v)}`); return this }
   is(c: string, v: null) {
     if (v !== null) throw new Error("is() supports null only")
@@ -86,6 +88,12 @@ class Query implements PromiseLike<Result> {
     return this
   }
   in(c: string, vs: unknown[]) { this.where.push(`${c}::text = any(${this.p(vs.map(String))}::text[])`); return this }
+  /** `.filter(col, "in", '(a,"b c")')`: the list form lib/supabase/list-read.ts sends. */
+  filter(c: string, op: "in", list: string) {
+    if (op !== "in") throw new Error("filter() supports `in` only")
+    const vs = [...list.slice(1, -1).matchAll(/"((?:[^"\\]|\\.)*)"|([^,]+)/g)].map((m) => (m[1] ?? m[2]).replace(/\\(.)/g, "$1"))
+    return this.in(c, vs)
+  }
   order(c: string, o?: { ascending?: boolean }) { this.tail += ` order by ${c} ${o?.ascending === false ? "desc" : "asc"}`; return this }
   limit(n: number) { this.tail += ` limit ${n}`; return this }
   range(a: number, b: number) { this.tail += ` limit ${b - a + 1} offset ${a}`; return this }

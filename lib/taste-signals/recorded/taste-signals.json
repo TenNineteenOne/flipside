@@ -74,7 +74,6 @@
    "undone like": "multi_source",
    "undone pass": "multi_source"
   },
-  "softened": null,
   "waiting": "c:-1d e:+30d s:- k:- sc:1.000 src:check why:src/ ad:30/indie/t1"
  },
  "edges: softened": {
@@ -92,10 +91,6 @@
   "shown": {
    "p six": "soften_play_threshold",
    "p ten": "soften_play_threshold"
-  },
-  "softened": {
-   "coldStart": false,
-   "playThreshold": true
   }
  },
  "elsewhere: T11 challenge": {
@@ -349,8 +344,7 @@
   "shown": {
    "fav guest & fav one": "multi_source_secondary",
    "old guest & old one": "multi_source_secondary"
-  },
-  "softened": null
+  }
  },
  "hidden: background: picked, liked, passed": {
   "hidden": [
@@ -378,8 +372,7 @@
    "liked guest & liked one": "multi_source_secondary",
    "passed guest & passed one": "multi_source_secondary",
    "picked guest & picked one": "multi_source_secondary"
-  },
-  "softened": null
+  }
  },
  "hidden: background: played, played by name, met": {
   "hidden": [
@@ -402,8 +395,7 @@
    "met two": "multi_source_secondary",
    "named guest & named one": "multi_source_secondary",
    "played guest & played one": "multi_source_secondary"
-  },
-  "softened": null
+  }
  },
  "hidden: background: saved, dismissed, starting": {
   "hidden": [
@@ -431,8 +423,7 @@
    "start guest & start one": "multi_source_secondary",
    "start one & start guest": "multi_source_secondary",
    "start one!": "multi_source_secondary"
-  },
-  "softened": null
+  }
  },
  "hidden: far: favourite, old favourite": {
   "hidden": [
@@ -450,8 +441,7 @@
   "shown": {
    "fav guest & fav one": "far_pool",
    "old guest & old one": "far_pool"
-  },
-  "softened": null
+  }
  },
  "hidden: far: picked, liked, passed": {
   "hidden": [
@@ -474,8 +464,7 @@
    "liked guest & liked one": "far_pool",
    "passed guest & passed one": "far_pool",
    "picked guest & picked one": "far_pool"
-  },
-  "softened": null
+  }
  },
  "hidden: far: played, played by name, met": {
   "hidden": [
@@ -498,8 +487,7 @@
    "met two": "far_pool",
    "named guest & named one": "far_pool",
    "played guest & played one": "far_pool"
-  },
-  "softened": null
+  }
  },
  "hidden: far: saved, dismissed, starting": {
   "hidden": [
@@ -522,8 +510,7 @@
    "saved guest & saved one": "far_pool",
    "start guest & start one": "far_pool",
    "start one!": "far_pool"
-  },
-  "softened": null
+  }
  },
  "hidden: neighbouring: favourite, old favourite": {
   "hidden": [
@@ -541,8 +528,7 @@
   "shown": {
    "fav guest & fav one": "adjacent_bleed",
    "old guest & old one": "adjacent_bleed"
-  },
-  "softened": null
+  }
  },
  "hidden: neighbouring: picked, liked, passed": {
   "hidden": [
@@ -565,8 +551,7 @@
    "liked guest & liked one": "adjacent_bleed",
    "passed guest & passed one": "adjacent_bleed",
    "picked guest & picked one": "adjacent_bleed"
-  },
-  "softened": null
+  }
  },
  "hidden: neighbouring: played, played by name, met": {
   "hidden": [
@@ -589,8 +574,7 @@
    "met two": "adjacent_bleed",
    "named guest & named one": "adjacent_bleed",
    "played guest & played one": "adjacent_bleed"
-  },
-  "softened": null
+  }
  },
  "hidden: neighbouring: saved, dismissed, starting": {
   "hidden": [
@@ -613,8 +597,7 @@
    "saved guest & saved one": "adjacent_bleed",
    "start guest & start one": "adjacent_bleed",
    "start one!": "adjacent_bleed"
-  },
-  "softened": null
+  }
  },
  "hidden: similar: favourite, old favourite": {
   "hidden": [
@@ -637,8 +620,7 @@
   "shown": {
    "fav guest & fav one": "multi_source",
    "old guest & old one": "multi_source"
-  },
-  "softened": null
+  }
  },
  "hidden: similar: picked, liked, passed": {
   "hidden": [
@@ -666,8 +648,7 @@
    "liked guest & liked one": "multi_source",
    "passed guest & passed one": "multi_source",
    "picked guest & picked one": "multi_source"
-  },
-  "softened": null
+  }
  },
  "hidden: similar: played, played by name, met": {
   "hidden": [
@@ -690,8 +671,7 @@
    "met two": "multi_source",
    "named guest & named one": "multi_source",
    "played guest & played one": "multi_source"
-  },
-  "softened": null
+  }
  },
  "hidden: similar: saved, dismissed, starting": {
   "hidden": [
@@ -719,8 +699,7 @@
    "start guest & start one": "multi_source",
    "start one & start guest": "multi_source",
    "start one!": "multi_source"
-  },
-  "softened": null
+  }
  },
  "pass cut: far picks": {
   "far near": 0.2182,
@@ -797,10 +776,6 @@
     "seed_artists": 1,
     "total": 16,
     "users": 1
-   },
-   "softened": {
-    "coldStart": true,
-    "playThreshold": true
    }
   },
   "normal": {
@@ -822,8 +797,7 @@
     "seed_artists": 1,
     "total": 14,
     "users": 1
-   },
-   "softened": null
+   }
   },
   "softened": {
    "cards": [
@@ -840,10 +814,6 @@
     "seed_artists": 1,
     "total": 15,
     "users": 1
-   },
-   "softened": {
-    "coldStart": false,
-    "playThreshold": true
    }
   }
  },
@@ -878,8 +848,7 @@
   "shown": {
    "fresh": "cold_start_secondary",
    "p five": "cold_start_secondary"
-  },
-  "softened": null
+  }
  },
  "rerun: cold start: far": {
   "hidden": [
@@ -906,8 +875,7 @@
   "shown": {
    "fresh": "far_pool",
    "p five": "far_pool"
-  },
-  "softened": null
+  }
  },
  "rerun: cold start: similar": {
   "hidden": [
@@ -940,8 +908,7 @@
   "shown": {
    "fresh": "cold_start",
    "p five": "cold_start"
-  },
-  "softened": null
+  }
  },
  "rerun: cold-start rerun: background": {
   "hidden": [
@@ -979,10 +946,6 @@
    "p five": "soften_cold_start_secondary",
    "p six": "soften_cold_start_secondary",
    "p ten": "soften_cold_start_secondary"
-  },
-  "softened": {
-   "coldStart": true,
-   "playThreshold": true
   }
  },
  "rerun: cold-start rerun: far": {
@@ -1014,10 +977,6 @@
    "p five": "far_pool",
    "p six": "far_pool",
    "p ten": "far_pool"
-  },
-  "softened": {
-   "coldStart": true,
-   "playThreshold": true
   }
  },
  "rerun: cold-start rerun: similar": {
@@ -1056,10 +1015,6 @@
    "p five": "soften_cold_start",
    "p six": "soften_cold_start",
    "p ten": "soften_cold_start"
-  },
-  "softened": {
-   "coldStart": true,
-   "playThreshold": true
   }
  },
  "rerun: softened: background": {
@@ -1088,10 +1043,6 @@
    "p five": "soften_play_threshold_secondary",
    "p six": "soften_play_threshold_secondary",
    "p ten": "soften_play_threshold_secondary"
-  },
-  "softened": {
-   "coldStart": false,
-   "playThreshold": true
   }
  },
  "rerun: softened: far": {
@@ -1118,10 +1069,6 @@
    "p five": "far_pool",
    "p six": "far_pool",
    "p ten": "far_pool"
-  },
-  "softened": {
-   "coldStart": false,
-   "playThreshold": true
   }
  },
  "rerun: softened: neighbouring": {
@@ -1148,10 +1095,6 @@
    "p five": "adjacent_bleed",
    "p six": "adjacent_bleed",
    "p ten": "adjacent_bleed"
-  },
-  "softened": {
-   "coldStart": false,
-   "playThreshold": true
   }
  },
  "rerun: softened: similar": {
@@ -1178,10 +1121,6 @@
   "shown": {
    "p six": "soften_play_threshold",
    "p ten": "soften_play_threshold"
-  },
-  "softened": {
-   "coldStart": false,
-   "playThreshold": true
   }
  },
  "starts: 10 places, history but no chosen genre": {
@@ -1371,11 +1310,7 @@
     "Moor Mother",
     "William Basinski",
     "Deathspell Omega"
-   ],
-   "filters": {
-    "coldStart": true,
-    "playThreshold": true
-   }
+   ]
   },
   "top-up": [
    "Lili Refrain",

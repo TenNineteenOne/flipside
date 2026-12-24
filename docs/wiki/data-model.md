@@ -60,7 +60,7 @@ Unique partial indexes on `(user_id, artist_id) WHERE artist_id IS NOT NULL` and
 
 ### `recommendation_cache` — the Feed queue
 Per-user scored queue, unique `(user_id, artist_id)`. Columns: `user_id`, `artist_id`, `artist_data` (jsonb),
-`score`, `why` (jsonb: `sourceArtists`, `genres`, `friendBoost`, and `outsideUsual` on
+`score`, `why` (jsonb: `sourceArtists`, `genres`, and `outsideUsual` on
 far-pool picks — read back onto `CardArtist.why` by `assembleFeedCards`), `seen_at` (drives 7-day cooldown), `skip_at` (drives 30-day
 cooldown / permanent dismiss), `expires_at` (hard TTL), `source`. Hot query uses a partial
 index `WHERE seen_at IS NULL` on `(user_id, score DESC, expires_at DESC)`.

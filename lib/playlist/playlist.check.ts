@@ -235,6 +235,20 @@ describe("POST /api/playlist/send", () => {
     expect(uris(1)).toEqual(uris(0))
   })
 
+  it("the state is one read of the users row, and still sees a changed Feed", async () => {
+    const u = await player()
+    await send()
+    const state = async () => {
+      kit.clearCounts()
+      const s = await getPlaylistState(countingClient(), u.id)
+      expect(kit.requests.map((r) => `${r.method} ${r.table}`)).toEqual(["GET users"])
+      return s?.changed
+    }
+    expect(await state()).toBe(false)
+    await setUser(u, { playlist_artist_ids: (await userRow(u)).playlist_artist_ids!.slice(1) })
+    expect(await state()).toBe(true)
+  })
+
   it("holds the Feed's artists in the Feed's order", async () => {
     const u = await newUser({ fame_level: 2 })
     tags.push(u.tag)

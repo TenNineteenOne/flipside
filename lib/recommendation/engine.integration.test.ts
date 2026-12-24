@@ -429,7 +429,7 @@ describe("buildRecommendations — cold start", () => {
     const result = await buildRecommendations(baseInput())
     await result.finish()
     expect(result.sourceDown).toBeFalsy()
-    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().every((r) => r.source.startsWith("soften_cold_start"))).toBe(true)
     expect(cacheRows().length).toBeGreaterThan(0)
   })
 
@@ -477,18 +477,17 @@ describe("buildRecommendations — cold start", () => {
     const kept = await buildRecommendations({ ...baseInput(), keepQueue: true, cardsWaiting: true })
     await kept.finish()
     expect(kept).toMatchObject({ count: 0, sourceDown: false, pending: false, kept: true })
-    expect(kept.softenedFilters).toBeUndefined()
     expect(cacheRows()).toHaveLength(0)
     // A queue of only rated cards has nothing to keep unchanged: the cold start runs.
     const rated = await buildRecommendations({ ...baseInput(), keepQueue: true, cardsWaiting: false })
     await rated.finish()
     expect(rated.kept).toBeFalsy()
-    expect(rated.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().every((r) => r.source.startsWith("soften_cold_start"))).toBe(true)
     expect(cacheRows().length).toBeGreaterThan(0)
     const result = await buildRecommendations(baseInput())
     await result.finish()
     expect(result.sourceDown).toBeFalsy()
-    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().every((r) => r.source.startsWith("soften_cold_start"))).toBe(true)
     expect(cacheRows().length).toBeGreaterThan(0)
   })
 
@@ -946,7 +945,6 @@ describe("buildRecommendations — writeScored cooldown read error (#175 F17)", 
 
     expect(result.count).toBe(0)
     // #175 R7: a failed write is not an empty pool — no soften runs, no toast.
-    expect(result.softenedFilters).toBeUndefined()
     expect(lf.calls.similar).toEqual(["SeedA", "Fresh0", "SeenLongAgo"]) // the seed + its 2nd hop, once
     const rows = cacheRows()
     expect(rows).toHaveLength(1)
@@ -966,7 +964,6 @@ describe("buildRecommendations — preview source outage", () => {
     await result.finish()
 
     expect(result.count).toBe(0)
-    expect(result.softenedFilters).toBeUndefined()
     expect(lf.calls.similar.filter((n) => n === "SeedA")).toHaveLength(1) // the pipeline ran once
     expect(cacheRows()).toEqual([])
   })
@@ -982,7 +979,6 @@ describe("buildRecommendations — preview source outage", () => {
     const result = await buildRecommendations(baseInput())
     await result.finish()
 
-    expect(result.softenedFilters?.playThreshold).toBe(true)
     expect(lf.calls.similar.filter((n) => n === "SeedA").length).toBeGreaterThan(1) // it ran again, widened
   })
 
@@ -997,7 +993,7 @@ describe("buildRecommendations — preview source outage", () => {
     const result = await buildRecommendations(baseInput())
     await result.finish()
 
-    expect(result.softenedFilters?.playThreshold).toBe(true)
+    expect(lf.calls.similar.filter((n) => n === "SeedA").length).toBeGreaterThan(1) // it ran again, widened
   })
 })
 
@@ -1092,7 +1088,7 @@ describe("buildRecommendations — outages go straight to cold start (#352)", ()
     const result = await buildRecommendations(baseInput())
     await result.finish()
     expect(result.sourceDown).toBeFalsy()
-    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().every((r) => r.source.startsWith("soften_cold_start"))).toBe(true)
     expect(cacheRows().length).toBeGreaterThan(0)
   })
 
@@ -1133,7 +1129,7 @@ describe("buildRecommendations — a discarded soften run stops (#352)", () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     const result = await buildRecommendations(baseInput())
     await result.finish()
-    expect(result.softenedFilters).toBeDefined()
+    expect(lf.calls.similar.filter((n) => n === "SeedA").length).toBeGreaterThan(1) // it softened: ran again
     expect(secondary.length).toBeGreaterThan(0)
     expect(secondary[0]?.aborted).toBe(true)
   })
@@ -1336,10 +1332,9 @@ describe("buildRecommendations — liked artists seed the feed", () => {
     })
     lf.similars.set("LikedLongAgo", similarRefs(["FromLike"]))
 
-    const result = await buildRecommendations(baseInput())
+    await buildRecommendations(baseInput())
 
     expect(lf.calls.similar).toContain("LikedLongAgo")
-    expect(result.softenedFilters).toBeUndefined()
     expect(cacheRows().map((r) => r.artist_data.name)).toEqual(["FromLike"])
   })
 })
@@ -1427,7 +1422,8 @@ describe("buildRecommendations — one identity across soften runs (#175 F-E)", 
 
     const result = await buildRecommendations(baseInput())
     await result.finish()
-    expect(result.softenedFilters?.playThreshold).toBe(true)
+    expect(cacheRows().length).toBeGreaterThan(0)
+    expect(cacheRows().every((r) => r.source.startsWith("soften_play_threshold"))).toBe(true)
 
     const counts = new Map<string, number>()
     for (const a of h.fake.tables.artists) counts.set(a.name_lower, (counts.get(a.name_lower) ?? 0) + 1)
@@ -1591,7 +1587,6 @@ describe("buildRecommendations — exclusion rows read once per build (perf)", (
     const result = await buildRecommendations(baseInput())
     await result.finish()
 
-    expect(result.softenedFilters?.playThreshold).toBe(true)
     expect(cacheRows().length).toBeGreaterThan(0)
     expect(cacheRows().every((r) => r.source.startsWith("soften_play_threshold"))).toBe(true)
     const listenedReads = (h.fake as FakeSupabase).queries.filter((q) => q.table === "listened_artists" && q.op === "select")
@@ -1660,7 +1655,6 @@ describe("buildRecommendations — re-queued rows are not new (count)", () => {
     await result.finish()
 
     expect(result.count).toBe(0)
-    expect(result.softenedFilters).toBeUndefined()
     // Neither soften step ran: only the user's seed (+ its 2nd hop) fanned out, no cold-start seeds.
     expect(lf.calls.similar).toEqual(["SeedA", "Queued"])
     const row = cacheRows().find((r) => r.artist_id === queuedId)!
@@ -1755,7 +1749,8 @@ describe("buildRecommendations — listening history (#242)", () => {
     await result.finish()
     expect(result.count).toBeGreaterThan(0)
     expect(result.sourceDown).toBeFalsy()
-    expect(result.softenedFilters).toMatchObject({ coldStart: true })
+    expect(cacheRows().length).toBeGreaterThan(0)
+    expect(cacheRows().every((r) => r.source.startsWith("soften_cold_start"))).toBe(true)
   })
 
   it("a favourite under another spelling is not recommended back", async () => {

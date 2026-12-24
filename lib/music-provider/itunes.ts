@@ -1,6 +1,7 @@
 import type { Track } from "./types"
 import { incItunes } from "@/lib/metrics/api-call-counter"
 import { createOutbound } from "@/lib/outbound-call"
+import { fold, foldAccents } from "./name-fold"
 
 const ITUNES_BASE = "https://itunes.apple.com/search"
 
@@ -80,7 +81,8 @@ export async function itunesFetch<T>(
 
 /**
  * Search iTunes for top tracks by an artist name. Free, no auth, no key.
- * Filters results to tracks whose artistName matches case-insensitively (NFC-normalised) and
+ * Filters results to tracks whose artistName matches case-insensitively (NFC-normalised; an exact
+ * spelling wins, else one that differs only by accents, as Deezer does) and
  * de-dupes by track name (iTunes often returns album + single versions).
  *
  * Returns `null` on network / parse failure or when the circuit breaker is
@@ -95,21 +97,23 @@ export async function searchTracksByArtist(
     `${ITUNES_BASE}?term=${encodeURIComponent(artistName)}` +
     `&entity=song&country=${encodeURIComponent(market)}`
   const first = await searchOnce(`${base}&limit=25`, artistName, limit)
-  if (!first || first.tracks.length > 0 || first.total === 0) return first && first.tracks
+  if (!first || first.exact || first.total === 0) return first && first.tracks
   // Common-word names (Low, Air, Cake): the top 25 are songs titled that, so ask by artist.
   // shortcut: single-word names only (a no-match is the normal answer for an artist iTunes lacks, and
   // Apple rate-limits per IP), so multi-word common-phrase names are not retried; widen if those go missing.
   if (/\s/.test(artistName.trim())) return first.tracks
   const retry = await searchOnce(`${base}&limit=200&attribute=artistTerm`, artistName, limit)
-  return retry && retry.tracks
+  // An accent-only match on the first page waits for the retry, which may hold the exact spelling.
+  if (retry?.exact || first.tracks.length === 0) return retry && retry.tracks
+  return first.tracks
 }
 
-/** One search request: `total` raw results, `tracks` those by exactly this artist. Null on failure. */
+/** One search request: `total` raw results, `tracks` those by this artist, `exact` when spelled as asked. Null on failure. */
 async function searchOnce(
   url: string,
   artistName: string,
   limit: number
-): Promise<{ total: number; tracks: Track[] } | null> {
+): Promise<{ total: number; tracks: Track[]; exact: boolean } | null> {
   const r = await itunesFetch<ITunesResponse>(url)
   if (!r.ok) {
     if (r.reason === "breaker") {
@@ -129,14 +133,17 @@ async function searchOnce(
   }
   const items: ITunesResult[] = r.data.results ?? []
 
-  // NFC both sides: Last.fm can hand over a decomposed "Sigur Rós" that equals none of iTunes's composed ones.
-  const fold = (s: string) => s.normalize("NFC").toLowerCase().trim()
+  const named = items.filter((it) => it?.trackName && it?.artistName)
   const target = fold(artistName)
+  const plain = foldAccents(artistName)
+  // An exact (folded) spelling wins; only without one does a spelling that differs by accents count (#325).
+  const exact = named.filter((it) => fold(it.artistName) === target)
+  const accented = named.filter((it) => foldAccents(it.artistName) === plain)
+  // One artist only, as on Deezer: the first accent variant, so "Górecki" and "Gōrecki" don't mix.
+  const byArtist = exact.length > 0 ? exact : accented.filter((it) => fold(it.artistName) === fold(accented[0].artistName))
   const seen = new Set<string>()
   const out: Track[] = []
-  for (const it of items) {
-    if (!it?.trackName || !it?.artistName) continue
-    if (fold(it.artistName) !== target) continue
+  for (const it of byArtist) {
     const key = it.trackName.toLowerCase().trim()
     if (seen.has(key)) continue
     seen.add(key)
@@ -152,7 +159,7 @@ async function searchOnce(
     })
     if (out.length >= limit) break
   }
-  return { total: items.length, tracks: out }
+  return { total: items.length, tracks: out, exact: exact.length > 0 }
 }
 
 /** iTunes artwork URLs are fixed-size; swap 100x100 → 600x600 for HiDPI. */

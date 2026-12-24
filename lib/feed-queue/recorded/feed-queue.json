@@ -349,9 +349,9 @@
   "lastGeneratedAt": "now",
   "second": {
    "body": {
-    "error": "Please wait before generating more recommendations"
+    "error": "Our music source isn't answering right now. Try again in a few minutes."
    },
-   "status": 429
+   "status": 503
   }
  },
  "cap: D5: 60 rows that Underground only hides do not count": {
