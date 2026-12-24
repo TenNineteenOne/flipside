@@ -823,30 +823,62 @@ describe("buildRecommendations — artists without a preview (#302)", () => {
     expect(outsideRows().some((r) => r.source === "far_pool")).toBe(true)
   }, 15000)
 
-  it("far picks slower than the first three previews join behind them, in the places they always had (#163)", async () => {
-    const run = async (delay: Promise<void> | null) => {
+  describe("a far pool slower than the first previews (#163)", () => {
+    /** One build over `n` similar artists. The far pool is in at once, or held until tier 1 returned ("held") or for 100 ms ("late"). */
+    const run = async (n: number, pool: "in" | "held" | "late", dead?: string) => {
       seed({ users: [{ id: "u1", selected_genres: ["indie-rock"] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
-      similarOnly(20)
+      similarOnly(n)
+      for (let i = 0; i < n; i++) setUp([`Base${i}`], 40 - i) // each its own score, the last one best
+      if (dead) h.itunes.set(dead, [])
       farTags((tag) => Array.from({ length: 40 }, (_, i) => `Far-${tag}-${i}`))
+      let release = () => {}
+      const gate = pool === "in" ? Promise.resolve() : new Promise<void>((r) => { release = r })
       const orig = lf.tagTopArtists
-      if (delay) lf.tagTopArtists = async (tag: string, limit?: number) => { if (tag !== "indie-rock") await delay; return orig(tag, limit) }
+      lf.tagTopArtists = async (tag: string, limit?: number) => { if (tag !== "indie-rock") await gate; return orig(tag, limit) }
+      const log = vi.spyOn(console, "log").mockImplementation(() => {})
+      const timer = pool === "late" ? setTimeout(release, 100) : undefined
       try {
         const b = await buildRecommendations(baseInput())
         const first = cacheRows().map((r) => String(r.artist_data.name))
+        const early = /^\[engine\] tier1 .* early=(\d)/.exec(log.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith("[engine] tier1"))!)?.[1]
         release()
         await b.finish()
-        return { first, sources: [...cacheRows()].sort((a, z) => z.score - a.score).map((r) => r.source === "far_pool") }
-      } finally { lf.tagTopArtists = orig }
+        const cards = [...cacheRows()].sort((a, z) => z.score - a.score).map((r) => ({ name: String(r.artist_data.name), score: r.score, source: r.source }))
+        return { first, early, cards }
+      } finally { clearTimeout(timer); lf.tagTopArtists = orig; log.mockRestore() }
     }
-    let release = () => {}
-    const slow = await run(new Promise<void>((r) => { release = r }))
-    const fast = await run(null)
 
-    expect(slow.first).toHaveLength(3)
-    expect(fast.first).toHaveLength(5) // pools that are in already: the usual first batch, no head start for three
-    expect(slow.sources).toEqual(fast.sources)
-    expect(slow.sources.filter(Boolean)).toHaveLength(10)
-    expect(slow.sources.slice(0, 3)).toEqual([false, false, false])
+    it("the top three show first, and the far picks join behind them: the same cards and scores as with a fast pool", async () => {
+      const slow = await run(20, "held")
+      const fast = await run(20, "in")
+
+      expect(slow.first).toEqual(["Base19", "Base18", "Base17"])
+      expect(slow.early).toBe("1")
+      expect(fast.first).toHaveLength(5) // pools that are in already: the usual first batch, no head start for three
+      expect(fast.early).toBe("0")
+      expect(slow.cards).toEqual(fast.cards)
+      expect(slow.cards.slice(0, 3).map((c) => c.name)).toEqual(slow.first)
+      expect(slow.cards.filter((c) => c.source === "far_pool")).toHaveLength(10)
+    })
+
+    it("a pick too short for that waits for the pool", async () => {
+      const slow = await run(8, "late")
+      const fast = await run(8, "in")
+
+      expect(slow.early).toBe("0")
+      expect(slow.first).toEqual(fast.first)
+      expect(slow.cards).toEqual(fast.cards)
+    })
+
+    it("one of the three without a preview: waits for the pool rather than show two cards", async () => {
+      const slow = await run(20, "late", "Base18")
+      const fast = await run(20, "in", "Base18")
+
+      expect(slow.early).toBe("0")
+      expect(slow.first.length).toBeGreaterThanOrEqual(3)
+      expect(slow.first).not.toContain("Base18")
+      expect(slow.cards).toEqual(fast.cards)
+    })
   })
 
   it("leaves out the far artists that another tier wrote already, so fresh ones get their places", async () => {

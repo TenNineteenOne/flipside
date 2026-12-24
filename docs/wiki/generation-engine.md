@@ -207,8 +207,10 @@ far pool (step 10; always on).
     build). When an outside pool is late, a pick of 9 or more does not wait for step 10 to show its first cards (#163): the merge and the 25% cap never move its
     first three (at 9 cards the cap allows 3 of a genre), so those are confirmed while the outside pools finish. If all
     three play before the pools are in, they are the first batch, and step 10 ends in the background with the same wait
-    budget, so the final 20 and the lookups are the same; `[gen-timing]`, written before the pick ends, then has no
-    `farWait=`, `farTimeout=` or `bleedTimeout=`. If one has no preview, tier 1 waits for step 10 as before. Each: rehydrated cache → **iTunes**
+    budget, so the final 20, their scores and the lookups are the same. The order on screen can differ: the first group is 3 cards
+    instead of up to 5, the rest is added below it, and shown cards never move. The `[engine] tier1` line says `early=1` when a build took this path. `[gen-timing]`, written before the pick ends, then has no
+    `farWait=`, `farTimeout=` or `bleedTimeout=`, and `far=` and `bleed=` are missing too when those pools were still running.
+    In every build `firstBatch=` and `preview=` include the wait for the pools. If one has no preview, tier 1 waits for step 10 as before. Each: rehydrated cache → **iTunes**
     `search?entity=song` (Deezer when iTunes has nothing; no Spotify, removed 2026-11-23). Artists with no
     playable preview are **dropped**. Every live outcome is collected for persistence.
 13. **Write Tier 1** (`QueueWriter.write`, `lib/feed-queue/writer.ts`) — write ≤5 rows to `recommendation_cache` (re-checks

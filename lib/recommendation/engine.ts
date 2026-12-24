@@ -20,6 +20,8 @@ import { withinBudget } from '@/lib/within-budget'
 import { NO_TALLIES, isOutage, nextStep, type RunTallies } from './build-verdict'
 
 const FEED_SIZE = 20
+/** Picks this long keep their first three: the 25% cap then allows 3 cards of a genre, so it only swaps out later ones. */
+export const LEAD_MIN_PICK = 9
 
 /**
  * Resolver workers for the blocking resolves (primary, bleed, far). Every
@@ -445,8 +447,6 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const FIRST_BATCH_TARGET = 5
   /** Show the feed with this many rather than wait for the slowest lookups; the rest follow in tier 2. */
   const FIRST_BATCH_ENOUGH = 3
-  /** From here the 25% cap allows 3 cards of a genre, so it only swaps out the fourth and later cards. */
-  const LEAD_MIN_PICK = 9
   const baseTop = greedyPickTop(pool, TARGET)
   tallies.picked = baseTop.length
 
@@ -553,7 +553,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   console.log(
     `[engine] tier1 seeds=${capSeedNames.length} lfm=${lfmTotal} uniq=${uniqueNames.length} ` +
     `ok=${resolved.searchOk} fail=${resolved.searchFail} filtListened=${filtListenedIds.size} ` +
-    `cands=${candsCount} firstBatch=${firstBatch.length} written=${tier1Written} source=${source}`
+    `cands=${candsCount} firstBatch=${firstBatch.length} early=${ordered ? 0 : 1} written=${tier1Written} source=${source}`
   )
 
   // ── Background continuation: tier-2 (finish primary to TARGET) + secondary pool ──
