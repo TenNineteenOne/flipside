@@ -8,9 +8,7 @@
  *   3. the platform's search URL.
  * The name used for the lookup, the equality check and the search URL is the
  * `artists` row's — never client input — because the cache is keyed by artist
- * id and shared across users. `artists.apple_id` is deliberately NOT trusted:
- * the MusicBrainz backfill writes it from a name search with no equality check,
- * so a homonym can land there.
+ * id and shared across users.
  * URL formatting for client-side links stays in lib/music-links.ts (pure).
  */
 import { itunesFetch } from "@/lib/music-provider/itunes"

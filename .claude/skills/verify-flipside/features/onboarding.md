@@ -25,7 +25,7 @@ Preconditions:
 
 - A fresh account from `r.sign_up(name)` (ends on `/onboarding`).
 - For artist search without Last.fm: run `fv seed <name> feed` first. It creates the `artists` rows the search reads; six of them start with "The ". Reload the page afterwards.
-- The failure recipe is `journeys.py onboarding-seeds-fail`.
+- The failure recipes are `journeys.py onboarding-seeds-fail` and `onboarding-resolve-down`.
 
 - **Open artists.** `p.get_by_role("button", name=re.compile("^Artists I like")).click()`. The button has `aria-expanded="true"` and a `Search artists…` field appears.
 - **Search.** `p.get_by_placeholder("Search artists…").fill("the ")`. After the 350ms debounce the results list The Beatles, The Cure, The Smiths, The Clash, The Kinks, The National.

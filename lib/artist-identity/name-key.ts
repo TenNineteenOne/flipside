@@ -10,16 +10,17 @@
 /**
  * Unicode-aware comparison key: NFKC, lowercased, punctuation/symbols dropped
  * (letters, marks, digits, `_` and whitespace kept), trimmed. Internal
- * whitespace is NOT collapsed and "&" is NOT equated with "and" — on ASCII
- * input this is byte-identical to the old `/[^\w\s]/g` normalizer, so it
- * matches exactly the names that matched before. What changed: non-ASCII
+ * whitespace is NOT collapsed. A spaced "&" or "+" reads as "and", as the
+ * preview lookup does (#164): a passed "Mumford & Sons" must not come back as
+ * "Mumford and Sons". Other ASCII input keys as the old `/[^\w\s]/g`
+ * normalizer did. Non-ASCII
  * letters survive ("Björk" → "björk", not "bjrk"; all-CJK/Cyrillic names no
  * longer collapse to ""), and a non-blank name never keys to "" — an
  * all-punctuation name ("!!!") falls back to its folded form. A "" key in the
  * listened set used to drop every all-CJK candidate from the feed.
  */
 export function artistNameKey(name: string): string {
-  const folded = name.normalize("NFKC").toLowerCase().trim()
+  const folded = name.normalize("NFKC").toLowerCase().trim().replace(/\s+[&+]\s+/g, " and ")
   return folded.replace(/[^\p{L}\p{M}\p{N}_\s]/gu, "").trim() || folded
 }
 
