@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dumps the database to BACKUP_DIR and deletes this script's own dumps older than KEEP_DAYS.
+# Dumps the database to BACKUP_DIR and deletes this script's own dumps older than KEEP_DAYS, always keeping the newest 7.
 # Usage: backup-db.sh ENV_FILE
 # ENV_FILE (yours, mode 600) holds KEY=value lines, taken literally (no quotes): PGHOST PGPORT PGUSER PGPASSWORD
 # PGDATABASE PGSSLMODE BACKUP_DIR, and optionally KEEP_DAYS (30) and PG_BIN (where pg_dump and pg_restore are).
@@ -38,19 +38,23 @@ trap 'rm -f -- "$tmp"' EXIT
 
 "${bin}pg_dump" --format=custom --no-password --schema=public --schema=backup --file="$tmp" || die "pg_dump failed; older dumps kept"
 [ -s "$tmp" ] || die "the dump is empty; older dumps kept"
-toc=$("${bin}pg_restore" --list "$tmp") || die "the dump is not readable; older dumps kept"
-grep -q 'TABLE DATA public users ' <<<"$toc" || die "the dump has no public.users data; older dumps kept"
-# --list reads only the table of contents; this reads the data too, so a cut-off file fails.
-"${bin}pg_restore" --file=/dev/null "$tmp" || die "the dump is damaged; older dumps kept"
+"${bin}pg_restore" --list "$tmp" >/dev/null || die "the dump is not readable; older dumps kept"
+# --list reads only the table of contents. This reads the data too, so a cut-off file or an emptied users table fails.
+"${bin}pg_restore" --file=- "$tmp" | awk '/^COPY public\.users /{getline; found = $0 != "\\."} END{exit !found}' ||
+  die "the dump is damaged or has no users rows; older dumps kept"
 mv -- "$tmp" "$BACKUP_DIR/$name"
 
 # Age comes from the name, not the file time, and only names of this exact shape are touched.
 cutoff=flipside-$(date -u -d "$keep days ago" +%Y-%m-%dT%H%M%SZ).dump
+files=("$BACKUP_DIR"/flipside-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump)
 removed=0
-for f in "$BACKUP_DIR"/flipside-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump; do
-  if [[ ${f##*/} < $cutoff ]]; then
-    rm -- "$f"
+# Sorted by name, so oldest first; the last 7 stay however old they are (a long gap must not empty the folder).
+for ((i = 0; i < ${#files[@]} - 7; i++)); do
+  if [[ ${files[i]##*/} < $cutoff ]]; then
+    rm -- "${files[i]}"
     removed=$((removed + 1))
   fi
 done
+# What a killed run left behind. A day old, so a run still writing keeps its file.
+find "$BACKUP_DIR" -maxdepth 1 -type f -name '.flipside-????-??-??T??????Z.dump.partial' -mmin +1440 -delete
 echo "backup-db: wrote $name ($(stat -c %s "$BACKUP_DIR/$name") bytes), removed $removed old"

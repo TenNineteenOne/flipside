@@ -12,8 +12,9 @@ const NEG_TTL_MS = 12 * 60 * 60 * 1000
 // rolled-back build reads any truthy payload as a real artist.
 const NOT_FOUND = false
 
-// How long a row is kept. Past TTL_MS it is only the fallback for a Last.fm outage, and any use of it while
-// Last.fm is up rewrites it, so a row this old has not been asked for in months.
+// How long a row is kept. Past TTL_MS it is the fallback for a Last.fm outage, and a use while Last.fm is up
+// rewrites it, except `similar`, which keeps the old row when the fresh answer is empty. So a row this old has
+// not been asked for in months, or is a `similar` list Last.fm now answers with nothing.
 const KEEP_MS = 90 * 24 * 60 * 60 * 1000
 const PRUNE_BATCH = 1000
 // shortcut: at most 50 000 rows a night (a backlog drains over several); raise it if the log shows that every night.

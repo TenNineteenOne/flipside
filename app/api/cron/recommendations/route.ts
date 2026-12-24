@@ -9,8 +9,10 @@ import { runClock } from "@/lib/run-clock"
 export const maxDuration = 300
 /** No history pull starts with less than this left, so the last one fits. */
 const AFTER_REFRESH_MS = 120_000
-/** Likewise for artist pictures, which go last. */
+/** Likewise for artist pictures. */
 const AFTER_PICTURES_MS = 80_000
+/** And for the cache prune's batches, after them. */
+const AFTER_PRUNE_MS = 30_000
 
 export const GET = withCronRoute("cron", async ({ supabase }) => {
   const now = new Date()
@@ -38,15 +40,15 @@ export const GET = withCronRoute("cron", async ({ supabase }) => {
     // Don't fail the whole job — the cache cleanup already ran.
   }
 
-  // Step 4: Last.fm cache rows long past use (#360). Never fails the job.
-  await pruneStaleCache(supabase, clock.by(AFTER_REFRESH_MS))
-
-  // Step 5: weekly refresh of connected listening histories (#242).
+  // Step 4: weekly refresh of connected listening histories (#242).
   const refreshed = await refreshStaleHistories(supabase, clock.by(AFTER_REFRESH_MS))
   console.log(`[cron/recommendations] refreshed ${refreshed} listening histories`)
 
-  // Step 6: pictures for artists stored without one (#167).
+  // Step 5: pictures for artists stored without one (#167).
   await backfillArtistPictures(supabase, clock.by(AFTER_PICTURES_MS))
+
+  // Step 6: Last.fm cache rows long past use (#360). Last, so it can't take time from the steps above. Never fails the job.
+  await pruneStaleCache(supabase, clock.by(AFTER_PRUNE_MS))
 
   console.log(
     `[cron/recommendations] Expired ${counts.expired} stale entries; deleted ${counts.deleted} > 30d old`,

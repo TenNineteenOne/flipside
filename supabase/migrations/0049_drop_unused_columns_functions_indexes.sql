@@ -12,9 +12,10 @@
 --     starts with "any". Stops with an error if such a row exists.
 --
 -- After this, rolling the app back to a build from before #357 breaks Save.
--- One transaction. Re-runnable (if exists / or replace throughout).
+-- One transaction. Re-runnable (if exists / or replace throughout). Waits at most 5 s for a table lock.
 
 begin;
+set local lock_timeout = '5s';
 
 do $$
 begin
