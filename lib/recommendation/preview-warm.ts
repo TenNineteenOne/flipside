@@ -37,7 +37,8 @@ export async function warmPreviews(supabase: Pick<SupabaseClient, "from">, opts:
   let errors = 0
 
   // Lookups with no answer from Deezer (UNSURE) do not stop the pass (#291): Deezer's breaker already keeps calls off a
-  // service that is down (one probe a minute), and iTunes still answers for the rest.
+  // service that is down (one probe a minute), and iTunes still answers for the rest. A long Deezer outage can still
+  // starve others: names iTunes lacks are not stored, so about 50 of them can fill every night until Deezer answers.
   // ponytail: skips artists whose negative row merely expired; add them if the nightly pass proves cheap.
   for (let from = 0; now() < deadline && errors < 3; from += PAGE) {
     // One collector per page: flushed at the page's end, so an error later loses at most this page.
