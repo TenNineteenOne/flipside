@@ -823,6 +823,31 @@ describe("buildRecommendations — artists without a preview (#302)", () => {
     expect(outsideRows().some((r) => r.source === "far_pool")).toBe(true)
   }, 15000)
 
+  it("far picks slower than the first three previews join behind them, in the places they always had (#163)", async () => {
+    const run = async (delay: Promise<void> | null) => {
+      seed({ users: [{ id: "u1", selected_genres: ["indie-rock"] }], seed_artists: [{ user_id: "u1", name: "SeedA" }] })
+      similarOnly(20)
+      farTags((tag) => Array.from({ length: 40 }, (_, i) => `Far-${tag}-${i}`))
+      const orig = lf.tagTopArtists
+      if (delay) lf.tagTopArtists = async (tag: string, limit?: number) => { if (tag !== "indie-rock") await delay; return orig(tag, limit) }
+      try {
+        const b = await buildRecommendations(baseInput())
+        const first = cacheRows().map((r) => String(r.artist_data.name))
+        release()
+        await b.finish()
+        return { first, sources: [...cacheRows()].sort((a, z) => z.score - a.score).map((r) => r.source === "far_pool") }
+      } finally { lf.tagTopArtists = orig }
+    }
+    let release = () => {}
+    const slow = await run(new Promise<void>((r) => { release = r }))
+    const fast = await run(null)
+
+    expect(slow.first).toHaveLength(3)
+    expect(slow.sources).toEqual(fast.sources)
+    expect(slow.sources.filter(Boolean)).toHaveLength(10)
+    expect(slow.sources.slice(0, 3)).toEqual([false, false, false])
+  })
+
   it("leaves out the far artists that another tier wrote already, so fresh ones get their places", async () => {
     seed({ seed_artists: [{ user_id: "u1", name: "SeedA" }] })
     const names = Array.from({ length: 90 }, (_, i) => `N${i}`)

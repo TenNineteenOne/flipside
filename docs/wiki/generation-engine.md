@@ -1,6 +1,6 @@
 ---
 title: Generation Engine (Feed)
-updated: 2026-12-22
+updated: 2026-12-24
 related: [[music-providers]], [[external-apis]], [[genre-system]], [[data-model]]
 ---
 
@@ -177,9 +177,9 @@ far pool (step 10; always on).
       10+) of each tag, round-robined and capped at 30 names. **Max 8 Last.fm
       `tag.gettopartists` lookups** (+ ≤30 `getInfo` for resolve misses); Curveballs sampled
       34–60 tags. Far names resolve through the same `PlayableCandidates` gate (exclusions +
-      underground cap) **in parallel with the primary resolve**, so tier 1 only blocks if the
+      underground cap) **in parallel with the primary resolve**, so the pick only waits if the
       far path is slower than the whole primary path, and then for at most
-      `FAR_WAIT_BUDGET_MS` (1500 ms); past that the run's bleed is adjacent-only and
+      `FAR_WAIT_BUDGET_MS` (1500 ms; tier 1 usually does not wait with it, step 12); past that the run's bleed is adjacent-only and
       `[gen-timing]` logs `farTimeout=1`. Far picks carry
       `source: 'far_pool'` and `why.outsideUsual = <genre label>` (the card's "Outside your
       usual: <genre>"); adjacent bleed never does. `why` is stored verbatim in
@@ -204,7 +204,11 @@ far pool (step 10; always on).
 12. **Confirm previews — Tier 1** (`PlayableCandidates.confirm` → `confirmToTarget` /
     `confirm-previews.ts`) — the first 5 artists (one round of the 5-wide iTunes gate), returning as soon as
     **3** are playable. Lookups still running are picked up by Tier 2 (confirms are memoised per
-    build). Each: rehydrated cache → **iTunes**
+    build). A pick of 9 or more does not wait for step 10 to show them (#163): the merge and the 25% cap never move its
+    first three (at 9 cards the cap allows 3 of a genre), so those are confirmed while the outside pools finish. If all
+    three play before the pools are in, they are the first batch, and step 10 ends in the background with the same wait
+    budget, so the final 20 and the lookups are the same. If one has no preview, tier 1 waits for step 10 as before. `[gen-timing]` then has no
+    `farWait=`, `farTimeout=` or `bleedTimeout=`: the line is written before the pick ends. Each: rehydrated cache → **iTunes**
     `search?entity=song` (Deezer when iTunes has nothing; no Spotify, removed 2026-11-23). Artists with no
     playable preview are **dropped**. Every live outcome is collected for persistence.
 13. **Write Tier 1** (`QueueWriter.write`, `lib/feed-queue/writer.ts`) — write ≤5 rows to `recommendation_cache` (re-checks

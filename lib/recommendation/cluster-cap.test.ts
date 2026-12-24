@@ -87,6 +87,16 @@ describe("CLUSTER_CAP_PCT", () => {
   })
 })
 
+describe("the first three picks (#163)", () => {
+  it("stay where they are from 9 picks on, which lets the Feed show them before the pick is final", () => {
+    for (let n = 9; n <= 20; n++) {
+      const picks = Array.from({ length: n }, (_, i) => a(`p${i}`, "rock"))
+      applyClusterCap(picks, Array.from({ length: 40 }, (_, i) => a(`l${i}`, `g${i}`)), primaryGenreOf)
+      expect(picks.slice(0, 3).map((p) => p.id), `${n} picks`).toEqual(["p0", "p1", "p2"])
+    }
+  })
+})
+
 describe("CapStats telemetry", () => {
   it("applyClusterCap counts swaps and reports top share", () => {
     const picks = [a("1", "rock"), a("2", "rock"), a("3", "rock"), a("4", "rock")]

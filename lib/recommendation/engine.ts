@@ -16,6 +16,7 @@ import { splitResolvePools } from './resolve-pools'
 import { fetchFarNames, type FarName } from './far-picks'
 import { makeScorer } from './score'
 import { startOutsidePicks } from './outside-picks'
+import { withinBudget } from '@/lib/within-budget'
 import { NO_TALLIES, isOutage, nextStep, type RunTallies } from './build-verdict'
 
 const FEED_SIZE = 20
@@ -444,6 +445,8 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const FIRST_BATCH_TARGET = 5
   /** Show the feed with this many rather than wait for the slowest lookups; the rest follow in tier 2. */
   const FIRST_BATCH_ENOUGH = 3
+  /** From here the 25% cap allows 3 cards of a genre, so it only swaps out the fourth and later cards. */
+  const LEAD_MIN_PICK = 9
   const baseTop = greedyPickTop(pool, TARGET)
   tallies.picked = baseTop.length
 
@@ -480,35 +483,37 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
         return { artists: new Map(), stats: { resolved: new Map() } as ResolveResult }
       })
 
-  let top = await outsidePicks.pick(baseTop, pool, passCut)
+  // The list the previews are confirmed from: the pick, then the rest of the pool. The outside picks can hold it up.
+  const orderPicks = async (): Promise<ScoredArtist[]> => {
+    let top = await outsidePicks.pick(baseTop, pool, passCut)
 
-  // Backfill (#135). The exclusion gate and failed lookups can leave a
-  // thin-signal user's pick below TARGET. The secondary pool is already
-  // resolving (same gate) and fills the feed in the background. Only a pick too
-  // thin for the first batch waits for it here and tops up from its best candidates.
-  if (top.length < FIRST_BATCH_TARGET && secondaryResolvePromise) {
-    const sec = await secondaryResolvePromise
-    const pickedIds = new Set(top.map((t) => t.artist.id))
-    const reserve: ScoredArtist[] = []
-    for (const [name, art] of sec.artists) {
-      if (pickedIds.has(art.id)) continue
-      reserve.push(scoreCandidate(art, seedsOf(name), `${source}_backfill`))
+    // Backfill (#135). The exclusion gate and failed lookups can leave a
+    // thin-signal user's pick below TARGET. The secondary pool is already
+    // resolving (same gate) and fills the feed in the background. Only a pick too
+    // thin for the first batch waits for it here and tops up from its best candidates.
+    if (top.length < FIRST_BATCH_TARGET && secondaryResolvePromise) {
+      const sec = await secondaryResolvePromise
+      const pickedIds = new Set(top.map((t) => t.artist.id))
+      const reserve: ScoredArtist[] = []
+      for (const [name, art] of sec.artists) {
+        if (pickedIds.has(art.id)) continue
+        reserve.push(scoreCandidate(art, seedsOf(name), `${source}_backfill`))
+      }
+      const before = top.length
+      top = backfillToTarget(top, reserve, TARGET)
+      if (top.length > before) {
+        console.log(`[engine] backfill source=${source} from=${before} to=${top.length} reserve=${reserve.length}`)
+      }
     }
-    const before = top.length
-    top = backfillToTarget(top, reserve, TARGET)
-    if (top.length > before) {
-      console.log(`[engine] backfill source=${source} from=${before} to=${top.length} reserve=${reserve.length}`)
-    }
+
+    const inTop = new Set(top.map((t) => t.artist.id))
+    return [...top, ...pool.filter((s) => !inTop.has(s.artist.id))] // the tail is already score-sorted
   }
 
   // Two-phase confirm+write (#144):
   //   Tier 1 (blocking): confirm FIRST_BATCH_TARGET, write, return fast.
   //   Tier 2 (deferred): finish primary to TARGET, then secondary pool — all in after().
   // Every artist written in ANY phase is confirmed-playable (comes through confirmToTarget).
-
-  const inTop = new Set(top.map((t) => t.artist.id))
-  const tail = pool.filter((s) => !inTop.has(s.artist.id)) // already score-sorted
-  const ordered = [...top, ...tail]
 
   // Opened here: the writer fixes the run's clock, which every row it writes carries.
   const queue = new FeedQueue(supabase, userId).writer(source)
@@ -517,9 +522,19 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
 
   // ── Tier 1 (blocking): confirm FIRST_BATCH_TARGET artists, write, return fast ──
   const firstBatchStart = Date.now()
-  const { kept: firstBatch } = await candidates.confirm(ordered, FIRST_BATCH_TARGET, FIRST_BATCH_ENOUGH)
+  const orderedPromise = orderPicks()
+  void orderedPromise.catch(() => {}) // tier 2 awaits it too, and reports a failure
+  // The outside picks and the 25% cap never move the first three of a pick this long, so those are confirmed (and
+  // shown, when all three play) without waiting for the outside pools (#163).
+  const lead = baseTop.length < LEAD_MIN_PICK
+    ? null
+    : await Promise.race([candidates.confirm(baseTop.slice(0, FIRST_BATCH_ENOUGH), FIRST_BATCH_ENOUGH), orderedPromise.then(() => null)])
+  // Pools that are in by now give the usual batch of up to five.
+  let firstBatch = lead?.kept ?? []
+  const inTime = firstBatch.length === FIRST_BATCH_ENOUGH ? await withinBudget(orderedPromise, 0) : await orderedPromise
+  if (inTime) firstBatch = (await candidates.confirm(inTime, FIRST_BATCH_TARGET, FIRST_BATCH_ENOUGH)).kept
   const firstBatchMs = Date.now() - firstBatchStart
-  previewMs = firstBatchMs // time the user waited for first paint
+  previewMs = firstBatchMs // time the user waited for first paint, outside pools included
   tallies.previews = candidates.sourceLookups
   tallies.previewsFailed = candidates.sourceFailures
   tallies.confirmed = firstBatch.length
@@ -540,7 +555,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   // ── Background continuation: tier-2 (finish primary to TARGET) + secondary pool ──
   // runSecondary (below) is the run's background half; finish() (called by after() in
   // the route) runs it, then flushes. It:
-  //   1. Confirms the rest of `ordered`, up to (TARGET - firstBatch.length) more artists.
+  //   1. Waits for the pick when tier 1 did not, then confirms the rest of `ordered`, up to (TARGET - firstBatch.length) more artists.
   //   2. Writes those (the writer leaves out what this run already wrote).
   //   3. Resolves + confirms + writes the secondary pool (unchanged from before).
   //   4. Only if the Feed is still short: tries the far and adjacent artists that got no place, within the build's slots.
@@ -548,6 +563,7 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
   const confirmPools = async (): Promise<number> => {
     let backgroundWritten = 0
     if (signal.aborted) return 0
+    const ordered = await orderedPromise
 
     // ── Tier 2: finish primary to TARGET ──
     const tier2Need = TARGET - firstBatch.length
@@ -615,8 +631,9 @@ async function runPipeline(o: RunPipelineOpts): Promise<PipelineRun> {
     if (stop?.aborted) discard.abort()
     else stop?.addEventListener('abort', () => discard.abort(), { once: true })
     const written = await confirmPools()
+    if (signal.aborted) return written
     const { need, tried } = await outsidePicks.late({
-      ordered,
+      ordered: await orderedPromise,
       wrote: attempted.filter((s) => queue.has(s.artist.id)),
       room: TARGET - tier1Written - written - queue.requeued,
       target: TARGET,
