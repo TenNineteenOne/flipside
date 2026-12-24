@@ -24,6 +24,8 @@ const h = vi.hoisted(() => ({
   log: [] as Array<[number, string]>,
   cacheWrites: 0,
   itunes: 0,
+  /** Artists per far-pool tag list (default: as many as asked for). 11 leaves one usable name a tag, so the far pool can't fill its slots. */
+  farListSize: undefined as number | undefined,
   store: new Map<string, { payload: unknown; fetched_at: string }>(),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   limiter: null as any,
@@ -57,7 +59,8 @@ vi.mock("@/lib/lastfm", async (importOriginal) => {
     }
     if (m === "tag.gettopartists") {
       const t = u.searchParams.get("tag")!
-      const n = Number(u.searchParams.get("limit") ?? 20)
+      const limit = Number(u.searchParams.get("limit") ?? 20)
+      const n = limit === 20 ? limit : h.farListSize ?? limit // only the far pool asks for more than the default 20
       return { topartists: { artist: Array.from({ length: n }, (_, i) => ({ name: i % 2 ? `Artist ${hs(t + i) % 600}` : `Tagged ${t} ${i}` })) } }
     }
     if (m === "artist.getInfo") {
@@ -206,7 +209,7 @@ async function virtualBuild(tables: Tables = {}) {
     const logAtReturn = h.log.length
     await drive(r.finish())
     await vi.advanceTimersByTimeAsync(5000)
-    return { tier1Ms, atReturn, total: snap(), log: h.log.map(([t, e]) => [t - t0, e] as const), logAtReturn }
+    return { tier1Ms, bleedTimedOut: r.metrics.bleedTimedOut, atReturn, total: snap(), log: h.log.map(([t, e]) => [t - t0, e] as const), logAtReturn }
   } finally {
     vi.restoreAllMocks()
     vi.useRealTimers()
@@ -245,5 +248,15 @@ describe("engine request guard (#328)", () => {
       for (const k of ["lfmLive", "lfmCacheReads", "lfmCacheWrites", "dbQueries", "itunes"] as const) expect(got[k], `${k} ${when}`).toBeLessThanOrEqual(max[k])
       for (const [m, n] of Object.entries(max.byMethod)) expect(got.byMethod[m] ?? 0, `${m} ${when}`).toBeLessThanOrEqual(n)
     }
+  }, 30_000)
+
+  it("the first cards don't wait for the outside pools, and it costs no extra request (#163)", async () => {
+    h.farListSize = 11 // a short far pool: the pick needs the adjacent pool, which misses its 1.5 s wait
+    try {
+      const v = await virtualBuild()
+      expect(v.bleedTimedOut).toBeUndefined() // tier 1 returned while the pick still waited
+      expect(v.tier1Ms).toBeLessThanOrEqual(CEILING.tier1Ms) // 4670 when it waited
+      expect(v.total.itunes).toBeLessThanOrEqual(CEILING.total.itunes)
+    } finally { h.farListSize = undefined }
   }, 30_000)
 })

@@ -60,16 +60,16 @@ export interface BuildResult {
   finish: (signal?: AbortSignal) => Promise<void>
   metrics: {
     primaryMs: number
-    /** Wall-clock of the tier-1 (first-batch) confirm pass (ms). Equals time user waited for first paint. */
+    /** Wall-clock of the tier-1 (first-batch) confirm pass (ms), with any wait for the outside pools. Equals time user waited for first paint. */
     previewMs: number
     /** Wall-clock of the tier-1 confirm pass — same value as previewMs, surfaced separately for gen-timing. */
     firstBatchMs: number
     misses: number
     /** Far-pool fetch wall-clock (ms), when Wander farther ran one. Overlaps the first hop. */
     farMs?: number
-    /** Bleed-step start → far pool ready (ms); the bleed step overlaps it with the adjacent fetch. */
+    /** Bleed-step start → far pool ready (ms); the bleed step overlaps it with the adjacent fetch. Absent when tier 1 returned first. */
     farWaitMs?: number
-    /** True when tier 1 gave up on the far pool after FAR_WAIT_BUDGET_MS (adjacent bleed only). */
+    /** True when the pick, before tier 1 returned, gave up on the far pool after FAR_WAIT_BUDGET_MS (adjacent bleed only). */
     farTimedOut?: boolean
     /** Stage wall-clocks for gen-timing (ms). Stages overlap, so they don't sum to the total. */
     gatherMs?: number
@@ -79,7 +79,7 @@ export interface BuildResult {
     exclusionsMs?: number
     /** Adjacent-bleed tag fetch + resolve, from its start (alongside primary) until done. */
     bleedMs?: number
-    /** True when tier 1 gave up on the adjacent pool (wait budget shared with the far pool). */
+    /** True when the pick, before tier 1 returned, gave up on the adjacent pool (wait budget shared with the far pool). */
     bleedTimedOut?: boolean
   }
 }
