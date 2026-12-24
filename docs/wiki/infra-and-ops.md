@@ -59,6 +59,10 @@ Five jobs, all gated by `Authorization: Bearer <CRON_SECRET>` (`withCronRoute`,
 
 See [[api-routes]].
 
+## Database backup — `scripts/backup-db.sh` (draft, not installed)
+Meant for a home-server timer: `backup-db.sh ENV_FILE` dumps the `public` and `backup` schemas into `BACKUP_DIR`,
+checks the dump can be read, then deletes its own dumps older than `KEEP_DAYS` (30).
+
 ## Artist pictures — `lib/feed/artist-pictures.ts`
 Last.fm has no artist images, so an artist without one gets the album cover of a confirmed
 preview, written to `artists.image_url` only while it is null. Two writers: the post-generation
