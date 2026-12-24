@@ -84,6 +84,8 @@ export interface Feed {
    * included); null with none. A Regenerate whose answer was lost compares it with the press (lib/client/feed-list.ts).
    */
   builtAt: string | null
+  /** The preview cache could not be read: artists are missing from `cards`, so no playlist is made from it (#291). */
+  partial?: true
 }
 
 /** All rows, or the ones read before the error. The caller must look at `error`. */
@@ -164,7 +166,7 @@ export class FeedQueue {
       const onScreen = new Set(shown.map((c) => c.id))
       const built = rows.filter((r) => onScreen.has(r.artist_id)).map((r) => Date.parse(r.created_at))
       const builtAt = built.length ? new Date(Math.min(...built)).toISOString() : null
-      return { ids, cards: all, unrated: shown, filling: ids.length < FEED_SIZE, builtAt }
+      return { ids, cards: all, unrated: shown, filling: ids.length < FEED_SIZE, builtAt, ...(partial ? { partial: true as const } : {}) }
     }
   }
 
@@ -264,7 +266,7 @@ export class FeedQueue {
 
   /**
    * `load({ keep: true })`, waiting while a build that began under BUILD_MS ago may still be adding artists, so the
-   * playlist gets the whole Feed, not its first three. Throws on a failed read.
+   * playlist gets the whole Feed, not its first three. Throws on a failed or partial read.
    * shortcut: "may still be adding" is a guess from the stamp's age; a build-finished stamp needs a migration.
    */
   async loadWhole(): Promise<Feed> {
@@ -273,6 +275,8 @@ export class FeedQueue {
     const until = data?.last_generated_at ? Date.parse(data.last_generated_at) + BUILD_MS : 0
     for (;;) {
       const feed = await this.load({ keep: true })
+      // Before the send route's "nothing new" answer, which would call a partial list up to date.
+      if (feed.partial) throw new Error("feed read was partial")
       if (!feed.filling || Date.now() >= until) return feed
       await new Promise((r) => setTimeout(r, 1500))
     }
