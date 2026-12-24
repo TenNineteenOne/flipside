@@ -73,8 +73,10 @@ export async function pages() {
 /** The model's name for an HTTP request the client sends. */
 export function requestName(url: string, init?: RequestInit): string {
   const method = init?.method ?? "GET"
-  if (url === "/api/feedback" && method === "POST")
-    return { thumbs_up: "postUp", thumbs_down: "postDown", skip: "postSkip" }[JSON.parse(String(init!.body)).signal as string]!
+  if (url === "/api/feedback" && method === "POST") {
+    const b = JSON.parse(String(init!.body))
+    return { thumbs_up: "postUp", thumbs_down: "postDown", skip: "postSkip" }[b.signal as string]! + (b.clearDismiss ? "Clear" : "")
+  }
   if (url.startsWith("/api/feedback/") && method === "DELETE") return "delFeedback"
   if (url.startsWith("/api/dismiss/") && method === "DELETE") return "delDismiss"
   if (url === "/api/saves") return method === "POST" ? "save" : "delSave"
@@ -102,6 +104,8 @@ export function send(name: string): Promise<Response> {
     case "postUp": return route("/api/feedback", body({ signal: "thumbs_up" }))
     case "postDown": return route("/api/feedback", body({ signal: "thumbs_down" }))
     case "postSkip": return route("/api/feedback", body({ signal: "skip" }))
+    case "postUpClear": return route("/api/feedback", body({ signal: "thumbs_up", clearDismiss: true }))
+    case "postDownClear": return route("/api/feedback", body({ signal: "thumbs_down", clearDismiss: true }))
     case "delFeedback": return route(`/api/feedback/${ARTIST}`, { method: "DELETE" })
     case "delDismiss": return route(`/api/dismiss/${ARTIST}`, { method: "DELETE" })
     case "save": return route("/api/saves", body({}))

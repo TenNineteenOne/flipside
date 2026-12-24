@@ -1,6 +1,6 @@
 # What the model check is expected to say at the sync commit (see SKILL.md).
 # Re-run 2026-12-23 on main 019150c after the harness port (#362): every row below holds as written; conformance and replay pass.
-# `solo-nofail UndoRestores broken` includes F12 (Like, Dismiss, Undo leaves skip_at set) as its shortest trace; the model over-approximates F10 (no `rowBefore`), see SKILL.md.
+# `solo-nofail UndoRestores broken` is now F9 (Save, Dismiss, Undo) as its shortest trace; F12 was fixed 2026-12-23 (#363); the model over-approximates F10 (no `rowBefore`), see SKILL.md.
 # config        rule                      result   variant (default: code)
 solo            NoQueuedVerdict           broken
 solo            UndoRestores              broken

@@ -99,3 +99,34 @@ it("a DELETE leaves seen_at, skip_at and the challenge as they were (as rpc_dele
   expect([again.status, (again.body as { signal: unknown }).signal]).toEqual([409, null])
   expect((await call(DELETE, "DELETE", `/api/feedback/${u.ids.a}`, undefined, { artistId: u.ids.a })).status).toBe(204)
 })
+
+it("clearDismiss on a thumbs POST clears skip_at and keeps seen_at; without it skip_at stays (a Like over a Dismiss)", async () => {
+  const u = await newUser()
+  await seedRows(u, [{ key: "a" }, { key: "b" }])
+  for (const id of [u.ids.a, u.ids.b]) {
+    await call(POST, "POST", "/api/feedback", { artistId: id, signal: "thumbs_up" })
+    await call(POST, "POST", "/api/feedback", { artistId: id, signal: "skip" })
+  }
+  expect((await call(POST, "POST", "/api/feedback", { artistId: u.ids.a, signal: "thumbs_up", clearDismiss: true })).status).toBe(200)
+  await call(POST, "POST", "/api/feedback", { artistId: u.ids.b, signal: "thumbs_up" })
+  const marks = async (id: string) => {
+    const r = (await rows("recommendation_cache", u.id)).find((x) => x.artist_id === id)!
+    return [!!r.seen_at, !!r.skip_at]
+  }
+  expect(await marks(u.ids.a)).toEqual([true, false])
+  expect(await marks(u.ids.b)).toEqual([true, true])
+  // A Dismiss POST never clears the mark, flag or not.
+  await call(POST, "POST", "/api/feedback", { artistId: u.ids.a, signal: "skip", clearDismiss: true })
+  expect(await marks(u.ids.a)).toEqual([true, true])
+})
+
+it("clearDismiss leaves a skip_at newer than the request (a Dismiss from another device in between)", async () => {
+  const u = await newUser()
+  await seedRows(u, [{ key: "a" }])
+  await call(POST, "POST", "/api/feedback", { artistId: u.ids.a, signal: "skip" })
+  const later = new Date(Date.now() + 60_000).toISOString()
+  await admin.from("recommendation_cache").update({ skip_at: later }).eq("user_id", u.id).eq("artist_id", u.ids.a)
+  await call(POST, "POST", "/api/feedback", { artistId: u.ids.a, signal: "thumbs_up", clearDismiss: true })
+  const r = (await rows("recommendation_cache", u.id))[0]
+  expect(new Date(r.skip_at).toISOString()).toBe(later)
+})
