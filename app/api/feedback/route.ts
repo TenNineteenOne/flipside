@@ -23,6 +23,7 @@ export const POST = withAuthedJsonRoute(async ({ userId, body }) => {
     })
   }
 
+  const before = new Date().toISOString()
   const { error: rpcError } = await supabase.rpc("rpc_record_feedback_v2", {
     p_user_id: userId,
     p_artist_id: artistId,
@@ -32,9 +33,9 @@ export const POST = withAuthedJsonRoute(async ({ userId, body }) => {
   if (rpcError) return dbError(rpcError, "feedback/rpc")
 
   // An Undo of a Dismiss over a rating: the rating stays (and seen_at with it), only the dismissed mark goes. After the
-  // RPC, so a failure here leaves a rated, still-dismissed card, never one back in the Feed.
+  // RPC, and only a mark older than this request, so a Dismiss from another device landing in between survives. A failure here leaves a rated, still-dismissed card, never one back in the Feed.
   if (clearDismiss === true && signal !== "skip") {
-    const failed = await new FeedQueue(supabase, userId).clearDismissMark(artistId)
+    const failed = await new FeedQueue(supabase, userId).clearDismissMark(artistId, before)
     if (failed) return dbError(failed, "feedback/clear-dismiss")
   }
 

@@ -75,6 +75,7 @@ class Query implements PromiseLike<Result> {
   eq(c: string, v: unknown) { this.where.push(`${c} = ${this.p(v)}`); return this }
   gt(c: string, v: unknown) { this.where.push(`${c} > ${this.p(v)}`); return this }
   gte(c: string, v: unknown) { this.where.push(`${c} >= ${this.p(v)}`); return this }
+  lte(c: string, v: unknown) { this.where.push(`${c} <= ${this.p(v)}`); return this }
   lt(c: string, v: unknown) { this.where.push(`${c} < ${this.p(v)}`); return this }
   is(c: string, v: null) {
     if (v !== null) throw new Error("is() supports null only")

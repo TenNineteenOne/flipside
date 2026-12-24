@@ -415,13 +415,18 @@ export class FeedQueue {
     return error && { step: "clear-rpc", error }
   }
 
-  /** Clear skip_at alone: seen_at stays, so a rated card does not return to the Feed. Null when done. */
-  async clearDismissMark(artistId: string): Promise<PostgrestError | null> {
+  /**
+   * Clear skip_at alone: seen_at stays, so a rated card does not return to the Feed. Only a mark set at or before
+   * `cutoff` goes: a newer Dismiss (another device) stays. Null when done.
+   * shortcut: `cutoff` is the app's clock against the database's now(), so a skew of seconds can leave an old mark; upgrade with a SQL function.
+   */
+  async clearDismissMark(artistId: string, cutoff: string): Promise<PostgrestError | null> {
     const { error } = await this.supabase
       .from("recommendation_cache")
       .update({ skip_at: null })
       .eq("user_id", this.userId)
       .eq("artist_id", artistId)
+      .lte("skip_at", cutoff)
     return error
   }
 
