@@ -612,6 +612,45 @@ def settings_retired_genre():
         return r.passed()
 
 
+def onboarding_resolve_down():
+    """A pick the resolve route answers 503 reads as passing, and not over a newer query's results (#291)."""
+    with Run(f"onboarding-resolve-down-{STAMP}") as r:
+        p = r.page
+        r.sign_up(user("onbres"))
+        p.get_by_role("button", name=re.compile("^Artists I like")).click()
+        # Browser-boundary fault injection: what is under test is the client's reaction. A suggestion that needs resolving:
+        artist = {"id": "lf:x", "name": "Nobody Yet", "genres": [], "imageUrl": None, "popularity": 0, "needsResolve": True}
+        p.route("**/api/onboarding/search*", lambda route: route.fulfill(json={"artists": [artist]}))
+        held = []
+        p.route("**/api/onboarding/resolve", lambda route: held.append(route))
+        box, row = p.get_by_placeholder("Search artists…"), p.get_by_role("button", name=re.compile("^Nobody Yet"))
+        message = p.get_by_text("Search is temporarily unavailable")
+        down = {"status": 503, "json": {"error": "injected by verify-flipside"}}
+
+        def pick():
+            row.click()
+            for _ in range(50):
+                if held:
+                    return held.pop()
+                p.wait_for_timeout(100)
+            raise AssertionError("the resolve request was never sent")
+
+        box.fill("nobody")
+        pick().fulfill(**down)
+        message.wait_for(timeout=5000)
+        r.expect(p.get_by_text("couldn’t add").count() == 0, "a 503 shows the search-unavailable line, not couldn't add")
+        r.shot("resolve-503")
+        box.fill("nobody y")
+        message.wait_for(state="detached", timeout=5000)
+        late = pick()
+        with p.expect_response("**/api/onboarding/search?q=nobody%20ye"):
+            box.fill("nobody ye")
+        late.fulfill(**down)
+        row.and_(p.locator(":enabled")).wait_for(timeout=5000)
+        r.expect(message.count() == 0, "a late 503 for an earlier query shows nothing over the newer results")
+        return r.passed(allow=("503 (Service Unavailable)  (https://localhost:3947/api/onboarding/resolve)",))
+
+
 def onboarding_seeds_fail():
     """Onboarding with POST /api/onboarding/seeds failing: stays put, error toast, button usable (features/onboarding.md)."""
     with Run(f"onboarding-seeds-fail-{STAMP}") as r:
@@ -726,7 +765,7 @@ def back_after_change():
 
 JOURNEYS = {
     "signin": signin, "disabled-buttons": disabled_buttons, "feed-render": feed_render, "feed-triage": feed_triage, "feed-landscape": feed_landscape, "feed-save": feed_save, "history-return": history_return,
-    "history-filters": history_filters, "saved": saved, "settings-delete": settings_delete, "settings-retired-genre": settings_retired_genre, "onboarding-seeds-fail": onboarding_seeds_fail,
+    "history-filters": history_filters, "saved": saved, "settings-delete": settings_delete, "settings-retired-genre": settings_retired_genre, "onboarding-seeds-fail": onboarding_seeds_fail, "onboarding-resolve-down": onboarding_resolve_down,
     "back-after-change": back_after_change,
 }
 from journeys_promises import PROMISES  # noqa: E402  (#287: need `FV_FAKES=1 fv launch`)

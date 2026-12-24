@@ -25,9 +25,6 @@ function errorMessage(kind: SearchError): string {
   }
 }
 
-/** What a refused resolve shows: a 503 is passing, so not the row's "couldn't add" (#291). */
-export const resolveFailure = (status: number): "unavailable" | "row" => (status === 503 ? "unavailable" : "row")
-
 export interface SpotifyArtist {
   id: string
   name: string
@@ -62,6 +59,7 @@ export function ArtistSearch({ selected, onAdd, onRemove, cap, minForHint = 3 }:
   const [resolveFailedId, setResolveFailedId] = useState<string | null>(null)
   const debounceRef = useRef<NodeJS.Timeout | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const queryRef = useRef(query)
 
   // Select a suggestion. Cache hits add immediately; Last.fm-only suggestions
   // resolve a real Spotify id first (cache/MusicBrainz), and block + warn if
@@ -95,8 +93,9 @@ export function ArtistSearch({ selected, onAdd, onRemove, cap, minForHint = 3 }:
           imageUrl: data.imageUrl ?? suggestion.imageUrl,
           popularity: 0,
         })
-      } else if (resolveFailure(res.status) === "unavailable") {
-        setError("unavailable")
+      } else if (res.status === 503) {
+        // Passing, so not the row's "couldn't add". Not over the results of a newer query.
+        if (queryRef.current === query) setError("unavailable")
       } else {
         setResolveFailedId(suggestion.id)
       }
@@ -108,6 +107,7 @@ export function ArtistSearch({ selected, onAdd, onRemove, cap, minForHint = 3 }:
   }
 
   useEffect(() => {
+    queryRef.current = query
     if (debounceRef.current) clearTimeout(debounceRef.current)
     abortRef.current?.abort()
     setResolveFailedId(null) // eslint-disable-line react-hooks/set-state-in-effect -- reset per query
