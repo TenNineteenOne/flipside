@@ -6,7 +6,7 @@
  *
  * Every caller reads the same `GenerateResult` and decides explicitly what
  * each `kind` means for it (e.g. the feed's top-up is silent, "Load more"
- * reports it; onboarding fires `postGenerate` and ignores the result).
+ * reports it; onboarding fires `generateAhead`, which the Feed loader listens to).
  */
 
 import { settingsSaved } from "@/lib/client/settings-writer"
@@ -154,6 +154,65 @@ export async function pollRecsUntilReady({
     }
   }
   return isCancelled() ? "cancelled" : "timeout"
+}
+
+/** An outage nobody heard (the loader never mounted) is old news after this long: the server's build cooldown. */
+const HEAR_WITHIN_MS = 30_000
+/** Onboarding's run: its outage message, if it ended in one, and when. Dropped once a loader has heard its answer. */
+let ahead: Promise<{ outage?: string; at: number }> | null = null
+
+/** Onboarding's build: posted as it leaves for /feed, where the loader hears if the music source was down (#236). */
+export function generateAhead(fetchImpl?: typeof fetch): void {
+  ahead = postGenerate(fetchImpl).then((r) => ({ outage: r.kind === "unavailable" ? (r.error ?? "Generation failed") : undefined, at: Date.now() }))
+}
+
+export type LoaderShows = { action: "refresh" } | { action: "error"; message: string }
+
+/**
+ * The Feed loader's run: post, then poll while another run builds, and `show` what came of it. That other run is usually
+ * onboarding's, and polling never learns that it failed (#236): its outage message shows when it answers, also after the
+ * poll gave up. If it had already failed, nothing is posted, so Try again meets no cooldown.
+ */
+export async function loadFirstFeed({
+  isCancelled,
+  show,
+  timeoutMs,
+  intervalMs,
+  fetchImpl = fetch,
+}: {
+  isCancelled: () => boolean
+  show: (next: LoaderShows) => void
+  timeoutMs: number
+  intervalMs: number
+  fetchImpl?: typeof fetch
+}): Promise<void> {
+  const other = ahead
+  let answered = false // this run has its answer: the other one has nothing more to say
+  void other?.then(({ outage, at }) => {
+    if (ahead === other) ahead = null // over, whether or not this screen is still there
+    if (!outage || answered || isCancelled() || Date.now() - at > HEAR_WITHIN_MS) return
+    answered = true
+    show({ action: "error", message: outage })
+  })
+  if (other) await Promise.race([other, null]) // lets an answer that is already in be heard first
+  if (answered || isCancelled()) return
+
+  let next = loaderAction(await postGenerate(fetchImpl))
+  if (next.action === "poll") {
+    const outcome = await pollRecsUntilReady({
+      deadline: Date.now() + timeoutMs,
+      intervalMs,
+      isCancelled: () => isCancelled() || answered,
+      fetchImpl,
+    })
+    if (outcome === "cancelled") return
+    // Not `answered`: a late outage still replaces this.
+    if (outcome === "timeout") return show({ action: "error", message: "Still working on your feed. Refresh in a moment." })
+    next = { action: "refresh" }
+  }
+  if (isCancelled()) return
+  answered = true
+  show(next)
 }
 
 export interface ToastLike {

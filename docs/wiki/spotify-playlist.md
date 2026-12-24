@@ -1,6 +1,6 @@
 ---
 title: Spotify Playlist
-updated: 2026-12-21
+updated: 2026-12-24
 related: [[spotify-dependency]], [[data-model]], [[api-routes]], [[infra-and-ops]]
 ---
 
@@ -47,7 +47,7 @@ the playlist all read it through `FeedQueue.load`, so they can't disagree. The r
 - All call `POST /api/playlist/send`. `playlist_requested_at` is the per-user lock, written only by `lib/playlist/lock.ts` (`claimTurn(…, { wait })` gives a `PlaylistTurn`: `keepAlive`, `release("done" | "failed" | "back off")`; the outcome's stamp is also the Thursday job's queue order), released when the run ends
   (kept for the rest of its 10 minutes if Spotify asked us to back off; the Thursday job frees it after any other failure, so the button still works). Account deletion takes the same lock before it empties the playlist. A second press during a run, after a reload or on another
   device, waits up to 60 seconds for it and answers with the finished playlist. If the Feed was generated in the last 40 seconds and is not
-  full, the route waits for it (`FeedQueue.loadWhole`). With nothing new it answers without calling Spotify.
+  full, the route waits for it (`FeedQueue.loadWhole`). A Feed read that left artists out (`Feed.partial`, the preview cache unread) makes no playlist: the button reports a failure and the weekly job leaves the user for a later run (#291). With nothing new it answers without calling Spotify.
 - **Daily limit**: `DAILY_UPDATES` in `lib/playlist/limit.ts` (5 a person, by Eastern date; the Thursday job does
   not count). `null` turns it off everywhere, including the Regenerate box.
 - **Thursday update** (switch in Settings and onboarding, off until a playlist is made from the Feed):

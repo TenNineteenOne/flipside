@@ -1,8 +1,9 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi } from "vitest"
 import { createFakeSupabase } from "./__fixtures__/fake-supabase"
 import { warmPreviews } from "./preview-warm"
 import type { Track } from "@/lib/music-provider/types"
 import { UNSURE } from "./confirm-previews"
+import { searchPreviews } from "@/lib/music-provider/previews"
 
 const id = (n: number) => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, "0")}`
 const trk = (): Track => ({ id: "1", spotifyTrackId: null, name: "n", previewUrl: "/api/preview/deezer/1", durationMs: 1, albumName: "", albumImageUrl: null, source: "deezer" })
@@ -42,17 +43,37 @@ describe("warmPreviews", () => {
     expect(none.checked).toBe(0)
   })
 
-  it("stops after five answers in a row that Deezer did not give, so they cannot use up every night (#284)", async () => {
+  it("goes past names Deezer gave no answer for, so a short blip or stuck names at the head do not end the night (#291)", async () => {
     const f = createFakeSupabase({
-      artists: Array.from({ length: 12 }, (_, i) => ({ id: id(i + 1), name: `Stuck${i}`, created_at: ago(1 + i / 100) })),
+      artists: Array.from({ length: 12 }, (_, i) => ({ id: id(i + 1), name: `N${i}`, created_at: ago(1 + i / 100) })),
     })
-    const asked: string[] = []
     const r = await warmPreviews(f.client, {
-      search: async (name) => (asked.push(name), UNSURE),
+      search: async (name) => (Number(name.slice(1)) < 8 ? UNSURE : [trk()]),
       deadline: Date.now() + 1e9,
       sleep: async () => {},
     })
-    expect(asked).toHaveLength(5)
-    expect(r.checked).toBe(5)
+    expect(r).toEqual({ checked: 12, positive: 4, negative: 0, failed: 8 })
+  })
+
+  it("sends a Deezer that is down only its breaker's calls: five, then one probe a minute", async () => {
+    vi.useFakeTimers()
+    let deezer = 0
+    let itunes = 0
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      if (String(url).includes("deezer")) return (deezer++, new Response("", { status: 500 }))
+      return (itunes++, Response.json({ results: [] }))
+    })
+    const f = createFakeSupabase({
+      artists: Array.from({ length: 40 }, (_, i) => ({ id: id(i + 1), name: `Down ${i}`, created_at: ago(1 + i / 100) })),
+    })
+    const done = warmPreviews(f.client, { search: (name) => searchPreviews(name), deadline: Date.now() + 1e9 })
+    await vi.advanceTimersByTimeAsync(400_000)
+    const r = await done
+    expect(r.checked).toBe(40)
+    expect(itunes).toBeGreaterThanOrEqual(40)
+    expect(deezer).toBeGreaterThanOrEqual(5)
+    expect(deezer).toBeLessThanOrEqual(8) // 40 lookups 4 s apart are under 3 minutes
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 })

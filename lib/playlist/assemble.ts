@@ -27,6 +27,8 @@ export async function assemblePlaylist(supabase: ServiceClient, userId: string, 
     feed ??= await new FeedQueue(supabase, userId).load()
     const { data: user, error: userErr } = await supabase.from("users").select("flipside_playlist_id").eq("id", userId).maybeSingle()
     if (userErr || !user) throw new Error(`user read failed: ${userErr?.message ?? "no row"}`)
+    // A playlist from a partial Feed would lose artists and be stamped up to date (#291).
+    if (feed.partial) throw new Error("feed read was partial")
     const candidates = playlistCandidates(feed.cards)
     if (candidates.length === 0) return { ok: false, reason: "empty_feed" }
 
