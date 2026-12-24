@@ -39,3 +39,11 @@ it("a read that left artists out says so, and no playlist is made from it (#291)
   await expect(queue.loadWhole()).rejects.toThrow("partial")
   expect(await assemblePlaylist(client, "u1", { ...feed, cards: [] })).toEqual({ ok: false, reason: "failed" })
 })
+
+it("a failed preview-cache read that leaves only rated cards is an error, not an empty Feed (#291)", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  await expect(new FeedQueue(cacheDown([queued(1, { seen: true }), queued(2, { legacy: true })]), "u1").load()).rejects.toThrow("preview cache")
+  // Nothing unrated was left out: the person really has rated everything.
+  const feed = await new FeedQueue(cacheDown([queued(1, { seen: true }), queued(2, { legacy: true, seen: true })]), "u1").load()
+  expect(feed.unrated).toEqual([])
+})

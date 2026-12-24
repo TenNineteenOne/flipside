@@ -163,6 +163,8 @@ export class FeedQueue {
       if (changed && !(await this.saveList(saved, ids)) && attempt < MAX_TRIES) continue
       const all = pick(ids)
       const shown = all.filter((c) => unrated.has(c.id))
+      // Only rated cards could be read: an empty Feed here would start a generation nobody asked for (#291).
+      if (partial && !shown.length && rows.some((r) => isUnrated(r) && !cards.has(r.artist_id))) throw new Error("preview cache read failed, no artist left to rate")
       const onScreen = new Set(shown.map((c) => c.id))
       const built = rows.filter((r) => onScreen.has(r.artist_id)).map((r) => Date.parse(r.created_at))
       const builtAt = built.length ? new Date(Math.min(...built)).toISOString() : null
