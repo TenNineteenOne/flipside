@@ -59,12 +59,14 @@ export function ArtistSearch({ selected, onAdd, onRemove, cap, minForHint = 3 }:
   const [resolveFailedId, setResolveFailedId] = useState<string | null>(null)
   const debounceRef = useRef<NodeJS.Timeout | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const queryRef = useRef(query)
 
   // Select a suggestion. Cache hits add immediately; Last.fm-only suggestions
   // resolve a real Spotify id first (cache/MusicBrainz), and block + warn if
   // that fails — a seed can't persist without a valid id until the Stage-2 cut.
   async function handleSelect(suggestion: SearchSuggestion) {
     setResolveFailedId(null)
+    setError(null)
     if (!suggestion.needsResolve) {
       onAdd({
         id: suggestion.id,
@@ -91,6 +93,9 @@ export function ArtistSearch({ selected, onAdd, onRemove, cap, minForHint = 3 }:
           imageUrl: data.imageUrl ?? suggestion.imageUrl,
           popularity: 0,
         })
+      } else if (res.status === 503) {
+        // Passing, so not the row's "couldn't add". Not over the results of a newer query.
+        if (queryRef.current === query) setError("unavailable")
       } else {
         setResolveFailedId(suggestion.id)
       }
@@ -102,6 +107,7 @@ export function ArtistSearch({ selected, onAdd, onRemove, cap, minForHint = 3 }:
   }
 
   useEffect(() => {
+    queryRef.current = query
     if (debounceRef.current) clearTimeout(debounceRef.current)
     abortRef.current?.abort()
     setResolveFailedId(null) // eslint-disable-line react-hooks/set-state-in-effect -- reset per query

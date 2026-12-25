@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest"
+import { describe, it, expect, vi, beforeEach } from "vitest"
 import { createSettingsWriter } from "./settings-writer"
 import {
   classifyGenerate,
@@ -7,6 +7,8 @@ import {
   loaderAction,
   pollRecsUntilReady,
   postGenerate,
+  generateAhead,
+  loadFirstFeed,
   readGenerateResponse,
   type ToastLike,
 } from "./feed-generation"
@@ -283,5 +285,89 @@ describe("createFeedGeneration.requestMore", () => {
     await run
     expect(toast.error).not.toHaveBeenCalled()
     expect(changes).toEqual([true, false])
+  })
+})
+
+describe("loadFirstFeed", () => {
+  const OUTAGE = "Our music source isn't answering right now. Try again in a few minutes."
+  const SLOW = { action: "error", message: "Still working on your feed. Refresh in a moment." }
+  const DOWN = { action: "error", message: OUTAGE }
+  const reply = (status: number, body: object) => new Response(JSON.stringify(body), { status })
+  /** The loader's own POST hits the cooldown of onboarding's build, and no card ever arrives. */
+  const waiting = vi.fn(async (_url: unknown, init?: RequestInit) =>
+    init?.method === "POST" ? reply(429, { error: "Please wait before generating more recommendations" }) : reply(200, { recommendations: [] }))
+  const posts = () => waiting.mock.calls.filter((c) => c[1]?.method === "POST").length
+  /** Onboarding's run, answered when the test says. */
+  function onboarding() {
+    let answer!: (r: Response) => void
+    generateAhead(() => new Promise<Response>((resolve) => (answer = resolve)))
+    return async (r: Response) => {
+      answer(r)
+      await new Promise((done) => setTimeout(done))
+    }
+  }
+  function load() {
+    const shown: unknown[] = []
+    let cancelled = false
+    const done = loadFirstFeed({ isCancelled: () => cancelled, show: (n) => shown.push(n), timeoutMs: 100, intervalMs: 10, fetchImpl: waiting as typeof fetch })
+    return { shown, done, leave: () => void (cancelled = true) }
+  }
+  beforeEach(() => waiting.mockClear())
+
+  it("shows the outage as soon as onboarding's build answers it, and only once (#236)", async () => {
+    const answer = onboarding()
+    const run = load()
+    await new Promise((done) => setTimeout(done, 30))
+    await answer(reply(503, { error: OUTAGE }))
+    expect(run.shown).toEqual([DOWN]) // before the poll limit
+    await run.done
+    expect(run.shown).toEqual([DOWN])
+    const again = load() // Try again does not hear the old failure
+    await again.done
+    expect(again.shown).toEqual([SLOW])
+  })
+
+  it("lets an outage that arrives after the poll gave up replace the waiting text", async () => {
+    const answer = onboarding()
+    const run = load()
+    await run.done
+    await answer(reply(503, { error: OUTAGE }))
+    expect(run.shown).toEqual([SLOW, DOWN])
+  })
+
+  it("posts nothing when onboarding's build had already failed, also through a strict-mode remount", async () => {
+    await onboarding()(reply(503, { error: OUTAGE }))
+    const first = load()
+    first.leave()
+    const second = load()
+    await Promise.all([first.done, second.done])
+    expect([first.shown, second.shown, posts()]).toEqual([[], [DOWN], 0])
+  })
+
+  it("forgets onboarding's build once it has answered, though the screen that waited for it is gone", async () => {
+    const answer = onboarding()
+    const first = load()
+    first.leave()
+    await answer(reply(503, { error: OUTAGE }))
+    const back = load()
+    await back.done
+    expect([first.shown, back.shown]).toEqual([[], [SLOW]])
+  })
+
+  it("ignores a failure nobody was there to hear, once it is old", async () => {
+    await onboarding()(reply(503, { error: OUTAGE }))
+    const real = Date.now.bind(Date)
+    const later = vi.spyOn(Date, "now").mockImplementation(() => real() + 31_000)
+    const run = load()
+    await run.done
+    later.mockRestore()
+    expect(run.shown).toEqual([SLOW])
+  })
+
+  it("keeps waiting when onboarding's build ended any other way", async () => {
+    await onboarding()(reply(200, { count: 5 }))
+    const run = load()
+    await run.done
+    expect(run.shown).toEqual([SLOW])
   })
 })

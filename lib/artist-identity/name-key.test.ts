@@ -20,7 +20,6 @@ describe("artistNameKey", () => {
   it.each([
     "AC/DC",
     "Guns N' Roses",
-    "Simon & Garfunkel",
     "Simon and Garfunkel",
     "The  Double  Space",
     "  Leading/Trailing!  ",
@@ -30,9 +29,11 @@ describe("artistNameKey", () => {
     expect(artistNameKey(name)).toBe(legacy(name))
   })
 
-  it("invents no new equivalences: & vs and, and internal spacing, stay distinct", () => {
-    expect(artistNameKey("Simon & Garfunkel")).not.toBe(artistNameKey("Simon and Garfunkel"))
+  it("a spaced & or + is \"and\" (#164); dropping the word, or an unspaced &, is another name", () => {
+    expect(artistNameKey("Simon & Garfunkel")).toBe(artistNameKey("Simon and Garfunkel"))
+    expect(artistNameKey("Florence + the Machine")).toBe(artistNameKey("Florence and the Machine"))
     expect(artistNameKey("Simon & Garfunkel")).not.toBe(artistNameKey("Simon Garfunkel"))
+    expect(artistNameKey("R&B")).toBe("rb")
   })
 
   it("keeps non-ASCII letters: distinct, non-empty keys", () => {

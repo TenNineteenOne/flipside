@@ -54,6 +54,8 @@ const feed = { filling: true, cards: Array.from({ length: 20 }), ids: [], unrate
 const loads = { n: 0 }
 /** Cards of each load in turn, when set (then the last repeats). */
 const cardsPerLoad: number[] = []
+/** The first this many loads left artists out (`Feed.partial`). */
+const partialLoads = { n: 0 }
 vi.mock("@/lib/feed-queue", () => ({
   MIN_FRESH_CARDS: 5,
   FeedQueue: class {
@@ -62,7 +64,8 @@ vi.mock("@/lib/feed-queue", () => ({
       loads.n++
       vi.setSystemTime(Date.now() + loadMs.value)
       const n = cardsPerLoad.length ? cardsPerLoad[Math.min(loads.n, cardsPerLoad.length) - 1] : undefined
-      return n === undefined ? feed : { ...feed, cards: Array.from({ length: n }) }
+      const read = n === undefined ? feed : { ...feed, cards: Array.from({ length: n }) }
+      return loads.n <= partialLoads.n ? { ...read, partial: true } : read
     }
   },
 }))
@@ -90,6 +93,7 @@ beforeEach(() => {
   builds.n = 0
   loads.n = 0
   cardsPerLoad.length = 0
+  partialLoads.n = 0
   feed.filling = true
   failRestamp.on = false
   vi.useFakeTimers({ toFake: ["Date"] })
@@ -109,6 +113,13 @@ describe("GET /api/cron/weekly-playlist", () => {
     const res = await call()
     expect([loads.n, builds.n, order]).toEqual([2, 0, ["assemble"]])
     expect(await res.json()).toMatchObject({ updated: 1 })
+  })
+
+  it("a partial Feed is read again before the playlist, however many cards it has (#291)", async () => {
+    feed.filling = false
+    partialLoads.n = 1
+    await call()
+    expect([loads.n, builds.n, order]).toEqual([2, 0, ["assemble"]])
   })
 
   it("stops the Feed top-up by a deadline inside maxDuration, not never", async () => {

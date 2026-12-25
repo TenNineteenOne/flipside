@@ -112,7 +112,7 @@ export const POST = withAuthedCsrfRoute(async ({ userId, request }): Promise<Res
           similar: metrics.similarMs,
           exclusions: metrics.exclusionsMs,
           bleed: metrics.bleedMs,
-          // Far pool (Wander farther): fetch wall-clock, and how long tier 1 blocked on it.
+          // Far pool (Wander farther): fetch wall-clock, and how long tier 1 blocked on it (absent when the first cards went out early, #163).
           far: metrics.farMs,
           farWait: metrics.farWaitMs,
           farTimeout: metrics.farTimedOut ? 1 : undefined,

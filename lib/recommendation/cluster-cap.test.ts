@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { applyClusterCap, CLUSTER_CAP_PCT } from "./cluster-cap"
+import { LEAD_MIN_PICK } from "./engine"
 
 type A = { id: string; genres?: string[] }
 const primaryGenreOf = (t: A): string => t.genres?.[0] || "unknown"
@@ -84,6 +85,16 @@ describe("applyClusterCap", () => {
 describe("CLUSTER_CAP_PCT", () => {
   it("is 25%", () => {
     expect(CLUSTER_CAP_PCT).toBe(0.25)
+  })
+})
+
+describe("the first three picks (#163)", () => {
+  it("stay where they are from LEAD_MIN_PICK picks on, which lets the Feed show them before the pick is final", () => {
+    for (let n = LEAD_MIN_PICK; n <= 20; n++) {
+      const picks = Array.from({ length: n }, (_, i) => a(`p${i}`, "rock"))
+      applyClusterCap(picks, Array.from({ length: 40 }, (_, i) => a(`l${i}`, `g${i}`)), primaryGenreOf)
+      expect(picks.slice(0, 3).map((p) => p.id), `${n} picks`).toEqual(["p0", "p1", "p2"])
+    }
   })
 })
 

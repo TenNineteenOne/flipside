@@ -76,7 +76,7 @@ The `/api/explore/*` routes were removed with the Explore page (2026-11-10, #205
 
 | Route | Method | Notes |
 |---|---|---|
-| `/api/open/[platform]/[artistId]` | GET | **only `apple_music`** — `linkFor` (`lib/external-links.ts`): cached iTunes result (30d) → live iTunes by the `artists` row name (never client `?name`; `itunesFetch` gate-only: no preview breaker, no counter) → search URL; 302 redirect; 404 unknown artist id. `artists.apple_id` is NOT trusted (MB name search, homonym risk) |
+| `/api/open/[platform]/[artistId]` | GET | **only `apple_music`** — `linkFor` (`lib/external-links.ts`): cached iTunes result (30d) → live iTunes by the `artists` row name (never client `?name`; `itunesFetch` gate-only: no preview breaker, no counter) → search URL; 302 redirect; 404 unknown artist id |
 | `/api/auth/[...nextauth]` | GET/POST | NextAuth handlers (Credentials only) |
 | `/api/cron/recommendations` | GET | **no session** — `CRON_SECRET` Bearer (timing-safe); re-pulls up to 10 connected histories whose last good pull is about a week old (#242, #271); expire >3d unseen not-yet-expired rows, hard-delete >30d expired through `rpc_prune_recommendation_cache` (0045; keeps `skip_at` rows and seen rows the user liked, passed or saved; if the RPC errors or is not applied, nothing is deleted that run), delete `login_attempts` rows older than 24 hours (a failure there is logged, the job still succeeds) |
 | `/api/cron/weekly-feed` | GET | **no session** — `CRON_SECRET` Bearer; regenerate every user's Feed on Wednesday ([[infra-and-ops]]) |

@@ -22,7 +22,7 @@ import { shuffle } from './window'
 const EXPLORE_SLOTS = 10
 /** Fewer for someone whose listening history we know: half a feed of strangers read as "not me" (#242). */
 const EXPLORE_SLOTS_WITH_HISTORY = 5
-/** Longest tier 1's bleed step waits on the far pool; past it this run's bleed is adjacent-only. */
+/** Longest the bleed step waits on the far pool (tier 1 waits with it only when the first three can't go out early, #163); past it this run's bleed is adjacent-only. */
 export const FAR_WAIT_BUDGET_MS = 1500
 
 /**
@@ -286,7 +286,7 @@ const genreOf = (s: ScoredArtist) => s.artist.genres[0] ?? 'unknown'
 
 /**
  * Start both pools now (they need only the user's genres, the far names and the gate), alongside the primary resolve,
- * so only a pool slower than the whole primary path can hold tier 1 up.
+ * so only a pool slower than the whole primary path can hold the pick up.
  */
 export function startOutsidePicks(o: OutsidePicksInput): OutsidePicks {
   const { source, userGenres } = o

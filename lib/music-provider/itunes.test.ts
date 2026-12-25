@@ -166,6 +166,24 @@ describe("searchTracksByArtist", () => {
     })
   })
 
+  it("takes a punctuation variant (#164), still asking by artist first for an exact one, and not a joint credit", async () => {
+    const fetchMock = mockSequence([row("AC/DC")], [row("AC/DC")])
+    expect((await searchTracksByArtist("AC-DC"))!.map((x) => x.id)).toEqual(["7"])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    mockSequence([row("Mumford & Sons & Hozier"), { ...row("Mumford & Sons"), trackId: 8 }])
+    expect((await searchTracksByArtist("Mumford and Sons"))!.map((x) => x.id)).toEqual(["8"])
+  })
+
+  it("is null, not the first page's variant, when the artist retry fails", async () => {
+    for (const variant of ["AC/DC", "Ac-Dć"]) {
+      const fetchMock = mockSequence([row(variant)])
+      fetchMock.mockImplementationOnce(fetchMock.getMockImplementation()!)
+      fetchMock.mockImplementationOnce(async () => new Response("", { status: 500 }))
+      expect(await searchTracksByArtist("AC-DC")).toBeNull()
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    }
+  })
+
   it("returns [] without retrying when iTunes has zero results", async () => {
     const fetchMock = mockSequence([])
     expect(await searchTracksByArtist("Zzyzx Qq")).toEqual([])

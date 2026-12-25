@@ -192,6 +192,14 @@ describe("loadGate — failed reads (#284)", () => {
   it("a failed name read fails the load instead of blocking by id only", async () => {
     await expect(loadWith({ artists: "error" })).rejects.toThrow("name read failed")
   })
+
+  it("a verdict also covers the \"and\" spelling of an \"&\" name, which plays now (#164)", async () => {
+    const ex = await load(
+      { feedback: [{ user_id: "u1", artist_id: "m1", signal: "thumbs_down", deleted_at: null }], artists: [{ id: "m1", name: "Mumford & Sons" }] },
+      FEED,
+    )
+    expect(ex.reason(a("m2", "Mumford and Sons"))).toBe("thumbs_down")
+  })
 })
 
 describe("loadGate — joint credits follow their lead artist (#290)", () => {

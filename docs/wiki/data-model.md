@@ -1,6 +1,6 @@
 ---
 title: Data Model (Supabase)
-updated: 2026-12-22
+updated: 2026-12-24
 related: [[auth-and-session]], [[generation-engine]], [[api-routes]]
 ---
 
@@ -14,6 +14,11 @@ have RLS enabled.** The service-role key bypasses RLS; most privileged writes go
 > cross-user artist table keys on `artist_id` (FK → `artists.id`). The legacy
 > `spotify_artist_id` columns and `artist_search_cache` were dropped in 0039; the Spotify id
 > survives only as the `artists.spotify_id` attribute. See [[spotify-dependency]].
+
+> **`0049` is written but not applied** (the owner runs it). It drops `users.market`, `last_accumulated_at`,
+> `spotify_id`; `artists.apple_id`, `deezer_id`, `updated_at`; `saves.spotify_track_id`; `rpc_bump_listened_play_counts`,
+> `rpc_delete_feedback_v2`; `idx_saves_user_id`, `idx_user_challenges_user_week`; and the `any_%` branch of
+> `rpc_increment_challenge_progress`. Nothing reads or writes any of them.
 
 ## Core tables
 
@@ -106,7 +111,7 @@ by a `before insert` trigger from `0043` that locks the user row so two tabs can
 | Table | Key | Holds | TTL |
 |---|---|---|---|
 | `artist_tracks_cache` | `artist_id` (PK, 0037) | track list (iTunes; old rows may say `spotify`) | 24h (app-enforced via `fetched_at`) |
-| `lastfm_cache` | `(kind, key)` | `tag_top`, `similar`, `getInfo`, `search` Last.fm responses (`payload` is NOT NULL: an unknown `getInfo` name is stored as `false`) | 7-day positive, 12h negative |
+| `lastfm_cache` | `(kind, key)` | `tag_top`, `similar`, `getInfo`, `search` Last.fm responses (`payload` is NOT NULL: an unknown `getInfo` name is stored as `false`) | 7-day positive, 12h negative; an expired row is kept for outages and deleted after 90 days by the 03:00 cron (an age limit, not a size cap) |
 | `artist_external_links` | `artist_id` (PK, 0037) | resolved `apple_music_url` | 30-day |
 
 ## Feed list and Spotify playlist (0046, 0047)

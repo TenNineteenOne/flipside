@@ -394,11 +394,14 @@
      "n1": "itunes, deezer",
      "n2": "itunes, deezer",
      "n3": "itunes, deezer",
-     "n4": "itunes, deezer"
+     "n4": "itunes, deezer",
+     "n5": "itunes, deezer",
+     "n6": "itunes, deezer",
+     "n7": "itunes, deezer"
     },
     "counted": {
-     "checked": 5,
-     "failed": 5,
+     "checked": 8,
+     "failed": 8,
      "negative": 0,
      "positive": 0
     }
